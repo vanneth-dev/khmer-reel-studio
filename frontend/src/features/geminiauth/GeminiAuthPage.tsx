@@ -157,6 +157,14 @@ export const GeminiAuthPage: React.FC = () => {
 
   useEffect(() => {
     void loadStatus();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("auth") === "success") {
+      const count = params.get("cookies");
+      setNotice(
+        `Gemini sign-in complete${count ? ` (${count} session cookies saved in background)` : ""} — account verified healthy.`,
+      );
+      window.history.replaceState({}, "", window.location.pathname);
+    }
   }, [loadStatus]);
 
   useEffect(() => {
@@ -433,9 +441,12 @@ export const GeminiAuthPage: React.FC = () => {
     setNotice(null);
     if (bridgeReady) {
       setSyncingBridgeId(acc.id);
+      setNotice(
+        "Opened Gemini in a new Chrome tab. Sign in (or wait 1–2s if already signed in) — cookies will save automatically in the background and return you here.",
+      );
       window.postMessage(
         {
-          type: "KRS_SYNC_GEMINI_COOKIES",
+          type: "KRS_OPEN_AUTH_TAB",
           accountId: acc.id,
           apiBase: window.location.origin,
         },
@@ -941,8 +952,10 @@ export const GeminiAuthPage: React.FC = () => {
                         <KeyRound className="h-3 w-3" />
                       )}
                       {syncingBridgeId === acc.id
-                        ? "Auto-Syncing..."
-                        : "Auto-Connect Chrome"}
+                        ? "Waiting for Login Tab..."
+                        : bridgeReady
+                          ? "Login with Gemini Tab"
+                          : "Auto-Connect Chrome"}
                     </button>
 
                     <button

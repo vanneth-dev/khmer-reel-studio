@@ -45,6 +45,9 @@ node_modules/
 /output/
 
 # Studio runtime data & exports
+/studio/gemini-auth/
+cookies.json
+*.tsbuildinfo
 /studio/audio/
 /studio/raw-videos/
 /studio/style-reference/
