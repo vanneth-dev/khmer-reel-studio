@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM python:3.12-slim-bookworm
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg sqlite3 tzdata ca-certificates curl \
+    && apt-get install -y --no-install-recommends ffmpeg sqlite3 tzdata ca-certificates curl chromium \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir edge-tts
 

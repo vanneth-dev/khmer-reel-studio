@@ -19,6 +19,7 @@ export interface GeminiAuthAccount {
 
 export interface GeminiAuthStatus {
   ok: boolean;
+  inDocker?: boolean;
   browserInstalled: boolean;
   browserPath: string;
   obscuraInstalled: boolean;
@@ -150,4 +151,15 @@ export async function saveGeminiEngineConfig(payload: {
     payload,
   );
   return res.data;
+}
+
+export async function importGeminiCookies(
+  id: string,
+  cookies: string,
+): Promise<GeminiAuthAccount> {
+  const res = await publicApi.post<{ ok: boolean; account: GeminiAuthAccount }>(
+    `/gemini-auth/accounts/${encodeURIComponent(id)}/import-cookies`,
+    { cookies },
+  );
+  return res.data.account;
 }

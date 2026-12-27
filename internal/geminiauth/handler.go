@@ -30,6 +30,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gemini-auth/check-all", h.handleCheckAll)
 	mux.HandleFunc("POST /api/gemini-auth/ask", h.handleAsk)
 	mux.HandleFunc("POST /api/gemini-auth/engine", h.handleSaveEngine)
+	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/import-cookies", h.handleImportCookies)
 }
 
 func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -191,4 +192,21 @@ func (h *Handler) handleSaveEngine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpjson.Write(w, http.StatusOK, h.mgr.StatusSnapshot())
+}
+
+func (h *Handler) handleImportCookies(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	var body struct {
+		Cookies string `json:"cookies"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&body); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON body.")
+		return
+	}
+	acc, err := h.mgr.ImportCookies(id, body.Cookies)
+	if err != nil {
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "account": acc})
 }

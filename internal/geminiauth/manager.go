@@ -334,13 +334,15 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 
 	cmd := exec.CommandContext(runCtx, browserPath,
 		"--headless=new",
+		"--no-sandbox",
+		"--disable-dev-shm-usage",
 		"--user-data-dir="+profileDir,
 		fmt.Sprintf("--remote-debugging-port=%d", port),
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--disable-gpu",
 		"--window-size=1280,900",
-		geminiAppURL,
+		"about:blank",
 	)
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -358,6 +360,14 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 	}
 	cdp, err := dialCDP(runCtx, target.WebSocketDebuggerURL)
 	if err != nil {
+		cleanup()
+		return nil, "", nil, err
+	}
+	if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
+		_ = cdp.SetCookies(runCtx, cookies)
+	}
+	if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
+		cdp.Close()
 		cleanup()
 		return nil, "", nil, err
 	}
@@ -882,6 +892,71 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 	return reply, acc, nil
 }
 
+func (m *Manager) ImportCookies(id, rawInput string) (*db.GeminiAuthAccount, error) {
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	rawInput = strings.TrimSpace(rawInput)
+	if rawInput == "" {
+		return nil, fmt.Errorf("paste your Cookie header or JSON cookies from gemini.google.com")
+	}
+	var cookies []cdpCookie
+	if strings.HasPrefix(rawInput, "[") {
+		if err := json.Unmarshal([]byte(rawInput), &cookies); err != nil {
+			return nil, fmt.Errorf("invalid JSON cookie array: %w", err)
+		}
+		for i := range cookies {
+			if cookies[i].Domain == "" {
+				cookies[i].Domain = ".google.com"
+			}
+			if cookies[i].Path == "" {
+				cookies[i].Path = "/"
+			}
+			cookies[i].Secure = true
+		}
+	} else {
+		cleaned := strings.TrimPrefix(rawInput, "Cookie:")
+		cleaned = strings.TrimPrefix(cleaned, "cookie:")
+		for _, part := range strings.Split(cleaned, ";") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			k, v, ok := strings.Cut(part, "=")
+			if !ok {
+				continue
+			}
+			k = strings.TrimSpace(k)
+			v = strings.TrimSpace(v)
+			if k == "" || v == "" {
+				continue
+			}
+			cookies = append(cookies, cdpCookie{
+				Name:   k,
+				Value:  v,
+				Domain: ".google.com",
+				Path:   "/",
+				Secure: true,
+			})
+		}
+	}
+	hasAuth, _, _ := evaluateSessionCookies(cookies)
+	if !hasAuth {
+		return nil, fmt.Errorf("missing required Google session cookies (__Secure-1PSID or SID) — copy the full Cookie header from gemini.google.com/app")
+	}
+	m.ensureProfileDir(acc)
+	if err := SaveCookiesFile(m.cookiesPath(id), cookies); err != nil {
+		return nil, err
+	}
+	return m.CheckAccount(id, false)
+}
+
+func isRunningInDocker() bool {
+	_, err := os.Stat("/.dockerenv")
+	return err == nil
+}
+
 func (m *Manager) StatusSnapshot() map[string]any {
 	accounts, _ := m.db.ListGeminiAuthAccounts()
 	browserPath := m.FindBrowser()
@@ -904,6 +979,7 @@ func (m *Manager) StatusSnapshot() map[string]any {
 	savedCfg := loadEngineConfig(m.authRoot)
 	return map[string]any{
 		"ok":                   true,
+		"inDocker":             isRunningInDocker(),
 		"browserInstalled":     browserPath != "",
 		"browserPath":          browserPath,
 		"obscuraInstalled":     obscuraPath != "",
