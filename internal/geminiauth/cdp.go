@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -179,6 +180,53 @@ func FindBrowserBinary(studioRoot string) string {
 		for _, m := range linuxMatches {
 			if isExecutableFile(m) {
 				return m
+			}
+		}
+	}
+	return ""
+}
+
+func FindGeminiDesktopApp() string {
+	if custom := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_APP_PATH")); custom != "" {
+		if _, err := os.Stat(custom); err == nil {
+			return custom
+		}
+	}
+	home, _ := os.UserHomeDir()
+	var candidates []string
+	switch runtime.GOOS {
+	case "darwin":
+		candidates = []string{
+			"/Applications/Gemini.app",
+			filepath.Join(home, "Applications", "Gemini.app"),
+		}
+		for _, p := range candidates {
+			if info, err := os.Stat(p); err == nil && info.IsDir() {
+				return p
+			}
+		}
+	case "windows":
+		localAppData := os.Getenv("LOCALAPPDATA")
+		programFiles := os.Getenv("ProgramFiles")
+		candidates = []string{
+			filepath.Join(localAppData, "Programs", "Gemini", "Gemini.exe"),
+			filepath.Join(localAppData, "Google", "Gemini", "Gemini.exe"),
+			filepath.Join(programFiles, "Google", "Gemini", "Gemini.exe"),
+		}
+		for _, p := range candidates {
+			if p != "" && isExecutableFile(p) {
+				return p
+			}
+		}
+	default:
+		candidates = []string{
+			"/usr/bin/gemini-desktop",
+			"/usr/local/bin/gemini-desktop",
+			filepath.Join(home, ".local", "bin", "gemini-desktop"),
+		}
+		for _, p := range candidates {
+			if isExecutableFile(p) {
+				return p
 			}
 		}
 	}
@@ -572,55 +620,103 @@ func (c *cdpClient) GetCookies(ctx context.Context) ([]cdpCookie, error) {
 	return parsed.Cookies, nil
 }
 
+func normalizeSameSite(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "strict":
+		return "Strict"
+	case "lax":
+		return "Lax"
+	case "none", "no_restriction":
+		return "None"
+	default:
+		return ""
+	}
+}
+
+func buildSetCookieParams(ck cdpCookie, nowUnix float64) (map[string]any, bool) {
+	name := strings.TrimSpace(ck.Name)
+	if name == "" {
+		return nil, false
+	}
+	exp := ck.Expires
+	if exp <= 0 && ck.ExpirationDate > 0 {
+		exp = ck.ExpirationDate
+	}
+	if exp > 0 && exp < nowUnix {
+		return nil, false
+	}
+	path := ck.Path
+	if path == "" {
+		path = "/"
+	}
+	sameSite := normalizeSameSite(ck.SameSite)
+	secure := ck.Secure || strings.HasPrefix(name, "__Secure-") || strings.HasPrefix(name, "__Host-") || sameSite == "None"
+	params := map[string]any{
+		"name":     name,
+		"value":    ck.Value,
+		"path":     path,
+		"secure":   secure,
+		"httpOnly": ck.HTTPOnly,
+	}
+	if sameSite != "" {
+		params["sameSite"] = sameSite
+	}
+	if exp > 0 {
+		params["expires"] = exp
+	}
+	if strings.HasPrefix(name, "__Host-") {
+		host := strings.TrimPrefix(strings.TrimSpace(ck.Domain), ".")
+		if host == "" {
+			host = "gemini.google.com"
+		}
+		params["url"] = "https://" + host + "/"
+		params["path"] = "/"
+		params["secure"] = true
+	} else {
+		dom := strings.TrimSpace(ck.Domain)
+		if dom == "" {
+			dom = ".google.com"
+		}
+		params["domain"] = dom
+	}
+	return params, true
+}
+
 func (c *cdpClient) SetCookies(ctx context.Context, cookies []cdpCookie) error {
 	if len(cookies) == 0 {
 		return nil
 	}
 	_, _ = c.Call(ctx, "Network.enable", nil)
+	nowUnix := float64(time.Now().Unix())
 	var lastErr error
 	for _, ck := range cookies {
-		name := strings.TrimSpace(ck.Name)
-		if name == "" {
+		params, ok := buildSetCookieParams(ck, nowUnix)
+		if !ok {
 			continue
-		}
-		path := ck.Path
-		if path == "" {
-			path = "/"
-		}
-		params := map[string]any{
-			"name":     name,
-			"value":    ck.Value,
-			"path":     path,
-			"secure":   ck.Secure || strings.HasPrefix(name, "__Secure-") || strings.HasPrefix(name, "__Host-"),
-			"httpOnly": ck.HTTPOnly,
-		}
-		exp := ck.Expires
-		if exp <= 0 && ck.ExpirationDate > 0 {
-			exp = ck.ExpirationDate
-		}
-		if exp > 0 {
-			params["expires"] = exp
-		}
-		if strings.HasPrefix(name, "__Host-") {
-			host := strings.TrimPrefix(strings.TrimSpace(ck.Domain), ".")
-			if host == "" {
-				host = "gemini.google.com"
-			}
-			params["url"] = "https://" + host + "/"
-			params["path"] = "/"
-			params["secure"] = true
-		} else {
-			dom := strings.TrimSpace(ck.Domain)
-			if dom == "" {
-				dom = ".google.com"
-			}
-			params["domain"] = dom
 		}
 		if _, err := c.Call(ctx, "Network.setCookie", params); err != nil {
 			lastErr = err
 		}
 	}
 	return lastErr
+}
+
+func sanitizeHeadlessUA(ua string) string {
+	return strings.ReplaceAll(strings.TrimSpace(ua), "HeadlessChrome/", "Chrome/")
+}
+
+func (c *cdpClient) ApplyStealth(ctx context.Context) {
+	if ua, err := c.EvalString(ctx, "navigator.userAgent"); err == nil && strings.Contains(ua, "HeadlessChrome/") {
+		cleanUA := sanitizeHeadlessUA(ua)
+		_, _ = c.Call(ctx, "Network.enable", nil)
+		_, _ = c.Call(ctx, "Network.setUserAgentOverride", map[string]any{
+			"userAgent": cleanUA,
+		})
+	}
+	_, _ = c.Call(ctx, "Page.enable", nil)
+	_, _ = c.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
+		"source": `Object.defineProperty(navigator, 'webdriver', { get: () => undefined });`,
+	})
 }
 
 func (c *cdpClient) Navigate(ctx context.Context, targetURL string) error {

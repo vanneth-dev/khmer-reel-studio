@@ -337,11 +337,12 @@ func (m *Manager) SynthesizeSpeechGeminiWeb(ctx context.Context, preferredID, sc
 	defer unlock()
 
 	profileDir := m.ensureProfileDir(acc)
+	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
 	cookiesFile := m.cookiesPath(acc.ID)
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 
-	if m.FindObscura() != "" {
+	if m.canUseObscuraCDP() {
 		if _, statErr := os.Stat(cookiesFile); statErr == nil {
 			if audioBytes, mime, oErr := m.runTTSOnEngine(runCtx, true, acc, profileDir, cookiesFile, scriptText); oErr == nil {
 				return audioBytes, mime, acc, nil

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -40,11 +41,13 @@ type Manager struct {
 	httpClient *http.Client
 	authRoot   string
 
-	mu            sync.Mutex
-	loginSessions map[string]*LoginSession
-	profileLocks  map[string]*sync.Mutex
-	workerStarted bool
-	lastSweepAt   string
+	mu                 sync.Mutex
+	loginSessions      map[string]*LoginSession
+	profileLocks       map[string]*sync.Mutex
+	workerStarted      bool
+	lastSweepAt        string
+	obscuraCDPDisabled bool
+	obscuraDisabledBin string
 }
 
 func NewManager(cfg config.AppConfig, socialDB *db.SocialDB, httpClient *http.Client) *Manager {
@@ -88,7 +91,90 @@ func (m *Manager) SaveEngineConfig(browserPath, obscuraPath string) error {
 		BrowserPath: strings.TrimSpace(browserPath),
 		ObscuraPath: strings.TrimSpace(obscuraPath),
 	}
+	m.mu.Lock()
+	m.obscuraCDPDisabled = false
+	m.obscuraDisabledBin = ""
+	m.mu.Unlock()
 	return saveEngineConfigFile(m.authRoot, cfg)
+}
+
+func (m *Manager) canUseObscuraCDP() bool {
+	if strings.TrimSpace(os.Getenv("GEMINI_ENABLE_OBSCURA_CDP")) != "1" {
+		return false
+	}
+	bin := m.FindObscura()
+	if bin == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !(m.obscuraCDPDisabled && m.obscuraDisabledBin == bin)
+}
+
+func (m *Manager) syncAccountChromeProfile(accountID, email, profileDir string) {
+	accountDir := filepath.Join(m.authRoot, accountID)
+	src := resolveAccountChromeSource(accountDir, email, DiscoverChromeProfiles())
+	if src == nil {
+		return
+	}
+	if err := seedProfileFromChrome(*src, profileDir); err == nil {
+		saveProfileDirName(profileDir, src.ProfileDir)
+	}
+}
+
+func (m *Manager) disableObscuraCDP(bin string) {
+	m.mu.Lock()
+	m.obscuraCDPDisabled = true
+	m.obscuraDisabledBin = bin
+	m.mu.Unlock()
+}
+
+func saveProfileDirName(profileDir, name string) {
+	name = strings.TrimSpace(name)
+	marker := filepath.Join(profileDir, ".profile-dir")
+	if name == "" {
+		_ = os.Remove(marker)
+		return
+	}
+	_ = os.WriteFile(marker, []byte(name+"\n"), 0o600)
+}
+
+func hasProfileCookies(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "Network", "Cookies")); err == nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Cookies")); err == nil {
+		return true
+	}
+	return false
+}
+
+func detectProfileDirName(profileDir string) string {
+	if raw, err := os.ReadFile(filepath.Join(profileDir, ".profile-dir")); err == nil {
+		if name := strings.TrimSpace(string(raw)); name != "" {
+			return name
+		}
+	}
+	if hasProfileCookies(filepath.Join(profileDir, "Default")) {
+		return ""
+	}
+	entries, err := os.ReadDir(profileDir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, "Profile ") {
+			continue
+		}
+		if hasProfileCookies(filepath.Join(profileDir, name)) {
+			return name
+		}
+	}
+	return ""
 }
 
 func (m *Manager) cookiesPath(id string) string {
@@ -395,6 +481,10 @@ func (m *Manager) ensureProfileDir(acc *db.GeminiAuthAccount) string {
 }
 
 func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	return m.openBrowserEngine(ctx, useObscura, true, profileDir, cookiesFile)
+}
+
+func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
 	port, err := allocateFreePort()
 	if err != nil {
 		return nil, "", nil, err
@@ -431,6 +521,7 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 		target, err := waitForPageTarget(obscuraWaitCtx, port)
 		obscuraCancel()
 		if err != nil {
+			m.disableObscuraCDP(obscuraBin)
 			cleanup()
 			return nil, "", nil, err
 		}
@@ -457,24 +548,31 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 		return nil, "", nil, fmt.Errorf("no Chrome/Chromium browser binary found")
 	}
 
-	cmd := exec.CommandContext(runCtx, browserPath,
-		"--headless=new",
+	chromeArgs := []string{
 		"--no-sandbox",
 		"--disable-dev-shm-usage",
 		"--disable-blink-features=AutomationControlled",
 		"--disable-component-update",
 		"--disable-background-networking",
 		"--no-service-autorun",
-		"--use-mock-keychain",
-		"--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-		"--user-data-dir="+profileDir,
+		"--user-data-dir=" + profileDir,
 		fmt.Sprintf("--remote-debugging-port=%d", port),
 		"--no-first-run",
 		"--no-default-browser-check",
-		"--disable-gpu",
 		"--window-size=1280,900",
-		"about:blank",
-	)
+	}
+	if headless {
+		chromeArgs = append(chromeArgs, "--headless=new", "--disable-gpu")
+	} else {
+		chromeArgs = append(chromeArgs, "--window-position=-2400,-2400")
+	}
+	subProfile := detectProfileDirName(profileDir)
+	if subProfile != "" {
+		chromeArgs = append(chromeArgs, "--profile-directory="+subProfile)
+	}
+	chromeArgs = append(chromeArgs, "about:blank")
+
+	cmd := exec.CommandContext(runCtx, browserPath, chromeArgs...)
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return nil, "", nil, err
@@ -494,15 +592,27 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 		cleanup()
 		return nil, "", nil, err
 	}
-	if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
-		_ = cdp.SetCookies(runCtx, cookies)
+	cdp.ApplyStealth(runCtx)
+
+	activeProfilePath := filepath.Join(profileDir, "Default")
+	if subProfile != "" {
+		activeProfilePath = filepath.Join(profileDir, subProfile)
+	}
+	if !hasProfileCookies(activeProfilePath) {
+		if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
+			_ = cdp.SetCookies(runCtx, cookies)
+		}
 	}
 	if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
 		cdp.Close()
 		cleanup()
 		return nil, "", nil, err
 	}
-	return cdp, "chrome-headless", func() {
+	engName := "chrome-headless"
+	if !headless {
+		engName = "chrome-window"
+	}
+	return cdp, engName, func() {
 		cdp.Close()
 		cleanup()
 	}, nil
@@ -568,7 +678,12 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 		}
 		if chosenChrome != nil {
 			_ = seedProfileFromChrome(*chosenChrome, profileDir)
+			saveProfileDirName(profileDir, chosenChrome.ProfileDir)
+			saveChromeProfileSource(filepath.Join(m.authRoot, id), chosenChrome)
 			args = append(args, "--profile-directory="+chosenChrome.ProfileDir)
+		} else {
+			saveProfileDirName(profileDir, "")
+			saveChromeProfileSource(filepath.Join(m.authRoot, id), nil)
 		}
 		args = append(args, "--app="+geminiAppURL)
 
@@ -739,6 +854,7 @@ func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
 	acc.LastCheckedAt = now.Format(time.RFC3339)
 
 	profileDir := m.ensureProfileDir(acc)
+	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
 	cookiesFile := m.cookiesPath(id)
 	entries, _ := os.ReadDir(profileDir)
 	_, cookieStatErr := os.Stat(cookiesFile)
@@ -760,7 +876,7 @@ func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
 	var cookies []cdpCookie
 	var probeErr error
 
-	if m.FindObscura() != "" && cookieStatErr == nil {
+	if m.canUseObscuraCDP() && cookieStatErr == nil {
 		pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, _, probeErr = m.probeSession(ctx, true, profileDir, cookiesFile)
 	}
 	if probeErr != nil || !hasComposer {
@@ -1410,8 +1526,8 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 	)
 }
 
-func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
-	cdp, eng, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
+	cdp, eng, cleanup, err := m.openBrowserEngine(ctx, useObscura, headless, profileDir, cookiesFile)
 	if err != nil {
 		return "", err
 	}
@@ -1428,10 +1544,13 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 		time.Sleep(waitStep)
 		u, _, hasComposer := extractPageSessionInfo(ctx, cdp)
 		if strings.Contains(u, "accounts.google.com") {
-			acc.Status = "expired"
-			acc.LastError = "Session expired during request — please Login in Browser again."
-			_ = m.db.UpsertGeminiAuthAccount(*acc)
-			return "", fmt.Errorf("%s", acc.LastError)
+			errMsg := "Session expired during request — please Login in Browser again."
+			if !headless {
+				acc.Status = "expired"
+				acc.LastError = errMsg
+				_ = m.db.UpsertGeminiAuthAccount(*acc)
+			}
+			return "", fmt.Errorf("%s", errMsg)
 		}
 		if hasComposer {
 			ready = true
@@ -1444,7 +1563,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 
 	taskState, taskErr := activateGeminiTaskMode(ctx, cdp, projectPath)
 	if taskErr != nil {
-		if strings.Contains(taskState.URL, "accounts.google.com") {
+		if !headless && strings.Contains(taskState.URL, "accounts.google.com") {
 			acc.Status = "expired"
 			acc.LastError = taskErr.Error()
 			_ = m.db.UpsertGeminiAuthAccount(*acc)
@@ -1582,15 +1701,16 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 	defer unlock()
 
 	profileDir := m.ensureProfileDir(acc)
+	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
 	cookiesFile := m.cookiesPath(acc.ID)
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 
 	fullPrompt, projectPath := m.prepareGeminiPrompt(prompt)
 
-	if m.FindObscura() != "" {
+	if m.canUseObscuraCDP() {
 		if _, statErr := os.Stat(cookiesFile); statErr == nil {
-			reply, oErr := m.runPromptOnEngine(runCtx, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
+			reply, oErr := m.runPromptOnEngine(runCtx, true, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 			if oErr == nil {
 				return reply, acc, nil
 			}
@@ -1598,12 +1718,22 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 		}
 	}
 
-	reply, cErr := m.runPromptOnEngine(runCtx, false, acc, profileDir, cookiesFile, fullPrompt, projectPath)
-	if cErr != nil {
-		m.appendErrorLog("gemini-web-chrome", acc.Email, cErr.Error())
-		return "", acc, cErr
+	reply, cErr := m.runPromptOnEngine(runCtx, false, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
+	if cErr == nil {
+		return reply, acc, nil
 	}
-	return reply, acc, nil
+
+	if strings.Contains(cErr.Error(), "Session expired") || strings.Contains(cErr.Error(), "composer did not load") {
+		m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
+		winReply, winErr := m.runPromptOnEngine(runCtx, false, false, acc, profileDir, cookiesFile, fullPrompt, projectPath)
+		if winErr == nil {
+			return winReply, acc, nil
+		}
+		cErr = winErr
+	}
+
+	m.appendErrorLog("gemini-web-chrome", acc.Email, cErr.Error())
+	return "", acc, cErr
 }
 
 func (m *Manager) ImportCookies(id, rawInput string) (*db.GeminiAuthAccount, error) {
@@ -1673,6 +1803,22 @@ func (m *Manager) OpenDesktopApp(id string) error {
 	if isRunningInDocker() {
 		return fmt.Errorf("desktop app window requires running Khmer Reel Studio natively on your Mac/PC (double-click Start Khmer Reel Studio.command)")
 	}
+	if appPath := FindGeminiDesktopApp(); appPath != "" {
+		var cmd *exec.Cmd
+		if runtime.GOOS == "darwin" && strings.HasSuffix(appPath, ".app") {
+			cmd = exec.Command("open", "-a", appPath)
+		} else {
+			cmd = exec.Command(appPath)
+		}
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("failed to launch Gemini Desktop App: %w", err)
+		}
+		go func() {
+			_ = cmd.Wait()
+		}()
+		return nil
+	}
+
 	browserPath := m.FindBrowser()
 	if browserPath == "" {
 		return fmt.Errorf("no Chrome, Brave, or Edge browser found to open Gemini Desktop App")
@@ -1682,14 +1828,19 @@ func (m *Manager) OpenDesktopApp(id string) error {
 		return err
 	}
 	profileDir := m.ensureProfileDir(acc)
-	cmd := exec.Command(browserPath,
-		"--user-data-dir="+profileDir,
+	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
+	args := []string{
+		"--user-data-dir=" + profileDir,
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--disable-blink-features=AutomationControlled",
 		"--window-size=1320,880",
-		"--app="+geminiAppURL,
-	)
+	}
+	if subProfile := detectProfileDirName(profileDir); subProfile != "" {
+		args = append(args, "--profile-directory="+subProfile)
+	}
+	args = append(args, "--app="+geminiAppURL)
+	cmd := exec.Command(browserPath, args...)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("failed to launch Gemini Desktop App: %w", err)
 	}
@@ -1708,8 +1859,9 @@ func (m *Manager) StatusSnapshot() map[string]any {
 	accounts, _ := m.db.ListGeminiAuthAccounts()
 	browserPath := m.FindBrowser()
 	obscuraPath := m.FindObscura()
+	desktopAppPath := FindGeminiDesktopApp()
 	fastEngine := "chrome-headless"
-	if obscuraPath != "" {
+	if m.canUseObscuraCDP() {
 		fastEngine = "obscura"
 	}
 	healthyCount := 0
@@ -1729,6 +1881,8 @@ func (m *Manager) StatusSnapshot() map[string]any {
 		"inDocker":             isRunningInDocker(),
 		"browserInstalled":     browserPath != "",
 		"browserPath":          browserPath,
+		"desktopAppInstalled":  desktopAppPath != "",
+		"desktopAppPath":       desktopAppPath,
 		"obscuraInstalled":     obscuraPath != "",
 		"obscuraPath":          obscuraPath,
 		"savedBrowserPath":     savedCfg.BrowserPath,

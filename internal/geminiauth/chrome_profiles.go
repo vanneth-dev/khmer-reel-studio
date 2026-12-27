@@ -192,8 +192,14 @@ func seedProfileFromChrome(src ChromeProfile, destUserDataDir string) error {
 	files := []string{
 		"Cookies",
 		"Cookies-journal",
+		"Cookies-wal",
+		"Cookies-shm",
 		filepath.Join("Network", "Cookies"),
 		filepath.Join("Network", "Cookies-journal"),
+		filepath.Join("Network", "Cookies-wal"),
+		filepath.Join("Network", "Cookies-shm"),
+		filepath.Join("Network", "Trust Tokens"),
+		filepath.Join("Network", "Trust Tokens-journal"),
 		"Preferences",
 		"Secure Preferences",
 		"Web Data",
@@ -215,6 +221,56 @@ func seedProfileFromChrome(src ChromeProfile, destUserDataDir string) error {
 				continue
 			}
 			_ = copyFileIfExists(filepath.Join(srcLS, e.Name()), filepath.Join(dstLS, e.Name()))
+		}
+	}
+	return nil
+}
+
+const chromeSourceFileName = "chrome_source.json"
+
+func saveChromeProfileSource(accountDir string, src *ChromeProfile) {
+	path := filepath.Join(accountDir, chromeSourceFileName)
+	if src == nil {
+		_ = os.Remove(path)
+		return
+	}
+	_ = os.MkdirAll(accountDir, 0o700)
+	if raw, err := json.MarshalIndent(src, "", "  "); err == nil {
+		_ = os.WriteFile(path, raw, 0o600)
+	}
+}
+
+func loadChromeProfileSource(accountDir string) *ChromeProfile {
+	raw, err := os.ReadFile(filepath.Join(accountDir, chromeSourceFileName))
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var src ChromeProfile
+	if json.Unmarshal(raw, &src) != nil {
+		return nil
+	}
+	if strings.TrimSpace(src.UserDataDir) == "" || strings.TrimSpace(src.ProfileDir) == "" {
+		return nil
+	}
+	if st, err := os.Stat(filepath.Join(src.UserDataDir, src.ProfileDir)); err != nil || !st.IsDir() {
+		return nil
+	}
+	return &src
+}
+
+func resolveAccountChromeSource(accountDir, email string, discovered []ChromeProfile) *ChromeProfile {
+	if saved := loadChromeProfileSource(accountDir); saved != nil {
+		return saved
+	}
+	wantEmail := strings.ToLower(strings.TrimSpace(email))
+	if wantEmail == "" {
+		return nil
+	}
+	for _, p := range discovered {
+		if strings.ToLower(strings.TrimSpace(p.Email)) == wantEmail {
+			cp := p
+			saveChromeProfileSource(accountDir, &cp)
+			return &cp
 		}
 	}
 	return nil
