@@ -1,2 +1,2 @@
-export { VoiceStudioPage } from "./components/VoiceStudioPage";
-export { listAudioFiles, generateVoice, deleteAudioFile } from "./services/voiceService";
+export { VoiceStudioPage } from "./VoiceStudioPage";
+export * from "./api";

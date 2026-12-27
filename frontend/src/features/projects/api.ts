@@ -1,5 +1,5 @@
-import { publicApi } from "../../../shared/api/clients";
-import type { StudioProject } from "../../../shared/types/studio";
+import { publicApi } from "../../shared/api/clients";
+import type { StudioProject } from "../../shared/types/studio";
 
 export type ProjectMediaKind =
   | "video"

@@ -1,5 +1,5 @@
-import { publicApi } from "../../../shared/api/clients";
-import type { VideoJob } from "../../../shared/types/studio";
+import { publicApi } from "../../shared/api/clients";
+import type { VideoJob } from "../../shared/types/studio";
 
 export interface StartVideoPayload {
   voiceStyle: string;

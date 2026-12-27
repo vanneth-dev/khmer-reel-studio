@@ -15,16 +15,16 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { formatBytes, type StudioProject } from "../../../shared/types/studio";
+import { formatBytes, type StudioProject } from "../../shared/types/studio";
 import {
   SearchableSelect,
   type SelectOption,
-} from "../../../shared/components/SearchableSelect";
+} from "../../shared/components/SearchableSelect";
 import {
   fetchProjectTextAsset,
   openProjectFolder,
   projectMediaUrl,
-} from "../services/projectsService";
+} from "./api";
 
 const STATUS_OPTIONS: SelectOption[] = [
   { value: "all", label: "All status" },

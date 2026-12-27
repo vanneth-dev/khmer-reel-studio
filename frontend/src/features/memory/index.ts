@@ -1,2 +1,2 @@
-export { MemoryPage } from "./components/MemoryPage";
-export { getStudioMemory } from "./services/memoryService";
+export { MemoryPage } from "./MemoryPage";
+export * from "./api";

@@ -25,29 +25,29 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { AnimatedCounter } from "../../../shared/components/AnimatedCounter";
-import { FriendlyErrorBanner } from "../../../shared/components/FriendlyErrorBanner";
-import { PlatformIcon } from "../../../shared/components/PlatformIcon";
-import { SearchableSelect } from "../../../shared/components/SearchableSelect";
-import { useI18n } from "../../../shared/i18n/I18nContext";
+import { AnimatedCounter } from "../../shared/components/AnimatedCounter";
+import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
+import { PlatformIcon } from "../../shared/components/PlatformIcon";
+import { SearchableSelect } from "../../shared/components/SearchableSelect";
+import { useI18n } from "../../shared/i18n/I18nContext";
 import {
   formatBytes,
   type AudioFileItem,
   type StudioConfig,
   type StudioMemory,
   type StudioProject,
-} from "../../../shared/types/studio";
+} from "../../shared/types/studio";
 import {
   listFacebookScheduledPostsWithMeta,
   type FacebookScheduledPost,
-} from "../../facebook/api";
+} from "../facebook/api";
 import {
   createYouTubePlaylist,
   listYouTubePlaylists,
   listYouTubeScheduledVideosWithMeta,
   type YouTubePlaylistItem,
   type YouTubeVideoItem,
-} from "../../youtube/api";
+} from "../youtube/api";
 import {
   checkDestination,
   getAutomationState,
@@ -65,7 +65,7 @@ import {
   type PublishCampaign,
   type SocialDestination,
   type SocialPlatform,
-} from "../../../shared/api/hub";
+} from "../../shared/api/hub";
 
 interface OverviewPageProps {
   config: StudioConfig | null;

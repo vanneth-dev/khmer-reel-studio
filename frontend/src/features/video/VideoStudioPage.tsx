@@ -15,8 +15,8 @@ import {
   Sparkles,
   Square,
 } from "lucide-react";
-import { FriendlyErrorBanner } from "../../../shared/components/FriendlyErrorBanner";
-import { useI18n } from "../../../shared/i18n/I18nContext";
+import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
+import { useI18n } from "../../shared/i18n/I18nContext";
 import {
   VIDEO_STYLES,
   extractErrorMessage,
@@ -25,20 +25,20 @@ import {
   type VideoJob,
   type VideoStyleCategory,
   type VideoStyleOption,
-} from "../../../shared/types/studio";
+} from "../../shared/types/studio";
 import {
   SearchableSelect,
   type SelectOption,
-} from "../../../shared/components/SearchableSelect";
+} from "../../shared/components/SearchableSelect";
 import {
   cancelVideoJob,
   getVideoJob,
   startVideoJob,
-} from "../services/videoService";
+} from "./api";
 import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
-} from "../../geminiauth/api";
+} from "../gemini-auth/api";
 import { getStyleIcon, StyleThumbnail } from "./StyleVisualBadge";
 
 const FORMAT_OPTIONS: SelectOption[] = [

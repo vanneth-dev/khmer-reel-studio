@@ -25,7 +25,7 @@ import {
   getGeminiAuthStatus,
   startGeminiLogin,
   type GeminiAuthStatus,
-} from "../../features/geminiauth/api";
+} from "../../features/gemini-auth/api";
 import { FriendlyErrorBanner } from "./FriendlyErrorBanner";
 
 interface SetupWizardModalProps {

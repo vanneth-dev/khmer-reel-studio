@@ -1,5 +1,5 @@
-import { publicApi } from "../../../shared/api/clients";
-import type { AudioFileItem } from "../../../shared/types/studio";
+import { publicApi } from "../../shared/api/clients";
+import type { AudioFileItem } from "../../shared/types/studio";
 
 export interface GenerateVoicePayload {
   filename: string;

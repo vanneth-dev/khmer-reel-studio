@@ -1,2 +1,2 @@
-export { ProjectsPage } from "./components/ProjectsPage";
-export { listStudioProjects } from "./services/projectsService";
+export { ProjectsPage } from "./ProjectsPage";
+export * from "./api";

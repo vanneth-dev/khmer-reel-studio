@@ -14,20 +14,20 @@ import {
   extractErrorMessage,
   type AudioFileItem,
   type StudioConfig,
-} from "../../../shared/types/studio";
+} from "../../shared/types/studio";
 import {
   SearchableSelect,
   type SelectOption,
-} from "../../../shared/components/SearchableSelect";
+} from "../../shared/components/SearchableSelect";
 import {
   SafeDeleteModal,
   type SafeDeleteTarget,
-} from "../../../shared/components/SafeDeleteModal";
+} from "../../shared/components/SafeDeleteModal";
 import {
   deleteAudioFile,
   generateVoice,
   type GenerateVoiceResult,
-} from "../services/voiceService";
+} from "./api";
 
 interface VoiceStudioPageProps {
   config: StudioConfig | null;

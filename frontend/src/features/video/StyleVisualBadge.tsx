@@ -32,7 +32,7 @@ import {
   Tv,
   type LucideIcon,
 } from "lucide-react";
-import type { VideoStyleOption } from "../../../shared/types/studio";
+import type { VideoStyleOption } from "../../shared/types/studio";
 
 const STYLE_ICON_MAP: Record<string, LucideIcon> = {
   R1: Bot,

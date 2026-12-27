@@ -1,1 +1,1 @@
-export { OverviewPage } from "./components/OverviewPage";
+export { OverviewPage } from "./OverviewPage";

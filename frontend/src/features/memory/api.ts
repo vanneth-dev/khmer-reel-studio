@@ -1,5 +1,5 @@
-import { publicApi } from "../../../shared/api/clients";
-import type { StudioMemory } from "../../../shared/types/studio";
+import { publicApi } from "../../shared/api/clients";
+import type { StudioMemory } from "../../shared/types/studio";
 
 export async function getStudioMemory(): Promise<StudioMemory> {
   const res = await publicApi.get<StudioMemory>("/memory");

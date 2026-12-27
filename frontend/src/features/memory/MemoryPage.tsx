@@ -4,20 +4,20 @@ import {
   extractErrorMessage,
   type LearnedRule,
   type StudioMemory,
-} from "../../../shared/types/studio";
+} from "../../shared/types/studio";
 import {
   SearchableSelect,
   type SelectOption,
-} from "../../../shared/components/SearchableSelect";
+} from "../../shared/components/SearchableSelect";
 import {
   SafeDeleteModal,
   type SafeDeleteTarget,
-} from "../../../shared/components/SafeDeleteModal";
+} from "../../shared/components/SafeDeleteModal";
 import {
   deleteMemoryRule,
   setAutoApply,
   upsertMemoryRule,
-} from "../services/memoryService";
+} from "./api";
 
 const CATEGORY_OPTIONS: SelectOption[] = [
   { value: "style", label: "style" },
