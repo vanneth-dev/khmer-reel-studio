@@ -779,7 +779,44 @@ func (m *Manager) ResolveHealthyAccount(preferredID string) (*db.GeminiAuthAccou
 	return nil, fmt.Errorf("no healthy Gemini Web session available — open Gemini Auth page and click Login in Browser")
 }
 
-func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt string) (string, error) {
+func SanitizeKhmerEnglish(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if (r >= 0x0E00 && r <= 0x0E7F) || (r >= 0x0E80 && r <= 0x0EFF) || (r >= 0x1000 && r <= 0x109F) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func (m *Manager) autoProjectPath() string {
+	root := strings.TrimSpace(m.cfg.StudioRoot)
+	if root == "" {
+		if wd, err := os.Getwd(); err == nil {
+			root = wd
+		}
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		return abs
+	}
+	return root
+}
+
+func (m *Manager) prepareGeminiPrompt(prompt string) (string, string) {
+	projectPath := m.autoProjectPath()
+	var b strings.Builder
+	b.WriteString("STRICT LANGUAGE RULE: Respond ONLY in Khmer (Unicode U+1780-U+17FF) and English. NEVER use Lao, Thai, Burmese, or any other non-Khmer script anywhere in your output.\n")
+	if projectPath != "" {
+		b.WriteString(fmt.Sprintf("Project Source Path (auto-detected): %s\n", projectPath))
+	}
+	b.WriteString("\n")
+	b.WriteString(strings.TrimSpace(prompt))
+	return b.String(), projectPath
+}
+
+func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
 	cdp, _, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
 	if err != nil {
 		return "", err
@@ -811,15 +848,55 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 		return "", fmt.Errorf("Gemini web composer did not load in time")
 	}
 
+	projectPathJSON, _ := json.Marshal(projectPath)
+	taskActivateJS := fmt.Sprintf(`(() => {
+		const projectPath = %s;
+		const candidates = Array.from(document.querySelectorAll('a, button, [role="tab"], [role="menuitem"], mat-list-item, .nav-item'));
+		let clickedTask = false;
+		for (const el of candidates) {
+			const label = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).trim().toLowerCase();
+			if (label === 'tasks' || label === 'task' || /\btasks?\b/.test(label)) {
+				const rect = el.getBoundingClientRect();
+				if (rect.width > 0 && rect.height > 0 && !el.disabled) {
+					el.click();
+					clickedTask = true;
+					break;
+				}
+			}
+		}
+		if (projectPath) {
+			const inputs = Array.from(document.querySelectorAll('input[placeholder*="folder" i], input[placeholder*="path" i], input[placeholder*="project" i], input[placeholder*="source" i]'));
+			for (const inp of inputs) {
+				if (!inp.value) {
+					inp.focus();
+					inp.value = projectPath;
+					inp.dispatchEvent(new Event('input', { bubbles: true }));
+					inp.dispatchEvent(new Event('change', { bubbles: true }));
+					break;
+				}
+			}
+		}
+		return clickedTask ? "TASK_TAB" : "DEFAULT_TAB";
+	})()`, string(projectPathJSON))
+
+	if tabMode, tErr := cdp.EvalString(ctx, taskActivateJS); tErr == nil && tabMode == "TASK_TAB" {
+		time.Sleep(1200 * time.Millisecond)
+	}
+
 	promptJSON, _ := json.Marshal(prompt)
 	submitJS := fmt.Sprintf(`(() => {
 		const text = %s;
 		const editor = document.querySelector('rich-textarea .ql-editor') ||
 			document.querySelector('rich-textarea [contenteditable="true"]') ||
-			document.querySelector('div[role="textbox"][contenteditable="true"]');
+			document.querySelector('div[role="textbox"][contenteditable="true"]') ||
+			document.querySelector('textarea');
 		if (!editor) return "NO_EDITOR";
 		editor.focus();
-		editor.innerText = text;
+		if (editor.tagName === 'TEXTAREA') {
+			editor.value = text;
+		} else {
+			editor.innerText = text;
+		}
 		editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
 		setTimeout(() => {
 			const sendBtn = document.querySelector('button[aria-label*="Send"], button.send-button, button[data-test-id="send-button"]');
@@ -873,7 +950,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 					acc.LastRefreshedAt = now
 					acc.LastError = ""
 					_ = m.db.UpsertGeminiAuthAccount(*acc)
-					return state.Text, nil
+					return SanitizeKhmerEnglish(state.Text), nil
 				}
 			} else {
 				lastText = state.Text
@@ -883,7 +960,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 	}
 
 	if lastText != "" {
-		return lastText, nil
+		return SanitizeKhmerEnglish(lastText), nil
 	}
 	return "", fmt.Errorf("timed out waiting for Gemini web response")
 }
@@ -906,15 +983,17 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 
+	fullPrompt, projectPath := m.prepareGeminiPrompt(prompt)
+
 	if m.FindObscura() != "" {
 		if _, statErr := os.Stat(cookiesFile); statErr == nil {
-			if reply, oErr := m.runPromptOnEngine(runCtx, true, acc, profileDir, cookiesFile, prompt); oErr == nil {
+			if reply, oErr := m.runPromptOnEngine(runCtx, true, acc, profileDir, cookiesFile, fullPrompt, projectPath); oErr == nil {
 				return reply, acc, nil
 			}
 		}
 	}
 
-	reply, cErr := m.runPromptOnEngine(runCtx, false, acc, profileDir, cookiesFile, prompt)
+	reply, cErr := m.runPromptOnEngine(runCtx, false, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 	if cErr != nil {
 		return "", acc, cErr
 	}

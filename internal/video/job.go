@@ -277,14 +277,15 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	}
 
 	var promptBuilder strings.Builder
-	promptBuilder.WriteString("You are a Khmer video director. Return ONLY valid JSON (no markdown fences, no commentary) with this exact schema:\n")
-	promptBuilder.WriteString(`{"title":"Khmer title","script":"Clean spoken Khmer narration script with zero stage directions or brackets","scenes":[{"heading":"Scene title","caption":"Short Khmer subtitle line","visualPrompt":"Detailed visual scene prompt","durationSec":6}],"post":"Ready-to-publish Khmer social media caption with hashtags"}` + "\n\n")
+	promptBuilder.WriteString("You are a Khmer video director. Return ONLY valid JSON (no markdown fences, no title header, no commentary).\n")
+	promptBuilder.WriteString("STRICT LANGUAGE RULE: Use ONLY Khmer (Unicode U+1780-U+17FF) and English. NEVER include Lao, Thai, Burmese, or any other non-Khmer script anywhere in the title, script, captions, or post.\n")
+	promptBuilder.WriteString(`Exact JSON schema: {"title":"Khmer title","script":"Clean spoken Khmer narration script with zero stage directions or brackets","scenes":[{"heading":"Scene title","caption":"Short Khmer subtitle line","visualPrompt":"Detailed visual scene prompt","durationSec":6}],"post":"Ready-to-publish Khmer social media caption with hashtags"}` + "\n\n")
 	promptBuilder.WriteString(fmt.Sprintf("Topic: %s\nStyle: %s\nFormat: %s\nTarget Duration: %s\n", req.Topic, style, format, dur))
 	if strings.TrimSpace(req.Script) != "" {
 		promptBuilder.WriteString("Use and polish this draft script:\n" + strings.TrimSpace(req.Script) + "\n")
 	}
 
-	h.appendJobLog(job.ID, "Sending video brief directly to your Gemini Pro web session...")
+	h.appendJobLog(job.ID, "Sending video brief to Gemini Pro Task session (Khmer & English only)...")
 	reply, usedAcc, err := h.geminiAuth.AskGeminiWeb(ctx, accountID, promptBuilder.String())
 	if err != nil {
 		h.finishVideoJob(job.ID, "error", "", "Gemini Web Session failed: "+err.Error())
@@ -312,6 +313,14 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	}
 	if strings.TrimSpace(pkg.Post) == "" {
 		pkg.Post = pkg.Title + "\n\n#KhmerReel #KhmerTech"
+	}
+
+	pkg.Title = stripDisallowedScripts(pkg.Title)
+	pkg.Script = stripDisallowedScripts(pkg.Script)
+	pkg.Post = stripDisallowedScripts(pkg.Post)
+	for i := range pkg.Scenes {
+		pkg.Scenes[i].Heading = stripDisallowedScripts(pkg.Scenes[i].Heading)
+		pkg.Scenes[i].Caption = stripDisallowedScripts(pkg.Scenes[i].Caption)
 	}
 
 	assetsDir := filepath.Join(projectDir, "assets")
@@ -393,31 +402,84 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 			size = "1920x1080"
 		}
 		h.appendJobLog(job.ID, fmt.Sprintf("Rendering %s video via FFmpeg (%s)...", format, size))
-		ffArgs := []string{
-			"-y",
-			"-f", "lavfi",
-			"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
-			"-i", voiceoverPath,
-		}
-		if _, sErr := os.Stat(srtPath); sErr == nil {
+		_, hasSRT := os.Stat(srtPath)
+		hasSubFilter := hasSRT == nil && ffmpegHasFilter(ffmpegPath, "subtitles")
+
+		var ffArgs []string
+		if hasSubFilter {
 			escapedSRT := strings.ReplaceAll(srtPath, "\\", "\\\\")
 			escapedSRT = strings.ReplaceAll(escapedSRT, ":", "\\:")
 			escapedSRT = strings.ReplaceAll(escapedSRT, "'", "\\'")
-			ffArgs = append(ffArgs,
+			ffArgs = []string{
+				"-y",
+				"-f", "lavfi",
+				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+				"-i", voiceoverPath,
 				"-vf", fmt.Sprintf("subtitles='%s':force_style='FontName=Kantumruy Pro,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=2,MarginV=80'", escapedSRT),
-			)
+				"-c:v", "libx264",
+				"-preset", "fast",
+				"-pix_fmt", "yuv420p",
+				"-c:a", "aac",
+				"-b:a", "192k",
+				"-shortest",
+				mp4File,
+			}
+		} else if hasSRT == nil {
+			h.appendJobLog(job.ID, "FFmpeg built without libass subtitles filter — embedding Khmer captions as mov_text subtitle track.")
+			ffArgs = []string{
+				"-y",
+				"-f", "lavfi",
+				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+				"-i", voiceoverPath,
+				"-i", srtPath,
+				"-map", "0:v:0",
+				"-map", "1:a:0",
+				"-map", "2:s:0",
+				"-c:v", "libx264",
+				"-preset", "fast",
+				"-pix_fmt", "yuv420p",
+				"-c:a", "aac",
+				"-b:a", "192k",
+				"-c:s", "mov_text",
+				"-metadata:s:s:0", "language=khm",
+				"-shortest",
+				mp4File,
+			}
+		} else {
+			ffArgs = []string{
+				"-y",
+				"-f", "lavfi",
+				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+				"-i", voiceoverPath,
+				"-c:v", "libx264",
+				"-preset", "fast",
+				"-pix_fmt", "yuv420p",
+				"-c:a", "aac",
+				"-b:a", "192k",
+				"-shortest",
+				mp4File,
+			}
 		}
-		ffArgs = append(ffArgs,
-			"-c:v", "libx264",
-			"-preset", "fast",
-			"-pix_fmt", "yuv420p",
-			"-c:a", "aac",
-			"-b:a", "192k",
-			"-shortest",
-			mp4File,
-		)
+
 		ffCmd := exec.CommandContext(ctx, ffmpegPath, ffArgs...)
 		ffOut, runErr := ffCmd.CombinedOutput()
+		if runErr != nil && hasSRT == nil {
+			h.appendJobLog(job.ID, "Retrying FFmpeg render without embedded subtitle stream...")
+			fallbackArgs := []string{
+				"-y",
+				"-f", "lavfi",
+				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+				"-i", voiceoverPath,
+				"-c:v", "libx264",
+				"-preset", "fast",
+				"-pix_fmt", "yuv420p",
+				"-c:a", "aac",
+				"-b:a", "192k",
+				"-shortest",
+				mp4File,
+			}
+			ffOut, runErr = exec.CommandContext(ctx, ffmpegPath, fallbackArgs...).CombinedOutput()
+		}
 		if runErr != nil {
 			h.appendJobLog(job.ID, "FFmpeg render warning: "+string(ffOut))
 			mp4File = ""
@@ -435,6 +497,32 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 
 	h.appendJobLog(job.ID, "Direct Gemini Web Session job completed.")
 	h.finishVideoJob(job.ID, "done", mp4File, "")
+}
+
+func stripDisallowedScripts(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if (r >= 0x0E00 && r <= 0x0E7F) || (r >= 0x0E80 && r <= 0x0EFF) || (r >= 0x1000 && r <= 0x109F) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func ffmpegHasFilter(ffmpegPath, filterName string) bool {
+	out, err := exec.Command(ffmpegPath, "-hide_banner", "-filters").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == filterName {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent config.LocalAgent, projectDir, prompt string) {
