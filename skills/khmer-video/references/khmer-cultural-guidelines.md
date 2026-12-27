@@ -1,6 +1,6 @@
 # Khmer Cultural Authenticity & Visual Accuracy Bible
 
-> **Mission-Critical Standard:** Every Cambodian video must look, sound, and feel **unmistakably Khmer** — never generic "Southeast Asian," never accidentally Thai, Lao, or Vietnamese, and never stereotypical.
+> **Mission-Critical Standard:** Every Cambodian video must look, sound, and feel **unmistakably Khmer** — never generic "Southeast Asian," never accidentally mixed with neighboring countries, and never stereotypical.
 
 ---
 
@@ -13,11 +13,11 @@
 
 ### B. Streets, Transit & Markets
 - **Authentic Cambodian Transit (CRITICAL):**
-  - **Khmer Remorque-Moto (`កង់បី` / classic Cambodian tuk-tuk):** A separate 2-wheeled covered passenger carriage hitched behind a motorcycle — **NOT** the 3-wheeled Bangkok open-chassis Thai tuk-tuk!
+  - **Khmer Remorque-Moto (`កង់បី` / classic Cambodian tuk-tuk):** A separate 2-wheeled covered passenger carriage hitched behind a motorcycle — **NOT** a foreign 3-wheeled open-chassis tuk-tuk!
   - **PassApp / Modern 3-Wheeler:** Compact yellow/white/blue Bajaj-style covered auto-rickshaw common across Phnom Penh today.
   - **Everyday Motorbikes:** Honda Dream (`អាគុប` / Dream 125), Honda Scoopy, and PCX scooters with riders wearing helmets.
 - **Markets & Street Life (`ផ្សារ`):** Vibrant local morning markets with colorful tarps, wicker baskets (`កញ្ជើ`) of fresh herbs, mangoes, and lotus buds; stainless-steel mobile coffee/noodle carts (`រទេះកាហ្វេ`, `រទេះគុយទាវ`); small plastic red/blue stools on sidewalks; **KHQR** payment standees (red-and-white QR frames) on café and shop counters.
-- **Signage & Text Rule:** **NEVER let AI video/image models hallucinate fake Khmer script** on street signs, storefronts, or UI screens — AI generators frequently output garbled Thai/Burmese-looking gibberish. Prompt for `"out-of-focus background signage, no legible text"` and composite clean real Khmer typography (`Kantumruy Pro`) in post-production.
+- **Signage & Text Rule:** **NEVER let AI video/image models hallucinate fake Khmer script** on street signs, storefronts, or UI screens — AI generators frequently output garbled foreign gibberish. Prompt for `"out-of-focus background signage, no legible text"` and composite clean real Khmer typography (`Kantumruy Pro`) in post-production.
 
 ### C. Clothing & Personal Appearance
 - **Everyday Modern Phnom Penh:** Smart-casual developer streetwear (hoodies, clean oversized tees, polos, jeans, sneakers, glasses, backpack, MacBook/laptop), modest office attire (crisp button-down shirts, slacks, lanyards), university uniforms (white shirt + dark navy/black trousers or skirt).
@@ -36,7 +36,7 @@
 - **Everyday Gestures:** Proper **`សំពះ` (Sampeah)** greeting — palms pressed together neatly (chest level for peers, mouth level for elders/bosses, nose level for parents/teachers). Never mix with casual Western bowing or exaggerated theatrical praying.
 
 ### E. Khmer Festivals & Cultural Calendar
-- **Khmer New Year (`បុណ្យចូលឆ្នាំខ្មែរ`, mid-April):** Warm dry-season sunlight, star lanterns (`គោមផ្កាយ`), traditional folk games (`បោះអង្គញ់`, `ចោលឈូង`, `ទាញព្រ័ត្រ`), family pagoda visits, respectful water blessing (avoid turning it into chaotic Thai Songkran neon water-gun clichés unless depicting modern urban youth specifically).
+- **Khmer New Year (`បុណ្យចូលឆ្នាំខ្មែរ`, mid-April):** Warm dry-season sunlight, star lanterns (`គោមផ្កាយ`), traditional folk games (`បោះអង្គញ់`, `ចោលឈូង`, `ទាញព្រ័ត្រ`), family pagoda visits, respectful water blessing (avoid chaotic foreign neon water-gun clichés unless depicting modern urban youth specifically).
 - **Pchum Ben (`បុណ្យភ្ជុំបិណ្ឌ`, Sept–Oct):** Early misty morning pagoda visits, offering `បាយបិណ្ឌ` and `នំអន្សម` (cylindrical sticky rice cakes wrapped in banana leaves), white blouses (`អាវស`) and traditional `សំពត់`.
 - **Water Festival (`បុណ្យអុំទូក`, Nov):** Long colorful racing boats (`ទូកង`) on the Tonle Sap / Mekong riverfront, illuminated floats (`ប្រទីប`), moonlit `អកអំបុក` (flattened rice with banana/coconut), evening fireworks over the Royal Palace skyline.
 
@@ -44,21 +44,21 @@
 
 ## 2. Anti-Mixing Guardrails (Never Blend Neighboring Cultures)
 
-AI video/image models trained on broad web data default to "generic Southeast Asia" (usually Bangkok or Hanoi). Always enforce these boundaries:
+AI video/image models trained on broad web data default to "generic Southeast Asia" (other neighboring cities). Always enforce these boundaries:
 
 | Cultural Element | Authentic Cambodian (USE THIS) | Common AI Mistake (BLOCK THIS) |
 | :--- | :--- | :--- |
-| **Tuk-Tuk / Transit** | Khmer remorque-moto (motorcycle pulling a 2-wheel canopy carriage) or yellow/white PassApp 3-wheeler | Blue/red Bangkok open-frame Thai tuk-tuk or pink/green Thai taxis |
+| **Tuk-Tuk / Transit** | Khmer remorque-moto (motorcycle pulling a 2-wheel canopy carriage) or yellow/white PassApp 3-wheeler | Foreign blue/red open-frame 3-wheel tuk-tuks or pink/green foreign taxis |
 | **Traditional Hat** | Bareheaded, modern cap, or `ក្រមា` wrapped on head in rural sun | Vietnamese conical hat (`nón lá`) as default Cambodian headwear |
 | **Traditional Dress** | Khmer `សំពត់ហូល`/`ផាមួង` + `អាវប៉ាក់` + checkered `ក្រមា` | Vietnamese `áo dài` (long split tunic over trousers) or Indonesian batik |
-| **Script / Signs** | Clean real Khmer Unicode composited in post (`Kantumruy Pro`) | Garbled Thai/Lao/Burmese-looking AI glyphs on shop signs |
-| **Language / Voice** | Strictly **non-tonal** Phnom Penh Khmer (`Charon`, `km-KH`) | Tonal Thai/Lao/Vietnamese inflection (`gemini-2.5-flash-preview-tts`) |
+| **Script / Signs** | Clean real Khmer Unicode composited in post (`Kantumruy Pro`) | Garbled foreign AI glyphs on shop signs |
+| **Language / Voice** | Strictly **non-tonal** Phnom Penh Khmer (`Charon`, `km-KH`) | Foreign tonal inflection (`gemini-2.5-flash-preview-tts`) |
 | **Setting Tone** | Modern vibrant Phnom Penh (tech cafés, clean offices, Mekong sunset) + real rural warmth | Outdated poverty/mud-hut/dense-jungle clichés for modern tech topics |
 
 ### Copy-Ready Khmer Cultural Negative Prompt Suffix
 Append this block to image and video prompts for Cambodian scenes:
 ```text
-Negative / Avoid: Thai script, Lao script, Vietnamese conical hat (non la), Vietnamese ao dai, Bangkok blue three-wheel tuk-tuk, pink Thai taxi, generic jungle stereotypes, garbled unreadable signage, distorted Khmer letters, cartoon caricature features, plastic waxy skin.
+Negative / Avoid: non-Khmer script, Lao script, Vietnamese conical hat (non la), Vietnamese ao dai, foreign blue three-wheel open-frame tuk-tuk, pink foreign taxi, generic jungle stereotypes, garbled unreadable signage, distorted Khmer letters, cartoon caricature features, plastic waxy skin.
 ```
 
 ---

@@ -139,7 +139,7 @@ Combine the blocks that apply to your shot:
 - **Photorealistic Anti-AI-Slop:**
   `no waxy plastic skin, no oversaturated HDR neon glow, no uncanny glassy eyes, no morphing teeth, no floating detached objects.`
 - **Khmer Cultural Anti-Mixing (Cambodian Settings):**
-  `no Thai script, no Lao script, no Vietnamese conical hat (non la), no Vietnamese ao dai, no Bangkok blue three-wheel tuk-tuk, no pink Thai taxi, no generic jungle clichés.`
+  `no non-Khmer script, no Lao script, no Vietnamese conical hat (non la), no Vietnamese ao dai, no foreign blue three-wheel open-frame tuk-tuk, no pink foreign taxi, no generic jungle clichés.`
 
 ---
 

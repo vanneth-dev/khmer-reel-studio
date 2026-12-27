@@ -73,7 +73,7 @@
    - **Status:** Verified `km-KH` (130+ languages), 30 prebuilt + 2,000+ Extended Voices, `speech_metadata` + `<laugh>`/`<short pause>` tags.
    - **Proven Voice:** **`Charon`** with the Mandatory Phnom Penh Non-Tonal Style Direction (`references/khmer-voice-and-script.md`).
    - **API Cost:** `$0.50/1M` text in / `$9.00/1M` audio out through Dec 31, 2026 (`~$0.00225/10s`); `$1.00` / `$18.00` starting Jan 1, 2027 ([Gemini 3.8 Flash TTS Docs](https://aistudio.google.com/docs/models/gemini-3.8-flash-tts)).
-   - **Strict Rule:** NEVER use `gemini-2.5-flash-preview-tts` (Thai tonal accent drift). On rate limits, **wait and retry with backoff** rather than silently falling back to `edge-tts`.
+   - **Strict Rule:** NEVER use `gemini-2.5-flash-preview-tts` (foreign tonal accent drift). On rate limits, **wait and retry with backoff** rather than silently falling back to `edge-tts`.
 2. **SECONDARY COMMERCIAL OPTION — ElevenLabs Eleven v4 / v4 Turbo (`eleven_v4`, `eleven_v4_turbo`):**
    - **Status:** Officially supports **`Khmer (km)`** (90+ languages, cross-language voice cloning, audio tags). Note: legacy `Multilingual v2` and `Flash v2.5` do **NOT** support Khmer.
    - **Pricing:** Starter `$6/mo` (commercial); API `~$0.08/1K chars` (`v4`), `~$0.04/1K chars` (`v4 Turbo`) ([ElevenLabs v4 Docs](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4) · [ElevenLabs Models](https://elevenlabs.io/docs/overview/models)).

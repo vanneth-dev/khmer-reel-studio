@@ -35,7 +35,6 @@ const STYLE_OPTIONS = [
 
 const TIMEZONE_OPTIONS = [
   { id: "Asia/Phnom_Penh", label: "Cambodia — Phnom Penh (UTC+7)" },
-  { id: "Asia/Bangkok", label: "Thailand — Bangkok (UTC+7)" },
   { id: "Asia/Singapore", label: "Singapore (UTC+8)" },
   { id: "UTC", label: "UTC (Universal Time)" },
 ];

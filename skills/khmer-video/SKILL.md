@@ -18,7 +18,7 @@ Keep context lean by loading only the reference modules needed for the current t
 | [production-workflow.md](references/production-workflow.md) | 12-stage workflow (`Research → Export`), 10 agentic reasoning steps, tool-honesty gate, Short vs. Long playbooks. |
 | [video-models-reference.md](references/video-models-reference.md) | Single source of truth for Dec 2026 cloud AI video/image/lip-sync/TTS/music models, licensing traps, and 4 budget tiers. |
 | [creative-style-guide.md](references/creative-style-guide.md) | Signature creative DNA + 10-dimension blueprints for all 9 Creative Styles. |
-| [khmer-cultural-guidelines.md](references/khmer-cultural-guidelines.md) | Authentic Cambodian settings, transit, food, clothing, festivals, zero Thai/Lao/Vietnamese bleed, Khmer Unicode safety. |
+| [khmer-cultural-guidelines.md](references/khmer-cultural-guidelines.md) | Authentic Cambodian settings, transit, food, clothing, festivals, zero foreign cultural bleed, Khmer Unicode safety. |
 | [prompt-engineering-templates.md](references/prompt-engineering-templates.md) | Reusable Character Bible, Storyboard table, T2V/I2V/R2V/V2V/Lip-Sync prompts, camera cheat sheet, negative prompts. |
 | [khmer-voice-and-script.md](references/khmer-voice-and-script.md) | Native Phnom Penh spoken Khmer (`ភាសានិយាយ`), TTS normalization, strict non-tonal `Charon` `km-KH` voice rules. |
 | [audio-and-qa-checklist.md](references/audio-and-qa-checklist.md) | Mixing targets (`-16 LUFS`, `<= -1.0 dBTP`), licensing gate, `9:16`/`16:9`/`1:1` safe zones, Pre-Export QA, Viewer-Role Review (`>= 8/10`). |
@@ -81,7 +81,7 @@ Keep context lean by loading only the reference modules needed for the current t
 
 ### Step 2 — Continuous Dry Voiceover (Locked Early)
 - **Primary Default (`gemini-3.8-flash-tts` / Built-in Gemini Speech):** `language_code: "km-KH"`, voice **`Charon`** (`1.0×` continuous take for `45s–4m`; split `5–120m+` at chapter boundaries only). Apply the Phnom Penh style direction in [khmer-voice-and-script.md](references/khmer-voice-and-script.md).
-- **STRICT GUARDRAIL:** NEVER use `gemini-2.5-flash-preview-tts` (Thai tonal drift) and NEVER silently fall back to `edge-tts` on rate limits — wait and retry with backoff. Stage at `48 kHz` mono PCM WAV (`assets/audio/voice.wav`).
+- **STRICT GUARDRAIL:** NEVER use `gemini-2.5-flash-preview-tts` (foreign tonal accent drift) and NEVER silently fall back to `edge-tts` on rate limits — wait and retry with backoff. Stage at `48 kHz` mono PCM WAV (`assets/audio/voice.wav`).
 - **Opt-In Alternatives Only:** ElevenLabs v4 (`km`), Azure/`edge-tts`, or user's own `.wav`/`.mp3` recording only when explicitly requested.
 
 ### Step 3 — 100% Audio-Verified Alignment & Mix

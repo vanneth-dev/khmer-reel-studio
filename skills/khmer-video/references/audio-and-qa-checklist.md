@@ -53,7 +53,7 @@ Before delivering any video or production package, verify every item:
 - [ ] **Model & Tool Honesty:** No discontinued/unavailable tools recommended (e.g., no Sora, no retired Imagen 4 / GPT Image 1, no Udio/CC-BY-NC audio); no unrendered output claimed as rendered.
 
 ### B. Khmer Cultural & Linguistic Authenticity
-- [ ] **Authentic Cambodian Visuals:** Zero accidental Thai/Lao/Vietnamese cultural bleed (no Bangkok 3-wheel tuk-tuks, no `nón lá`, no `áo dài`, no Thai/garbled signage).
+- [ ] **Authentic Cambodian Visuals:** Zero accidental foreign cultural bleed (no foreign 3-wheel open-frame tuk-tuks, no `nón lá`, no `áo dài`, no non-Khmer/garbled signage).
 - [ ] **Natural Phnom Penh Khmer:** Spoken `ភាសានិយាយ` (no stiff textbook `ដូច្នេះ`/`ប៉ុន្តែ`), accurate Khmer spelling (`្ដ`/`្ត`, `អ៊ីចឹង`, `ហ្មង`), and strictly **non-tonal** Phnom Penh voice (`Charon` `km-KH`).
 - [ ] **Khmer Unicode Shaping:** Rendered via CoreText/HarfBuzz (`Kantumruy Pro`), zero split clusters (`្` subscripts/vowels intact), zero negative stroke width, zero AI-garbled on-screen Khmer text.
 
