@@ -62,6 +62,59 @@ func existingParentFolders(root string) []string {
 	return parents
 }
 
+func slugifyEnglishTopic(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	lastDash := false
+	alnumCount := 0
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			lastDash = false
+			alnumCount++
+		} else if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if alnumCount < 2 || slug == "" {
+		return ""
+	}
+	const maxSlugLen = 56
+	if len(slug) > maxSlugLen {
+		cut := slug[:maxSlugLen]
+		if idx := strings.LastIndexByte(cut, '-'); idx >= 12 {
+			cut = cut[:idx]
+		}
+		slug = strings.Trim(cut, "-")
+	}
+	return slug
+}
+
+func uniqueProjectDir(parentDir, desiredSlug string) (string, string) {
+	candidateSlug := desiredSlug
+	candidateDir := filepath.Join(parentDir, candidateSlug)
+	if _, err := os.Stat(candidateDir); os.IsNotExist(err) {
+		return candidateDir, candidateSlug
+	}
+	for i := 2; i <= 99; i++ {
+		nextSlug := desiredSlug + "-" + string(rune('0'+i/10)) + string(rune('0'+i%10))
+		if i < 10 {
+			nextSlug = desiredSlug + "-" + string(rune('0'+i))
+		}
+		nextDir := filepath.Join(parentDir, nextSlug)
+		if _, err := os.Stat(nextDir); os.IsNotExist(err) {
+			return nextDir, nextSlug
+		}
+	}
+	fallback := desiredSlug + "-" + time.Now().Format("150405")
+	return filepath.Join(parentDir, fallback), fallback
+}
+
 func resolveProjectParentAndSlug(videoRoot string, req VideoGenRequest) (string, string) {
 	rawName := strings.Trim(strings.TrimSpace(req.ProjectName), "/")
 	explicitParent := ""
@@ -75,6 +128,9 @@ func resolveProjectParentAndSlug(videoRoot string, req VideoGenRequest) (string,
 	slug := tts.SanitizeBaseName(childRaw)
 	if slug == "" {
 		slug = tts.SanitizeBaseName(req.SourceBaseName)
+	}
+	if slug == "" {
+		slug = slugifyEnglishTopic(req.Topic)
 	}
 	if slug == "" {
 		slug = "video_" + time.Now().Format("20060102_150405")

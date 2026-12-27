@@ -228,9 +228,10 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 }
 
 type geminiVideoPackage struct {
-	Title  string `json:"title"`
-	Script string `json:"script"`
-	Scenes []struct {
+	Title       string `json:"title"`
+	EnglishSlug string `json:"englishSlug"`
+	Script      string `json:"script"`
+	Scenes      []struct {
 		Heading      string  `json:"heading"`
 		Caption      string  `json:"caption"`
 		VisualPrompt string  `json:"visualPrompt"`
@@ -279,7 +280,7 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	var promptBuilder strings.Builder
 	promptBuilder.WriteString("You are a Khmer video director. Return ONLY valid JSON (no markdown fences, no title header, no commentary).\n")
 	promptBuilder.WriteString("STRICT LANGUAGE RULE: Use ONLY Khmer (Unicode U+1780-U+17FF) and English. NEVER include Lao, Thai, Burmese, or any other non-Khmer script anywhere in the title, script, captions, or post.\n")
-	promptBuilder.WriteString(`Exact JSON schema: {"title":"Khmer title","script":"Clean spoken Khmer narration script with zero stage directions or brackets","scenes":[{"heading":"Scene title","caption":"Short Khmer subtitle line","visualPrompt":"Detailed visual scene prompt","durationSec":6}],"post":"Ready-to-publish Khmer social media caption with hashtags"}` + "\n\n")
+	promptBuilder.WriteString(`Exact JSON schema: {"title":"Khmer title","englishSlug":"short-english-kebab-case-filename-from-topic","script":"Clean spoken Khmer narration script with zero stage directions or brackets","scenes":[{"heading":"Scene title","caption":"Short Khmer subtitle line","visualPrompt":"Detailed visual scene prompt","durationSec":6}],"post":"Ready-to-publish Khmer social media caption with hashtags"}` + "\n\n")
 	promptBuilder.WriteString(fmt.Sprintf("Topic: %s\nStyle: %s\nFormat: %s\nTarget Duration: %s\n", req.Topic, style, format, dur))
 	if strings.TrimSpace(req.Script) != "" {
 		promptBuilder.WriteString("Use and polish this draft script:\n" + strings.TrimSpace(req.Script) + "\n")
@@ -321,6 +322,26 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	for i := range pkg.Scenes {
 		pkg.Scenes[i].Heading = stripDisallowedScripts(pkg.Scenes[i].Heading)
 		pkg.Scenes[i].Caption = stripDisallowedScripts(pkg.Scenes[i].Caption)
+	}
+
+	if strings.TrimSpace(req.ProjectName) == "" && strings.TrimSpace(req.SourceBaseName) == "" {
+		betterSlug := slugifyEnglishTopic(pkg.EnglishSlug)
+		if betterSlug == "" && strings.HasPrefix(slug, "video_") {
+			betterSlug = slugifyEnglishTopic(pkg.Title)
+		}
+		if betterSlug != "" && betterSlug != slug {
+			newDir, newSlug := uniqueProjectDir(filepath.Dir(projectDir), betterSlug)
+			if err := os.Rename(projectDir, newDir); err == nil {
+				projectDir = newDir
+				slug = newSlug
+				h.jobs.mu.Lock()
+				if j, ok := h.jobs.jobs[job.ID]; ok {
+					j.ProjectDir = newDir
+				}
+				h.jobs.mu.Unlock()
+				h.appendJobLog(job.ID, fmt.Sprintf("Named project & video from English topic: %s", slug))
+			}
+		}
 	}
 
 	assetsDir := filepath.Join(projectDir, "assets")

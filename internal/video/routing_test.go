@@ -42,6 +42,18 @@ func TestResolveProjectParentAndSlug(t *testing.T) {
 			wantParent: "python",
 			wantSlug:   "fastapi-basics",
 		},
+		{
+			name:       "derives english kebab slug from topic when project name empty",
+			req:        VideoGenRequest{Topic: "Why Docker Works On My Machine!", VisualStyle: "pixar-3d"},
+			wantParent: "dev-comedy",
+			wantSlug:   "why-docker-works-on-my-machine",
+		},
+		{
+			name:       "extracts english words from mixed khmer and english topic",
+			req:        VideoGenRequest{Topic: "រឿងកំប្លែង coding ភ្លេចដក server ភ្លើង", VisualStyle: "pixar-3d"},
+			wantParent: "dev-comedy",
+			wantSlug:   "coding-server",
+		},
 	}
 
 	for _, tc := range cases {
