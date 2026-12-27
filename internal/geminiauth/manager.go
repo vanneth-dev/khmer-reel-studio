@@ -1182,18 +1182,49 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 			const r = el.getBoundingClientRect();
 			return r.width > 0 && r.height > 0;
 		};
+		const triggerClick = (el) => {
+			const target = el.closest('button, a, label, [role="tab"], [role="radio"], [role="button"], [role="switch"], [role="option"]') || el;
+			try { target.scrollIntoView({ block: 'center', inline: 'center' }); } catch (_) {}
+			try { target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })); } catch (_) {}
+			try { target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); } catch (_) {}
+			try { target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true })); } catch (_) {}
+			try { target.click(); } catch (_) {}
+			return target.tagName.toLowerCase();
+		};
 
-		// Priority 1: Direct href pointing to /tasks or /task
+		// Priority 1: Gemini Neon "Chat | Task" pill toggle (exact "task" element whose container also has "chat")
+		const allNodes = deepQueryAll('button, a, label, span, div, [role="tab"], [role="radio"], [role="button"], [role="switch"], [role="option"]');
+		for (const el of allNodes) {
+			if (!isVisible(el)) continue;
+			if (el.children && el.children.length > 2) continue;
+			const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+			if (text !== 'task' && text !== 'tasks') continue;
+			let p = el.parentElement;
+			let nearChat = false;
+			for (let depth = 0; depth < 4 && p; depth++, p = p.parentElement) {
+				const pText = (p.innerText || p.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+				if (pText.length <= 60 && /\bchat\b/.test(pText) && /\btasks?\b/.test(pText)) {
+					nearChat = true;
+					break;
+				}
+			}
+			if (nearChat) {
+				const tag = triggerClick(el);
+				return "CLICKED_LABEL:task_pill:" + tag;
+			}
+		}
+
+		// Priority 2: Direct href pointing to /tasks or /task
 		for (const el of deepQueryAll('a[href*="/tasks"], a[href*="/task"]')) {
 			if (isVisible(el)) {
-				el.click();
+				triggerClick(el);
 				return "CLICKED_HREF";
 			}
 		}
 
-		// Priority 2: Explicit Tasks nav/tab/radio/toggle button (including Gemini Neon Chat|Task pill)
+		// Priority 3: Explicit Tasks nav/tab/radio/toggle button (exact label match, never random text)
 		const navCandidates = deepQueryAll(
-			'a, button, [role="tab"], [role="radio"], [role="button"], [role="menuitem"], mat-list-item, .nav-item, [data-test-id*="task" i]'
+			'a, button, label, [role="tab"], [role="radio"], [role="button"], [role="menuitem"], mat-list-item, .nav-item, [data-test-id*="task" i]'
 		);
 		for (const el of navCandidates) {
 			if (!isVisible(el)) continue;
@@ -1204,12 +1235,12 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 				aria === 'tasks' || aria === 'task' || aria === 'new task' ||
 				aria.startsWith('tasks ') || aria.endsWith(' tasks')
 			) {
-				el.click();
+				triggerClick(el);
 				return "CLICKED_LABEL:" + (text || aria);
 			}
 		}
 
-		// Priority 3: Sidebar may be collapsed — expand main navigation menu
+		// Priority 4: Sidebar may be collapsed — expand main navigation menu
 		const menuSelectors = [
 			'button[aria-label*="Main menu" i]',
 			'button[aria-label*="Expand menu" i]',
@@ -1221,7 +1252,7 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 		for (const sel of menuSelectors) {
 			const btn = deepQueryAll(sel).find(isVisible);
 			if (btn) {
-				btn.click();
+				triggerClick(btn);
 				return "EXPANDED_MENU";
 			}
 		}
@@ -1264,6 +1295,13 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 				fillTaskProjectPath(ctx, cdp, projectPath)
 				return st, nil
 			}
+			// If direct navigation to /tasks landed on a page with no composer (e.g. Gemini Neon uses /app with Chat|Task toggle),
+			// return to /app so we can click the inline Task pill instead of staying stuck on /tasks.
+			if st.InTaskURL && navigatedDirect && attempt >= 3 {
+				_ = cdp.Navigate(ctx, geminiAppURL)
+				time.Sleep(1500 * time.Millisecond)
+				continue
+			}
 			time.Sleep(900 * time.Millisecond)
 			continue
 		}
@@ -1289,11 +1327,11 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 		case action == "EXPANDED_MENU":
 			time.Sleep(700 * time.Millisecond)
 		default:
-			if !navigatedDirect && attempt >= 1 {
+			if !navigatedDirect && attempt >= 2 {
 				navigatedDirect = true
 				if navErr := cdp.Navigate(ctx, geminiTasksURL()); navErr == nil {
-					for wait := 0; wait < 10; wait++ {
-						time.Sleep(900 * time.Millisecond)
+					for wait := 0; wait < 6; wait++ {
+						time.Sleep(800 * time.Millisecond)
 						cur := detectGeminiTaskMode(ctx, cdp)
 						if strings.Contains(cur.URL, "accounts.google.com") {
 							return cur, fmt.Errorf("Session expired during request — please Login in Browser again.")
@@ -1319,8 +1357,8 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 		return finalState, nil
 	}
 	return finalState, fmt.Errorf(
-		"Gemini Tasks mode could not be activated (url=%q, inTaskUrl=%v, inTaskUi=%v, hasComposer=%v) — refusing to fall back to simple chat. Make sure your Gemini account has Tasks available and re-login if needed",
-		finalState.URL, finalState.InTaskURL, finalState.InTaskUI, finalState.HasComposer,
+		"Gemini Tasks mode could not be activated (url=%q, inTaskUrl=%v, inTaskUi=%v, hasComposer=%v, clicked=%q) — refusing to fall back to simple chat. Make sure your Gemini account has Tasks available and re-login if needed",
+		finalState.URL, finalState.InTaskURL, finalState.InTaskUI, finalState.HasComposer, clickedTaskLabel,
 	)
 }
 
