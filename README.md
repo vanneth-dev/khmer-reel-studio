@@ -147,22 +147,28 @@ go build -o gemini-tts-studio ./cmd/server
 go test ./internal/...
 ```
 
-### Architecture
+### Project Structure
 ```text
 gemini-tts-studio/
-├── Start Khmer Reel Studio.command  # macOS 1-click desktop launcher
-├── Start Khmer Reel Studio.bat      # Windows 1-click desktop launcher
-├── Start Khmer Reel Studio.sh       # Linux 1-click desktop launcher
-├── scripts/build-all-platforms.sh   # Cross-compile native Go binaries for all OSes
-├── internal/
-│   ├── autostart/                   # Cross-platform login auto-start (macOS/Windows/Linux)
-│   ├── geminiauth/                  # 1-Click Gemini Desktop Auth, Web Ask & Desktop Listen TTS
-│   ├── hub/                         # AI Research (Gemini Auth), Autopilot & Publishing
-│   ├── settings/                    # Visual encrypted local settings & system readiness
-│   ├── tts/ & video/                # Gemini Desktop TTS + Edge/API backups & video runner
-│   └── db/ & server/                # SQLite store (AES-256-GCM) & SPA static server (:8787)
-├── frontend/                        # React + TypeScript + Tailwind dashboard
-└── studio/                          # Local SQLite DB, audio takes & generated videos
+├── cmd/server/                      # Native Go HTTP server entry point (:8787)
+├── desktop/                         # Wails v2 native desktop wrapper (macOS, Windows, Linux)
+├── docs/                            # User guide (docs/user-guide.md), architecture & roadmap
+├── frontend/                        # React + TypeScript + Tailwind CSS dashboard
+│   └── src/
+│       ├── features/                # Feature modules (accounts, analytics, automation, calendar,
+│       │                            # facebook, gemini-auth, logs, memory, overview, projects,
+│       │                            # publish, research, settings, video, voice, youtube)
+│       └── shared/                  # Shared API clients (shared/api/), components, i18n & types
+├── internal/                        # Go backend domain packages (autostart, db, geminiauth, hub,
+│                                    # migration, projects, server, settings, tts, updater, video)
+├── pkg/studioapp/                   # Public Go bridge consumed by desktop/
+├── scripts/                         # Build & macOS reinstall/icon-refresh helper scripts
+├── skills/                          # AI creator & slide skills
+├── studio/                          # Local user data: SQLite DB, audio, projects & backups
+├── web/                             # Embedded fallback web UI
+└── Start Khmer Reel Studio.*        # 1-click launchers (macOS .command, Windows .bat, Linux .sh)
 ```
+
+For a step-by-step bilingual walkthrough (Khmer & English), see [docs/user-guide.md](docs/user-guide.md).
 
 </details>
