@@ -6,7 +6,7 @@ package main
 #cgo LDFLAGS: -framework Cocoa
 #include <stdlib.h>
 
-extern void krsInitMenuBar(int autoStartEnabled, const char *versionCStr);
+extern void krsInitMenuBar(int autoStartEnabled, const char *versionCStr, const void *trayIconBytes, int trayIconLen, const void *appIconBytes, int appIconLen);
 */
 import "C"
 import (
@@ -79,5 +79,27 @@ func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func(
 	}
 	verC := C.CString(studioapp.AppVersion())
 	defer C.free(unsafe.Pointer(verC))
-	C.krsInitMenuBar(C.int(enabled), verC)
+
+	trayPNG := buildTrayIconPNG()
+	var trayPtr unsafe.Pointer
+	if len(trayPNG) > 0 {
+		trayPtr = C.CBytes(trayPNG)
+		defer C.free(trayPtr)
+	}
+
+	appPNG := buildAppIconPNG()
+	var appPtr unsafe.Pointer
+	if len(appPNG) > 0 {
+		appPtr = C.CBytes(appPNG)
+		defer C.free(appPtr)
+	}
+
+	C.krsInitMenuBar(
+		C.int(enabled),
+		verC,
+		trayPtr,
+		C.int(len(trayPNG)),
+		appPtr,
+		C.int(len(appPNG)),
+	)
 }

@@ -85,6 +85,8 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: desktop/build/bin
         run: |
+          cp ../darwin/iconfile.icns "Khmer Reel Studio.app/Contents/Resources/iconfile.icns"
+          codesign --force --deep --sign - "Khmer Reel Studio.app"
           ditto -c -k --sequesterRsrc --keepParent "Khmer Reel Studio.app" "${{ matrix.artifact }}"
 
       - name: Package Windows Bundle

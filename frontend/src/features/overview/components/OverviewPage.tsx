@@ -22,6 +22,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Wand2,
   X,
 } from "lucide-react";
 import { AnimatedCounter } from "../../../shared/components/AnimatedCounter";
@@ -71,6 +72,8 @@ interface OverviewPageProps {
   projects: StudioProject[];
   files: AudioFileItem[];
   memory: StudioMemory | null;
+  needsSetup?: boolean;
+  onOpenWizard?: () => void;
 }
 
 interface UpcomingItem {
@@ -166,6 +169,8 @@ const ACCOUNT_DOT: Record<string, { label: string; dot: string }> = {
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   projects,
   files,
+  needsSetup,
+  onOpenWizard,
 }) => {
   const navigate = useNavigate();
   const { lang, t } = useI18n();
@@ -771,6 +776,30 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </button>
         </div>
       </header>
+
+      {needsSetup && onOpenWizard && (
+        <div className="studio-card p-3.5 border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)]/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Wand2 className="h-4 w-4 text-[var(--studio-primary)] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--studio-indigo-ink)] khmer-safe">
+                {t("home.setupBannerTitle")}
+              </div>
+              <p className="text-[11px] text-[var(--studio-secondary)] mt-0.5 khmer-safe">
+                {t("home.setupBannerDesc")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenWizard}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium shrink-0 transition-colors"
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            <span className="khmer-safe">{t("home.startQuickSetup")}</span>
+          </button>
+        </div>
+      )}
 
       {autoGenLive?.running && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-[3px] bg-[var(--studio-accent-soft)] border border-[#BFDBFE] text-xs">

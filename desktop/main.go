@@ -9,6 +9,9 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
 
 //go:embed all:frontend/src
@@ -31,11 +34,14 @@ func main() {
 
 	err = wails.Run(&options.App{
 		Title:             "Khmer Reel Studio",
-		Width:             1320,
-		Height:            860,
+		Width:             1360,
+		Height:            880,
 		MinWidth:          960,
 		MinHeight:         640,
+		DisableResize:     false,
+		WindowStartState:  options.Maximised,
 		HideWindowOnClose: true,
+		Menu:              app.buildAppMenu(),
 		AssetServer: &assetserver.Options{
 			Assets:  assets,
 			Handler: studioHandler,
@@ -44,6 +50,22 @@ func main() {
 		OnStartup:        app.startup,
 		Bind: []interface{}{
 			app,
+		},
+		Mac: &mac.Options{
+			TitleBar: mac.TitleBarDefault(),
+			About: &mac.AboutInfo{
+				Title:   "Khmer Reel Studio",
+				Message: "Local AI Video, Khmer Voice TTS & Publishing Studio",
+				Icon:    buildAppIconPNG(),
+			},
+		},
+		Windows: &windows.Options{
+			Theme:             windows.Light,
+			DisableWindowIcon: false,
+		},
+		Linux: &linux.Options{
+			Icon:                buildAppIconPNG(),
+			WindowIsTranslucent: false,
 		},
 	})
 

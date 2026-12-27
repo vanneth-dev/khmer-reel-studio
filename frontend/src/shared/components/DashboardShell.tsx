@@ -23,7 +23,6 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
-  Wand2,
   X,
 } from "lucide-react";
 import type { DashboardSection } from "../types/studio";
@@ -43,7 +42,6 @@ interface DashboardShellProps {
   projectCount: number;
   audioCount: number;
   ruleCount: number;
-  onOpenWizard?: () => void;
   children: React.ReactNode;
 }
 
@@ -106,7 +104,6 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   projectCount,
   audioCount,
   ruleCount,
-  onOpenWizard,
   children,
 }) => {
   const { t } = useI18n();
@@ -332,16 +329,6 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
           <Settings className="h-4 w-4 shrink-0 text-[#4F46E5]" />
           <span className="khmer-safe">{t(FOOTER_SETTINGS_NAV.labelKey)}</span>
         </NavLink>
-        {onOpenWizard && (
-          <button
-            type="button"
-            onClick={onOpenWizard}
-            className="w-full min-h-9 py-1.5 flex items-center justify-center gap-2 px-3 text-xs font-medium text-center rounded-[3px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-[var(--studio-indigo-soft)]/80 text-[var(--studio-indigo-ink)] transition-colors"
-          >
-            <Wand2 className="h-3.5 w-3.5 shrink-0" />
-            <span className="khmer-safe">{t("nav.setupGuide")}</span>
-          </button>
-        )}
         <button
           type="button"
           onClick={onRefresh}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gemini-tts-studio/go/pkg/studioapp"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 type DesktopApp struct {
@@ -91,14 +92,17 @@ func (a *DesktopApp) startup(ctx context.Context) {
 }
 
 func (a *DesktopApp) showWindow() {
-	if runtime.GOOS == "darwin" {
-		if exe, err := os.Executable(); err == nil {
-			if idx := strings.Index(exe, ".app/Contents/MacOS/"); idx >= 0 {
-				appBundle := exe[:idx+4]
-				_ = exec.Command("open", appBundle).Start()
-				return
+	if a.ctx != nil {
+		wailsRuntime.WindowUnminimise(a.ctx)
+		wailsRuntime.WindowShow(a.ctx)
+		if runtime.GOOS == "darwin" {
+			if exe, err := os.Executable(); err == nil {
+				if idx := strings.Index(exe, ".app/Contents/MacOS/"); idx >= 0 {
+					_ = exec.Command("open", exe[:idx+4]).Start()
+				}
 			}
 		}
+		return
 	}
 	openExternalURL(a.studioURL)
 }

@@ -36,6 +36,7 @@ export const App: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardChecked, setWizardChecked] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
 
   const loadAll = useCallback(async () => {
     setRefreshing(true);
@@ -52,12 +53,16 @@ export const App: React.FC = () => {
       setProjects(projectList);
       setMemory(memData);
       setHealthy(true);
-      if (!wizardChecked && settingsData) {
-        setWizardChecked(true);
+      if (settingsData) {
         const dismissed = settingsData.values?.setup_dismissed === "true";
         const geminiReady = Boolean(settingsData.readiness?.geminiReady);
-        if (!dismissed && projectList.length === 0 && !geminiReady) {
-          setWizardOpen(true);
+        const setupIncomplete = !dismissed && !geminiReady;
+        setNeedsSetup(setupIncomplete);
+        if (!wizardChecked) {
+          setWizardChecked(true);
+          if (setupIncomplete) {
+            setWizardOpen(true);
+          }
         }
       }
     } catch {
@@ -89,7 +94,6 @@ export const App: React.FC = () => {
   return (
     <DashboardShell
       onRefresh={() => void loadAll()}
-      onOpenWizard={() => setWizardOpen(true)}
       refreshing={refreshing}
       serverHealthy={healthy}
       projectCount={projects.length}
@@ -110,6 +114,8 @@ export const App: React.FC = () => {
               projects={projects}
               files={files}
               memory={memory}
+              needsSetup={needsSetup}
+              onOpenWizard={() => setWizardOpen(true)}
             />
           }
         />
@@ -134,7 +140,10 @@ export const App: React.FC = () => {
           }
         />
         <Route path="/gemini-auth" element={<GeminiAuthPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route
+          path="/settings"
+          element={<SettingsPage onOpenWizard={() => setWizardOpen(true)} />}
+        />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/calendar" element={<CalendarPage projects={projects} />} />
         <Route path="/automation" element={<AutomationPage />} />

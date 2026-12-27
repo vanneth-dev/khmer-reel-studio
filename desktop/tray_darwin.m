@@ -5,15 +5,24 @@ extern void krsTrayAction(int actionID);
 @interface KRSMenuBarController : NSObject
 @property (strong, nonatomic) NSStatusItem *statusItem;
 @property (strong, nonatomic) NSMenuItem *autoStartItem;
-- (void)setupWithAutoStart:(BOOL)enabled version:(NSString *)version;
+- (void)setupWithAutoStart:(BOOL)enabled version:(NSString *)version trayIcon:(NSImage *)trayImg;
 - (void)menuClicked:(id)sender;
 @end
 
 @implementation KRSMenuBarController
-- (void)setupWithAutoStart:(BOOL)enabled version:(NSString *)version {
-    self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+- (void)setupWithAutoStart:(BOOL)enabled version:(NSString *)version trayIcon:(NSImage *)trayImg {
+    self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
     if (self.statusItem.button != nil) {
-        self.statusItem.button.title = @"KR";
+        if (trayImg != nil) {
+            [trayImg setSize:NSMakeSize(18.0, 18.0)];
+            [trayImg setTemplate:YES];
+            self.statusItem.button.image = trayImg;
+            self.statusItem.button.imagePosition = NSImageOnly;
+            self.statusItem.button.imageScaling = NSImageScaleProportionallyDown;
+            self.statusItem.button.title = @"";
+        } else {
+            self.statusItem.button.title = @"KR";
+        }
         self.statusItem.button.toolTip = @"Khmer Reel Studio — Running in Background";
     }
 
@@ -67,14 +76,41 @@ extern void krsTrayAction(int actionID);
 }
 @end
 
+static void krsEnableNativeFullscreen(void) {
+    for (NSWindow *win in [NSApp windows]) {
+        if ((win.styleMask & NSWindowStyleMaskTitled) != 0) {
+            win.styleMask |= NSWindowStyleMaskResizable;
+            win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+            NSButton *zoomBtn = [win standardWindowButton:NSWindowZoomButton];
+            if (zoomBtn != nil) {
+                [zoomBtn setEnabled:YES];
+            }
+        }
+    }
+}
+
 static KRSMenuBarController *krsTrayCtrl = nil;
 
-void krsInitMenuBar(int autoStartEnabled, const char *versionCStr) {
+void krsInitMenuBar(int autoStartEnabled, const char *versionCStr, const void *trayIconBytes, int trayIconLen, const void *appIconBytes, int appIconLen) {
     NSString *ver = [NSString stringWithUTF8String:versionCStr];
+    NSData *trayData = (trayIconBytes != NULL && trayIconLen > 0) ? [NSData dataWithBytes:trayIconBytes length:(NSUInteger)trayIconLen] : nil;
+    NSData *appData = (appIconBytes != NULL && appIconLen > 0) ? [NSData dataWithBytes:appIconBytes length:(NSUInteger)appIconLen] : nil;
+
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (appData != nil) {
+            NSImage *appImg = [[NSImage alloc] initWithData:appData];
+            if (appImg != nil) {
+                [NSApp setApplicationIconImage:appImg];
+            }
+        }
+        krsEnableNativeFullscreen();
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            krsEnableNativeFullscreen();
+        });
         if (krsTrayCtrl == nil) {
+            NSImage *trayImg = (trayData != nil) ? [[NSImage alloc] initWithData:trayData] : nil;
             krsTrayCtrl = [[KRSMenuBarController alloc] init];
-            [krsTrayCtrl setupWithAutoStart:(autoStartEnabled != 0) version:ver];
+            [krsTrayCtrl setupWithAutoStart:(autoStartEnabled != 0) version:ver trayIcon:trayImg];
         }
     });
 }

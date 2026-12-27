@@ -13,7 +13,9 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
+import { useI18n } from "../../shared/i18n/I18nContext";
 import { extractErrorMessage } from "../../shared/types/studio";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import {
@@ -49,8 +51,13 @@ const TIMEZONE_OPTIONS = [
   { id: "UTC", label: "UTC (Universal Time)" },
 ];
 
-export const SettingsPage: React.FC = () => {
+interface SettingsPageProps {
+  onOpenWizard?: () => void;
+}
+
+export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [data, setData] = useState<AppSettingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -240,15 +247,27 @@ export const SettingsPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadSettings()}
-          disabled={loading}
-          className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Re-Check System
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenWizard && (
+            <button
+              type="button"
+              onClick={onOpenWizard}
+              className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white transition-colors"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span className="khmer-safe">{t("nav.setupGuide")}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadSettings()}
+            disabled={loading}
+            className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Re-Check System
+          </button>
+        </div>
       </div>
 
       {error && (

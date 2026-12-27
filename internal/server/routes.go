@@ -78,7 +78,7 @@ func withLocalCORS(next http.Handler) http.Handler {
 		if origin != "" {
 			if parsed, err := url.Parse(origin); err == nil {
 				host := parsed.Hostname()
-				if host == "localhost" || host == "127.0.0.1" {
+				if host == "localhost" || host == "127.0.0.1" || host == "wails.localhost" || strings.HasSuffix(host, ".localhost") {
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Set("Vary", "Origin")
 					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
