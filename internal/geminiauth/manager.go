@@ -450,7 +450,7 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 	}, nil
 }
 
-func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
+func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginSession, error) {
 	browserPath := m.FindBrowser()
 	if browserPath == "" {
 		return nil, fmt.Errorf("no Chrome, Brave, Edge, or Chromium browser found — install Google Chrome or set GEMINI_BROWSER_PATH")
@@ -462,17 +462,32 @@ func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
 	profileDir := m.ensureProfileDir(acc)
 	_ = m.db.UpsertGeminiAuthAccount(*acc)
 
+	requestedProfile := ""
+	if len(chromeProfile) > 0 {
+		requestedProfile = strings.TrimSpace(chromeProfile[0])
+	}
+	chosenChrome := resolveRequestedChromeProfile(requestedProfile, DiscoverChromeProfiles())
+
 	m.CancelLogin(id)
 	port, err := allocateFreePort()
 	if err != nil {
 		return nil, err
 	}
 
+	openMsg := "Opened Chrome window to gemini.google.com/app — sign into your Google / Gemini Pro account. Session cookies will be exported for Obscura and saved in your project folder.\n"
+	if chosenChrome != nil {
+		label := chosenChrome.DisplayName
+		if chosenChrome.Email != "" {
+			label = fmt.Sprintf("%s (%s)", chosenChrome.DisplayName, chosenChrome.Email)
+		}
+		openMsg = fmt.Sprintf("Opened Chrome using your existing %s profile [%s] — verifying your Google / Gemini session automatically...\n", chosenChrome.Browser, label)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	sess := &LoginSession{
 		AccountID: id,
 		Status:    "waiting_browser",
-		Output:    "Opened temporary Chrome window to gemini.google.com/app — sign into your Google / Gemini Pro account. Session cookies will be exported for Obscura and saved in your project folder.\n",
+		Output:    openMsg,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 		cancel:    cancel,
 	}
@@ -485,15 +500,21 @@ func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
 		defer unlock()
 		defer cancel()
 
-		cmd := exec.CommandContext(ctx, browserPath,
-			"--user-data-dir="+profileDir,
+		args := []string{
+			"--user-data-dir=" + profileDir,
 			fmt.Sprintf("--remote-debugging-port=%d", port),
 			"--no-first-run",
 			"--no-default-browser-check",
 			"--disable-blink-features=AutomationControlled",
 			"--window-size=1280,860",
-			"--app="+geminiAppURL,
-		)
+		}
+		if chosenChrome != nil {
+			_ = seedProfileFromChrome(*chosenChrome, profileDir)
+			args = append(args, "--profile-directory="+chosenChrome.ProfileDir)
+		}
+		args = append(args, "--app="+geminiAppURL)
+
+		cmd := exec.CommandContext(ctx, browserPath, args...)
 		if err := cmd.Start(); err != nil {
 			m.finishLogin(id, "error", "", "Failed to launch browser: "+err.Error())
 			return
@@ -1492,5 +1513,6 @@ func (m *Manager) StatusSnapshot() map[string]any {
 		"healthyCount":         healthyCount,
 		"totalCount":           len(accounts),
 		"accounts":             accounts,
+		"chromeProfiles":       DiscoverChromeProfiles(),
 	}
 }

@@ -123,6 +123,7 @@ export const GeminiAuthPage: React.FC = () => {
   const [showGuide, setShowGuide] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [customBrowserPath, setCustomBrowserPath] = useState("");
+  const [selectedChromeProfile, setSelectedChromeProfile] = useState<string>("auto");
   const [customObscuraPath, setCustomObscuraPath] = useState("");
   const [savingEngine, setSavingEngine] = useState(false);
   const [cookieModalId, setCookieModalId] = useState<string | null>(null);
@@ -143,6 +144,11 @@ export const GeminiAuthPage: React.FC = () => {
       setStatus(data);
       setCustomBrowserPath(data.savedBrowserPath || data.browserPath || "");
       setCustomObscuraPath(data.savedObscuraPath || data.obscuraPath || "");
+      if (data.chromeProfiles && data.chromeProfiles.length > 0) {
+        setSelectedChromeProfile((prev) =>
+          prev === "auto" ? data.chromeProfiles![0].id : prev,
+        );
+      }
       if (!data.browserInstalled) {
         setShowGuide(true);
       }
@@ -229,7 +235,7 @@ export const GeminiAuthPage: React.FC = () => {
     try {
       const created = await createGeminiAccount("Main Gemini Pro", true);
       await loadStatus();
-      const sess = await startGeminiLogin(created.id);
+      const sess = await startGeminiLogin(created.id, selectedChromeProfile);
       setActiveLogin(sess);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -285,7 +291,7 @@ export const GeminiAuthPage: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
-      const sess = await startGeminiLogin(acc.id);
+      const sess = await startGeminiLogin(acc.id, selectedChromeProfile);
       setActiveLogin(sess);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -745,6 +751,32 @@ export const GeminiAuthPage: React.FC = () => {
           <div className="text-xs text-[var(--studio-secondary)]">
             {activeLogin.output}
           </div>
+        </div>
+      )}
+
+      {!status?.inDocker && (status?.chromeProfiles?.length ?? 0) > 0 && (
+        <div className="studio-card p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold text-[var(--studio-ink)]">
+              Chrome Profile for Sign-In
+            </div>
+            <p className="text-[11px] text-[var(--studio-muted)]">
+              Uses your existing Chrome profile session so you don&apos;t have to sign in from scratch.
+            </p>
+          </div>
+          <select
+            value={selectedChromeProfile}
+            onChange={(e) => setSelectedChromeProfile(e.target.value)}
+            className="h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] min-w-[240px]"
+          >
+            {status?.chromeProfiles?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.browser} · {p.displayName}
+                {p.email ? ` (${p.email})` : ` [${p.profileDir}]`}
+              </option>
+            ))}
+            <option value="fresh">Fresh Isolated Profile (New Sign-In)</option>
+          </select>
         </div>
       )}
 

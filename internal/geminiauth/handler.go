@@ -97,7 +97,13 @@ func (h *Handler) handleActivate(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleStartLogin(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	sess, err := h.mgr.StartBrowserLogin(id)
+	var body struct {
+		ChromeProfile string `json:"chromeProfile"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body)
+	}
+	sess, err := h.mgr.StartBrowserLogin(id, body.ChromeProfile)
 	if err != nil {
 		httpjson.Error(w, http.StatusBadRequest, err.Error())
 		return

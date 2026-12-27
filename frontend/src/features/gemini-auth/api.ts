@@ -18,6 +18,15 @@ export interface GeminiAuthAccount {
   updatedAt: string;
 }
 
+export interface ChromeProfileOption {
+  id: string;
+  browser: string;
+  userDataDir: string;
+  profileDir: string;
+  displayName: string;
+  email?: string;
+}
+
 export interface GeminiAuthStatus {
   ok: boolean;
   inDocker?: boolean;
@@ -34,6 +43,7 @@ export interface GeminiAuthStatus {
   healthyCount: number;
   totalCount: number;
   accounts: GeminiAuthAccount[];
+  chromeProfiles?: ChromeProfileOption[];
 }
 
 export interface GeminiLoginSession {
@@ -81,9 +91,13 @@ export async function activateGeminiAccount(id: string): Promise<void> {
   await publicApi.post(`/gemini-auth/accounts/${encodeURIComponent(id)}/activate`);
 }
 
-export async function startGeminiLogin(id: string): Promise<GeminiLoginSession> {
+export async function startGeminiLogin(
+  id: string,
+  chromeProfile?: string,
+): Promise<GeminiLoginSession> {
   const res = await publicApi.post<{ ok: boolean; session: GeminiLoginSession }>(
     `/gemini-auth/accounts/${encodeURIComponent(id)}/login`,
+    chromeProfile ? { chromeProfile } : {},
   );
   return res.data.session;
 }
