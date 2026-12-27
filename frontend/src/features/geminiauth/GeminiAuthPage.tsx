@@ -480,6 +480,26 @@ export const GeminiAuthPage: React.FC = () => {
         </div>
       </div>
 
+      {!loading && status?.inDocker && (
+        <div className="studio-card p-3 border-[var(--studio-warning-border)] bg-[var(--studio-warning-bg)] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-warning-ink)]">
+              <Monitor className="h-4 w-4 shrink-0" />
+              Running inside Docker — 1-Click Desktop Sign-In needs the native app
+            </div>
+            <p className="text-xs text-[var(--studio-secondary)]">
+              Docker containers cannot open a Chrome sign-in window on your Mac/PC. Open the native app at <strong>http://localhost:8787/gemini-auth</strong> (or double-click <code>Start Khmer Reel Studio.command</code>) for 1-Click Sign In.
+            </p>
+          </div>
+          <a
+            href="http://localhost:8787/gemini-auth"
+            className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] text-white hover:bg-[var(--studio-primary-hover)] shrink-0"
+          >
+            Open Native App (:8787) <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      )}
+
       {!loading && status && !status.browserInstalled && (
         <div className="studio-card p-3 border-[var(--studio-danger-border)] bg-[var(--studio-danger-bg)] flex flex-wrap items-center justify-between gap-2.5">
           <div className="space-y-0.5">

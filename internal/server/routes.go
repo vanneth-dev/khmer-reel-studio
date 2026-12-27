@@ -21,6 +21,29 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webRoot fs.FS) {
 	s.hub.Register(mux)
 	s.projects.Register(mux)
 
+	docsDir := filepath.Join(s.cfg.StudioRoot, "docs")
+	docsIndex := filepath.Join(docsDir, "index.html")
+	docsFileServer := http.StripPrefix("/docs/", http.FileServer(http.Dir(docsDir)))
+	mux.HandleFunc("GET /docs", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, docsIndex)
+	})
+	mux.HandleFunc("GET /docs/", func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(r.URL.Path, "/docs/")
+		if rel == "" || rel == "/" {
+			http.ServeFile(w, r, docsIndex)
+			return
+		}
+		cleanRel := filepath.Clean(rel)
+		candidate := filepath.Join(docsDir, cleanRel)
+		if strings.HasPrefix(candidate, docsDir+string(filepath.Separator)) {
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				docsFileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.ServeFile(w, r, docsIndex)
+	})
+
 	distDir := filepath.Join(s.cfg.StudioRoot, "frontend", "dist")
 	if info, err := os.Stat(filepath.Join(distDir, "index.html")); err == nil && !info.IsDir() {
 		mux.Handle("GET /", spaFileHandler(distDir))

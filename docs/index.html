@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Khmer Reel Studio — Easy Setup &amp; User Guide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --subtle: #f1f5f9;
+      --ink: #0f172a;
+      --secondary: #334155;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --indigo-soft: #eef2ff;
+      --indigo-border: #c7d2fe;
+      --indigo-ink: #3730a3;
+      --success: #16a34a;
+      --success-bg: #f0fdf4;
+      --success-border: #bbf7d0;
+      --warning-bg: #fffbeb;
+      --warning-border: #fde68a;
+      --warning-ink: #92400e;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Kantumruy Pro', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--ink);
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 3px;
+      background: var(--primary);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 13px;
+      font-weight: 500;
+      flex-wrap: wrap;
+    }
+    .nav-links a { color: var(--secondary); }
+    .nav-links a:hover { color: var(--primary); text-decoration: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 3px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      text-decoration: none;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      text-decoration: none;
+    }
+    .btn-outline {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn-outline:hover {
+      background: var(--subtle);
+      text-decoration: none;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 28px 28px 24px;
+      margin-bottom: 24px;
+    }
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 2px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--indigo-soft);
+      color: var(--indigo-ink);
+      border: 1px solid var(--indigo-border);
+    }
+    .badge-green {
+      background: var(--success-bg);
+      color: #15803d;
+      border-color: var(--success-border);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: var(--success);
+      display: inline-block;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0 0 18px;
+      color: var(--secondary);
+      font-size: 14px;
+      max-width: 720px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .section {
+      margin-top: 28px;
+    }
+    .section-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      letter-spacing: -0.01em;
+    }
+    .section-sub {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 18px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 2px;
+      background: var(--indigo-soft);
+      border: 1px solid var(--indigo-border);
+      color: var(--indigo-ink);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .step-card h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .step-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--secondary);
+    }
+
+    .code-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .code-box {
+      flex: 1;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 8px 12px;
+      border-radius: 3px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .copy-btn {
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: var(--subtle); }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 16px;
+    }
+    .feature-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .feature-card h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .route-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 2px;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      color: var(--secondary);
+    }
+    .feature-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--secondary);
+    }
+
+    .callout {
+      background: var(--warning-bg);
+      border: 1px solid var(--warning-border);
+      color: var(--warning-ink);
+      border-radius: 3px;
+      padding: 12px 14px;
+      font-size: 13px;
+      margin-top: 12px;
+    }
+
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 12px 16px;
+      margin-bottom: 10px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13.5px;
+      color: var(--ink);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after {
+      content: "+";
+      font-weight: 700;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    details[open] summary::after { content: "−"; }
+    details .answer {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: var(--subtle);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary);
+    }
+
+    .footer {
+      margin-top: 40px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">KR</span>
+        <span>Khmer Reel Studio · Easy Guide</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#start">3-Step Start</a>
+        <a href="#autostart">Auto-Start</a>
+        <a href="#features">Features</a>
+        <a href="#faq">Troubleshooting</a>
+        <a class="btn btn-primary" href="http://localhost:8787" target="_blank" rel="noreferrer">Open Studio (:8787)</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-badges">
+        <span class="badge badge-green"><span class="dot"></span> 100% Local &amp; Private</span>
+        <span class="badge">No Docker Needed</span>
+        <span class="badge">No .env Editing</span>
+        <span class="badge">No API Key Required</span>
+        <span class="badge">No Chrome Extension</span>
+      </div>
+      <h1>Run Khmer Reel Studio in 3 Simple Steps</h1>
+      <p>
+        Create Khmer AI videos, Gemini Desktop App voiceovers, Cambodia topic research, and multi-platform schedules right on your Mac, Windows PC, or Linux computer — zero coding or terminal setup required.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="http://localhost:8787/gemini-auth" target="_blank" rel="noreferrer">1-Click Gemini Sign In</a>
+        <a class="btn btn-outline" href="http://localhost:8787/settings" target="_blank" rel="noreferrer">Open Studio Settings</a>
+        <a class="btn btn-outline" href="http://localhost:8787/voice" target="_blank" rel="noreferrer">Open Voice TTS</a>
+        <a class="btn btn-outline" href="http://localhost:8787/research" target="_blank" rel="noreferrer">Open AI Research</a>
+      </div>
+    </section>
+
+    <section id="start" class="section">
+      <h2 class="section-title">1. Launch on Your Computer</h2>
+      <p class="section-sub">Choose your operating system below and double-click the launcher file in your project folder.</p>
+
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="macos">macOS (Mac)</button>
+          <button type="button" class="tab-btn" data-tab="windows">Windows (10 / 11)</button>
+          <button type="button" class="tab-btn" data-tab="linux">Linux (Ubuntu / Fedora)</button>
+        </div>
+
+        <div id="tab-macos" class="tab-panel active">
+          <p style="margin:0 0 8px;font-size:13.5px;">
+            Double-click <strong><code>Start Khmer Reel Studio.command</code></strong> in Finder. It starts the native Go app and opens a clean desktop window at <strong><code>http://localhost:8787</code></strong>.
+          </p>
+          <div class="callout">
+            <strong>First time on Mac?</strong> If macOS says <em>"you do not have appropriate access privileges"</em>, run this once in Terminal:
+            <div class="code-row">
+              <div class="code-box" id="cmd-mac-chmod">chmod +x "Start Khmer Reel Studio.command"</div>
+              <button type="button" class="copy-btn" data-copy="cmd-mac-chmod">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-windows" class="tab-panel">
+          <p style="margin:0 0 8px;font-size:13.5px;">
+            Double-click <strong><code>Start Khmer Reel Studio.bat</code></strong> in File Explorer. Windows will start the local server automatically and open the studio at <strong><code>http://localhost:8787</code></strong>.
+          </p>
+          <p style="margin:0;font-size:12.5px;color:var(--muted);">
+            If Windows SmartScreen asks for confirmation on the first run, click <strong>More info → Run anyway</strong>.
+          </p>
+        </div>
+
+        <div id="tab-linux" class="tab-panel">
+          <p style="margin:0 0 8px;font-size:13.5px;">
+            Run the native Linux launcher script:
+          </p>
+          <div class="code-row">
+            <div class="code-box" id="cmd-linux">./"Start Khmer Reel Studio.sh"</div>
+            <button type="button" class="copy-btn" data-copy="cmd-linux">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2 class="section-title">2. Connect &amp; Start Creating (3-Step Flow)</h2>
+      <p class="section-sub">Everything is done inside the visual dashboard — no config files, no API billing.</p>
+
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <h3>1-Click Sign In with Gemini</h3>
+          <p>
+            Open <strong>Gemini Auth</strong> (<code>/gemini-auth</code>) and click <strong>1-Click Sign In</strong>. A normal Gemini desktop window opens — sign in to Google once and the studio saves your session automatically.
+          </p>
+        </div>
+
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <h3>Research Topics &amp; Generate Voice</h3>
+          <p>
+            Use <strong>AI Research</strong> (<code>/research</code>) for Cambodia Reel &amp; YouTube ideas, then open <strong>Voice Studio</strong> (<code>/voice</code>) for default <strong>Gemini Desktop App TTS</strong> (or free Khmer Neural backup).
+          </p>
+        </div>
+
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <h3>Render Videos &amp; Schedule</h3>
+          <p>
+            Pick a Khmer video style (<code>R1–R8</code> for Reels, <code>Y1–Y14</code> for YouTube) in <strong>Create Video</strong> (<code>/video</code>), then schedule in Cambodia time (<code>Asia/Phnom_Penh</code>).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="autostart" class="section">
+      <h2 class="section-title">3. 1-Click Auto-Start on Computer Login</h2>
+      <p class="section-sub">Want Khmer Reel Studio ready automatically every time you turn on your computer?</p>
+
+      <div class="card">
+        <p style="margin:0 0 12px;font-size:13.5px;">
+          Open <strong>Settings → <code>http://localhost:8787/settings</code></strong> and click <strong>Enable Auto-Start</strong>. The native Go binary automatically configures your system:
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>Automatic Startup Method</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>macOS</strong></td>
+              <td>User LaunchAgent (<code>~/Library/LaunchAgents/com.khmerreelstudio.app.plist</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>Windows</strong></td>
+              <td>User Startup folder (<code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\KhmerReelStudio.bat</code>)</td>
+            </tr>
+            <tr>
+              <td><strong>Linux</strong></td>
+              <td>XDG Autostart entry (<code>~/.config/autostart/khmer-reel-studio.desktop</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2 class="section-title">Inside Khmer Reel Studio</h2>
+      <p class="section-sub">Direct links to every page when the studio is running on your computer.</p>
+
+      <div class="features-grid">
+        <div class="feature-card">
+          <div class="feature-head">
+            <h3>Gemini Desktop Auth</h3>
+            <a class="route-pill" href="http://localhost:8787/gemini-auth" target="_blank" rel="noreferrer">/gemini-auth</a>
+          </div>
+          <p>1-Click Sign In, launch persistent Gemini Desktop App (with full sidebar &amp; Task menu), and automatic background keep-alive.</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-head">
+            <h3>AI Topic Research</h3>
+            <a class="route-pill" href="http://localhost:8787/research" target="_blank" rel="noreferrer">/research</a>
+          </div>
+          <p>Discovers Cambodia Reel &amp; YouTube topics, 3-second spoken Khmer hooks, and peak Phnom Penh posting slots using Gemini Auth (no API key).</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-head">
+            <h3>Voice Studio (TTS)</h3>
+            <a class="route-pill" href="http://localhost:8787/voice" target="_blank" rel="noreferrer">/voice</a>
+          </div>
+          <p>Uses <strong>Gemini Desktop App Text-to-Speech</strong> by default, with free Native Khmer Neural (Piseth/Sreymom) and Gemini API Key backups.</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-head">
+            <h3>Create Video</h3>
+            <a class="route-pill" href="http://localhost:8787/video" target="_blank" rel="noreferrer">/video</a>
+          </div>
+          <p>Generate 9:16 Reels/Shorts (R1–R8) or 16:9 YouTube documentaries &amp; explainers (Y1–Y14) locally on your machine.</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-head">
+            <h3>Publish &amp; Calendar</h3>
+            <a class="route-pill" href="http://localhost:8787/publish" target="_blank" rel="noreferrer">/publish</a>
+          </div>
+          <p>Schedule posts across Facebook Pages, YouTube Channels, Telegram, TikTok, and Instagram in Cambodia ICT time.</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-head">
+            <h3>Settings &amp; Security</h3>
+            <a class="route-pill" href="http://localhost:8787/settings" target="_blank" rel="noreferrer">/settings</a>
+          </div>
+          <p>Visual setup for studio name, timezone (<code>Asia/Phnom_Penh</code>), Auto-Start, and AES-256-GCM encrypted local keys inside <code>studio/studio.db</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section">
+      <h2 class="section-title">Quick Troubleshooting</h2>
+      <p class="section-sub">Common fixes in plain language.</p>
+
+      <details open>
+        <summary>I only see "Paste Cookies" instead of "1-Click Sign In"</summary>
+        <div class="answer">
+          You are viewing the old Docker container on port <code>8788</code>. Docker containers cannot open a Chrome sign-in window on your Mac or Windows desktop. Stop Docker and open the native app on port <code>8787</code>:
+          <div class="code-row">
+            <div class="code-box" id="cmd-stop-docker">docker compose down &amp;&amp; ./gemini-tts-studio</div>
+            <button type="button" class="copy-btn" data-copy="cmd-stop-docker">Copy</button>
+          </div>
+          Then open <a href="http://localhost:8787/gemini-auth" target="_blank" rel="noreferrer"><strong>http://localhost:8787/gemini-auth</strong></a>.
+        </div>
+      </details>
+
+      <details>
+        <summary>Do I need a GEMINI_API_KEY, Docker, or Chrome Extension?</summary>
+        <div class="answer">
+          <strong>No.</strong> AI Research, Voice Studio (Gemini Desktop App TTS), and Video Studio all use your connected Gemini Desktop Auth session by default. Optional Facebook/YouTube tokens or a backup Gemini API key can be saved visually in <strong>Settings</strong> — no <code>.env</code> file needed.
+        </div>
+      </details>
+
+      <details>
+        <summary>How do I build standalone release binaries for Mac, Windows, and Linux?</summary>
+        <div class="answer">
+          Run the cross-platform Go build script to generate zero-dependency binaries inside <code>dist/releases/</code>:
+          <div class="code-row">
+            <div class="code-box" id="cmd-build-all">./scripts/build-all-platforms.sh</div>
+            <button type="button" class="copy-btn" data-copy="cmd-build-all">Copy</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <footer class="footer">
+      <span>Khmer Reel Studio · Local-First AI Video &amp; Voice Studio</span>
+      <span>Timezone: Asia/Phnom_Penh (ICT, UTC+7) · Native Go + SQLite</span>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const tabBtns = document.querySelectorAll('.tab-btn');
+      const panels = document.querySelectorAll('.tab-panel');
+      tabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+          panels.forEach((p) => p.classList.toggle('active', p.id === 'tab-' + target));
+        });
+      });
+
+      const ua = (navigator.userAgent || '').toLowerCase();
+      if (ua.includes('win')) {
+        document.querySelector('.tab-btn[data-tab="windows"]')?.click();
+      } else if (ua.includes('linux') && !ua.includes('android')) {
+        document.querySelector('.tab-btn[data-tab="linux"]')?.click();
+      }
+
+      document.querySelectorAll('.copy-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-copy');
+          const el = id ? document.getElementById(id) : null;
+          if (!el) return;
+          try {
+            await navigator.clipboard.writeText(el.textContent || '');
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = prev; }, 1600);
+          } catch (_) {}
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
