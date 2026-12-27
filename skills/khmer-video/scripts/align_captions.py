@@ -27,6 +27,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,12 @@ import urllib.request
 import wave
 
 import numpy as np
+
+try:
+    import certifi as _certifi
+    _SSL_CTX = ssl.create_default_context(cafile=_certifi.where())
+except Exception:
+    _SSL_CTX = ssl.create_default_context()
 
 SR = 16000
 HOP_MS = 20
@@ -438,7 +445,7 @@ def call_gemini_json(parts: list[dict], model: str, keys: list[str], timeout: in
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{try_model}:generateContent?key={key}"
                 req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
                 try:
-                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    with urllib.request.urlopen(req, timeout=timeout, context=_SSL_CTX) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
                     return json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
                 except urllib.error.HTTPError as exc:
@@ -555,7 +562,8 @@ def align_with_gemini_clauses(
             wav_paths.append(wp)
 
         transcripts: dict[int, str] = {}
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        workers = min(8, max(4, len(keys) * 4))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             futs = [
                 pool.submit(transcribe_short_segment, idx, wp, model, keys)
                 for idx, wp in enumerate(wav_paths)

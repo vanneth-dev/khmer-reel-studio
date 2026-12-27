@@ -110,17 +110,21 @@ _(See [production-workflow.md](references/production-workflow.md) for the comple
   - Stage at `48 kHz` mono PCM WAV (`assets/audio/voice.wav`) and verify duration with `ffprobe`.
 - **Secondary / Explicit Opt-In Options Only:** **ElevenLabs Eleven v4 / v4 Turbo** (verified `Khmer (km)` commercial API) or **Azure / `edge-tts`** (`km-KH-PisethNeural` / `SreymomNeural`) **only when explicitly requested by the user**, or the user's own `.wav`/`.mp3` recording untouched.
 
-### Step 3 — Acoustic Clause-Locked Alignment & Audio Mix (Stages 08–09)
+### Step 3 — 100% Audio-Verified Clause-Locked Alignment & Audio Mix (Stages 08–09)
 
 - Never run `silenceremove` on voiceover. Level voice to `-16 LUFS` (`<= -1.5 dBTP`).
-- Generate `timings.json` and `captions.srt` via **Acoustic Clause-Locked Alignment** (`scripts/align_captions.py` — splits at real `>= 0.34s` silences into `1–8s` clauses, transcribes via `gemini-3-flash-preview`, locks words via voiced islands + `spoken_syllable_weight` — never LLM-guessed 30s chunks, never cross-silence word shifting, never raw character-count splitting):
-  ```sh
-  python3 "$SKILL/scripts/align_captions.py" \
-    --audio assets/audio/voice.wav --script assets/script.txt \
-    --engine auto --out-timings timings.json --write-srt assets/subtitles/captions.srt
-  ```
+- **STRICT ZERO-GUESSING ALIGNMENT RULE (HARD-ENFORCED BY `verify_sync.py`):**
+  - **NEVER** guess or estimate scene/paragraph boundaries by character-count ratios, silence-gap sizes alone, or `distribute_tokens_to_clauses()` proportional splitting — English tech terms (`Encapsulation`, `Polymorphism`, `API`) take far longer to speak than their character length and cause 5–15s cumulative drift between VoiceOver, CC, and Video.
+  - **NEVER** batch 10–15 separate WAV clips into one Gemini prompt (causes cross-clip merging and hallucinated text).
+  - **Primary Engine (`align_captions.py`):** Run Acoustic Clause-Locked alignment (uses `certifi` SSL on macOS + parallel workers):
+    ```sh
+    python3 "$SKILL/scripts/align_captions.py" \
+      --audio assets/audio/voice.wav --script assets/script.txt \
+      --engine auto --out-timings timings.json --write-srt assets/subtitles/captions.srt
+    ```
+  - **Mandatory Zero-Rate-Limit Fallback (Direct Audio Listening — ZERO Guessing):** If Gemini API hits `429` rate limits or is offline, split `assets/audio/voice.wav` into `~60s` mono `32kbps` MP3 chunks (`ffmpeg -ss ... -t 60 -ac 1 -ar 16000 -b:a 32k tmp_align/cN.mp3`), **listen to every chunk directly via `view_file`** to get the exact second-by-second spoken transcript, and lock every `[s0, s1]` acoustic clause and every scene boundary 1-to-1 to what was actually heard (`"alignmentEngine": "audio-verified-exact-clauses"`). Delete `tmp_align/` after locking.
 - Mix cleared BGM (`-22` to `-24 dB` ducked under speech) + 12-SFX palette (`scripts/mixer/mix.go`, mandatory `"click"` SFX on every animated UI click) with master peak `<= -1.0 dBTP`.
-- **Mandatory Sync Gate (Run Pre-Render AND Post-Render — Abort on Any Drift `> 60ms`):**
+- **Mandatory Sync Gate (Run Pre-Render AND Post-Render — Hard-Aborts on Unverified Engine, Boundary Crossing, Rate Drift, or `> 60ms` Offset):**
   ```sh
   python3 "$SKILL/scripts/verify_sync.py" --audio assets/audio/voice.wav --timings timings.json --write-srt assets/subtitles/captions.srt
   python3 "$SKILL/scripts/verify_sync.py" --audio assets/audio/voice.wav --timings timings.json --video output/video.mp4 --srt output/captions.srt

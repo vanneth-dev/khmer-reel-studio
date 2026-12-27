@@ -140,8 +140,12 @@ def main() -> int:
 
     # 3. CC & Live Active CC words[] + Real Audio Waveform Check
     align_engine = str(timings.get("alignmentEngine", "")).strip().lower()
-    if align_engine in ("guessed", "char-count", "manual-guess", "energy-only"):
-        errors.append(f"Forbidden alignmentEngine '{align_engine}': use real audio alignment (align_captions.py)")
+    allowed_engines = {"gemini-acoustic-clauses", "audio-verified-exact-clauses", "whisper", "vtt"}
+    if align_engine not in allowed_engines:
+        errors.append(
+            f"Unverified alignmentEngine '{align_engine}': MUST be one of {sorted(allowed_engines)} "
+            "(never guess scene boundaries or split tokens by character count)"
+        )
     captions = timings.get("captions", [])
     if not captions:
         errors.append("timings.json has no captions[]")
@@ -215,6 +219,40 @@ def main() -> int:
         missed = (rms > thresh) & ~covered
         if len(missed) >= 5 and np.any(np.convolve(missed, np.ones(5), "valid") == 5):
             errors.append("At least 100 ms of audible narration has no active word")
+
+        # Scene-boundary crossing & per-scene speaking-rate drift audit
+        scene_rates: list[tuple[int, str, float, float]] = []
+        for si, sc in enumerate(scenes):
+            sc0, sc1 = float(sc["startSec"]), float(sc["endSec"])
+            sc_id = str(sc.get("id", f"s{si+1}"))
+            sc_syl = 0.0
+            sc_voiced = 0.0
+            for ci, cue in enumerate(captions):
+                cs, ce = float(cue["startSec"]), float(cue["endSec"])
+                if si < len(scenes) - 1 and cs < sc1 - 0.08 and ce > sc1 + 0.08:
+                    errors.append(
+                        f"Caption {ci} [{cs:.2f}..{ce:.2f}s] crosses {sc_id} end boundary ({sc1:.2f}s) — scene boundary drifted"
+                    )
+                mid = (cs + ce) / 2.0
+                if sc0 <= mid < sc1 or (si == len(scenes) - 1 and mid == sc1):
+                    for w in cue.get("words", []):
+                        sc_voiced += max(0.02, float(w["endSec"]) - float(w["startSec"]))
+                        tok = w["text"]
+                        kh = sum(1 for ch in tok if 0x1780 <= ord(ch) <= 0x17B3)
+                        en = len(re.findall(r"[aeiouyAEIOUY]+|\d+", tok))
+                        sc_syl += max(1.0, kh * 0.75 + en)
+            if (sc1 - sc0) >= 8.0 and sc_voiced >= 3.0:
+                scene_rates.append((si, sc_id, sc_syl / sc_voiced, sc1 - sc0))
+        if len(scene_rates) >= 3:
+            med_rate = float(np.median([r[2] for r in scene_rates]))
+            if med_rate > 0:
+                for si, sc_id, rate, sc_dur in scene_rates:
+                    ratio = rate / med_rate
+                    if ratio < 0.50 or ratio > 1.65:
+                        errors.append(
+                            f"Scene {sc_id} ({sc_dur:.1f}s) speaking rate {rate:.2f} syl/s is {ratio:.2f}x median "
+                            f"({med_rate:.2f} syl/s) — likely shifted/guessed scene boundary"
+                        )
 
         for index, event in enumerate(timings.get("animations", [])):
             start, end = event["startSec"], event["endSec"]
