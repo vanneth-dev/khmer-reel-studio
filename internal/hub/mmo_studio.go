@@ -251,13 +251,11 @@ func (h *Handler) buildPostedProjectsMap(allProjects []projects.Summary) map[str
 				candidates = append(candidates, n)
 			}
 			for _, cand := range candidates {
-				candRunes := []rune(cand)
-				prefix := cand
-				if len(candRunes) > 22 {
-					prefix = string(candRunes[:22])
-				}
+				candLen := len([]rune(cand))
 				for _, rem := range cached {
-					if rem.norm == cand || strings.Contains(rem.norm, prefix) || strings.Contains(cand, rem.norm) {
+					if rem.norm == cand {
+						mark(p.Slug, rem.platform, rem.status)
+					} else if rem.platform == "facebook" && candLen >= 20 && strings.Contains(rem.norm, cand) {
 						mark(p.Slug, rem.platform, rem.status)
 					}
 				}
