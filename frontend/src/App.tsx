@@ -18,14 +18,12 @@ import { PublishPage } from "./features/publish";
 import { MemoryPage, getStudioMemory } from "./features/memory";
 import { GeminiAuthPage } from "./features/geminiauth/GeminiAuthPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
-import {
-  AccountsPage,
-  AIResearchPage,
-  AnalyticsPage,
-  AuditLogsPage,
-  AutomationPage,
-  CalendarPage,
-} from "./features/hub";
+import { AccountsPage } from "./features/accounts";
+import { AIResearchPage } from "./features/research";
+import { AnalyticsPage } from "./features/analytics";
+import { AuditLogsPage } from "./features/logs";
+import { AutomationPage } from "./features/automation";
+import { CalendarPage } from "./features/calendar";
 
 export const App: React.FC = () => {
   const [config, setConfig] = useState<StudioConfig | null>(null);

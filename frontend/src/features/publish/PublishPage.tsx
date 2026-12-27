@@ -60,7 +60,7 @@ import {
   type YouTubeVideoItem,
 } from "../youtube/api";
 import { YouTubePlaylistsModal } from "../youtube/YouTubePlaylistsModal";
-import { PlaylistPicker } from "../hub/PlaylistPicker";
+import { PlaylistPicker } from "./PlaylistPicker";
 import {
   formatCaptionForPlatform,
   hasVideoChapters,

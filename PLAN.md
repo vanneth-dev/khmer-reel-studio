@@ -1,4 +1,4 @@
-> **Status:** In Progress — Group 1 (Shared API consolidation) completed and verified on branch `refactor/project-structure`.
+> **Status:** In Progress — Group 2 (`features/hub/` split into dedicated feature folders) completed and verified on branch `refactor/project-structure`.
 
 # Khmer Reel Studio — Folder Restructuring Plan
 
@@ -169,6 +169,6 @@ _(Barrel `index.ts` files will be added/updated for each new or normalized featu
 
 - [x] **Prep:** Create and switch to branch `refactor/project-structure` (preserving current working state cleanly).
 - [x] **Group 1 — Consolidate Shared API (`shared/api/`):** `git mv` `shared/lib/api/clients.ts` → `shared/api/clients.ts` and `features/hub/api.ts` → `shared/api/hub.ts`, update imports, verify `vite build`, and commit.
-- [ ] **Group 2 — Split `features/hub/` by feature:** `git mv` pages into `accounts/`, `analytics/`, `automation/`, `calendar/`, `logs/`, `research/`, and move `MultiPublishPanel.tsx` + `PlaylistPicker.tsx` into `publish/`; add barrel `index.ts` files; update `App.tsx` and imports; verify `vite build`, and commit.
+- [x] **Group 2 — Split `features/hub/` by feature:** `git mv` pages into `accounts/`, `analytics/`, `automation/`, `calendar/`, `logs/`, `research/`, and move `MultiPublishPanel.tsx` + `PlaylistPicker.tsx` into `publish/`; add barrel `index.ts` files; update `App.tsx` and imports; verify `vite build`, and commit.
 - [ ] **Group 3 — Normalize remaining frontend feature folders:** `git mv` `geminiauth/` → `gemini-auth/`, flatten nested `components/` + `services/` in `memory/`, `overview/`, `projects/`, `video/`, `voice/` to consistent `*Page.tsx` + `api.ts` + `index.ts`, add `settings/index.ts`, update imports, verify `vite build`, and commit.
 - [ ] **Group 4 — Consolidate docs & update `README.md`:** `git mv` `USER_GUIDE.md` → `docs/user-guide.md`, update references in `README.md` and `docs/`, document the new folder structure in `README.md`, rebuild `frontend/dist`, `gemini-tts-studio`, and `Khmer Reel Studio.app`, run `go test ./internal/... ./pkg/...`, and commit.

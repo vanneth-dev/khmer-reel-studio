@@ -25,7 +25,7 @@ import {
   listDestinations,
   type SocialDestination,
 } from "../../shared/api/hub";
-import { PlaylistPicker } from "./PlaylistPicker";
+import { PlaylistPicker } from "../publish/PlaylistPicker";
 
 interface CalendarQuickAddModalProps {
   open: boolean;

@@ -4,3 +4,5 @@ export {
   parsePostTxt,
   stripLeadingTitle,
 } from "./parsePostTxt";
+export { MultiPublishPanel } from "./MultiPublishPanel";
+export { PlaylistPicker } from "./PlaylistPicker";
