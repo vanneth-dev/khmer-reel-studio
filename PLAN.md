@@ -1,174 +1,104 @@
-> **Status:** Complete — All 4 restructuring groups completed, built, tested, and committed on branch `refactor/project-structure`.
+> **Status:** Complete — Redesigned `/docs` (`docs/index.html`, `docs/styles.css`, `docs/app.js`), added `.prettierrc`, verified Prettier, links, Go build, and Go tests.
 
-# Khmer Reel Studio — Folder Restructuring Plan
+# Khmer Reel Studio — `/docs` User Documentation Redesign Plan
 
-## 1. Codebase Audit Summary
+## 1. Current Docs Audit
 
-- **Tech Stack:**
-  - **Backend:** Go 1.27 pure stdlib (`go.mod` module `gemini-tts-studio/go`, zero CGO) — already follows Standard Go Project Layout (`cmd/`, `internal/`, `pkg/`, `web/`).
-  - **Frontend:** React 18 + TypeScript 5.7 + Vite 6 + Tailwind CSS 4 (`frontend/`).
-  - **Desktop Wrapper:** Wails v2 (`desktop/`, module `khmer-reel-studio-desktop` with `replace gemini-tts-studio/go => ..`).
-  - **CI/CD & Packaging:** GitHub Actions (`.github/workflows/desktop-release.yml`, `deploy-docs.yml`), `Dockerfile`, `docker-compose.yml`, `scripts/build-all-platforms.sh`, `scripts/reinstall-mac-app.sh`, root launchers (`Start Khmer Reel Studio.*`), `install.sh`, `install-skill.sh`.
-- **Entry Points:**
-  - Server CLI/HTTP: `cmd/server/main.go`
-  - Desktop App: `desktop/main.go` (bridges backend via `pkg/studioapp/studioapp.go`)
-  - Web Dashboard SPA: `frontend/src/main.tsx` → `frontend/src/App.tsx`
-  - Fallback Embedded Web UI: `web/embed.go`
-- **User Data Paths (Preserved 100% Untouched):**
-  - `studio/studio.db`, `studio/gemini-auth/`, `studio/projects/`, `studio/audio/`, `studio/backups/`, `studio/bin/`
-  - `memory.json`, `.env`, and `~/KhmerReelStudio` fallback when running installed `.app`
-  - `studio/projects/go.mod` (keeps generated project files out of Go builds/tests)
+- **How `/docs` is built & served:**
+  - Static HTML site at `docs/index.html` (NOT auto-generated API docs — no separate API reference route needed).
+  - Served locally by Go (`internal/server/routes.go`) at `http://127.0.0.1:8787/docs` and `/docs/`, and deployed to GitHub Pages via `.github/workflows/deploy-docs.yml` (`path: docs`).
+  - Keeping it as clean static HTML/CSS/JS inside `docs/` (`docs/index.html`, `docs/styles.css`, `docs/app.js`) preserves both local `/docs` serving and GitHub Pages deployment with zero extra build tooling.
+- **Prettier:** No `.prettierrc` exists yet; we will add a simple root `.prettierrc` and format only our changed docs files.
 
-### What We Are Fixing (Structure Only — Zero Feature/UI/Logic Changes)
+### Problems in the Current `docs/index.html`
 
-1. **Unify `frontend/src/features/` to one consistent feature-based layout:** Currently 5 features use nested `components/` + `services/` (`*Service.ts`), 5 features use flat `api.ts` + `*Page.tsx` (some missing `index.ts`), and `features/hub/` is a catch-all folder holding 6 unrelated pages (`Accounts`, `Analytics`, `AuditLogs`, `Automation`, `Calendar`, `AIResearch`) plus 2 publishing components.
-2. **Fix inverted `shared/` → `features/` dependency:** `shared/components/DashboardShell.tsx` and `PlatformIcon.tsx` currently import from `features/hub/api.ts`. Consolidating `shared/lib/api/clients.ts` and `features/hub/api.ts` into `shared/api/` keeps shared code in one clear place.
-3. **Consolidate standalone docs:** Move root `USER_GUIDE.md` into `docs/user-guide.md` so all non-root documentation lives cleanly under `docs/` (keeping `README.md`, `AGENTS.md`, `CLAUDE.md`, `PLAN.md`, and root install/launcher scripts intact so existing download URLs and double-click launchers keep working).
-4. **Keep Go (`cmd/`, `internal/`, `pkg/`, `web/`) and Wails (`desktop/`) layouts intact:** Both already follow official Go and Wails v2 conventions; moving them would add risk to `go.mod`, Wails build configs, Dockerfiles, and GitHub release `-ldflags` with no benefit.
+1. **Missing standard documentation layout:**
+   - No left sidebar navigation (only 4 top-bar anchor links).
+   - No right-hand **"On this page"** table of contents with scroll tracking.
+   - No **search** box or keyboard shortcut (`/` or `⌘K`) to find topics/fixes.
+   - No **Previous / Next** section buttons at the bottom of each page/section.
+   - No mobile navigation drawer (top-bar links wrap awkwardly on small screens).
+   - Monolithic single-scroll layout with wide 1040px cards instead of focused, readable `~720px` reading width.
+2. **UI/UX, Bilingual & Accessibility gaps:**
+   - **English-only** — no Khmer (`ខ្មែរ`) translation or `ខ្មែរ | EN` language switcher for Cambodian creators.
+   - **Light-mode only** — no Dark Mode toggle or `prefers-color-scheme` support.
+   - **Khmer clipping risk** — fixed `32px/34px` button heights and tight `1.6` line-height can clip Khmer subscripts (`ជើង`) and upper vowels (`ស្រៈ`).
+   - **Keyboard access gaps** — no skip-to-content link, missing `:focus-visible` outlines, no `Escape` to close drawer/search, no `aria-current`.
+3. **Outdated & missing content (does not match the real app flow):**
+   - **Outdated Install section:** Leads with `Start Khmer Reel Studio.command` and Terminal `chmod +x` instead of the native desktop app (`Khmer Reel Studio.app` on macOS, `.exe` on Windows, Linux bundle), single-instance launch, and auto-open startup.
+   - **Missing First-Run Setup Wizard:** Doesn't cover the 4-step **Quick Setup** wizard (Language KM/EN → System & FFmpeg Auto-Install → 1-Click Gemini Sign-In → Optional Channels with **Test Connection**) or **Settings & Setup** (`/settings`).
+   - **Missing new Usage flows:** Uses outdated sidebar labels (`Create Video` instead of `Video`, `Settings` instead of `Settings & Setup`), omits the **4-Step Guided Create Reel flow** (`/video`), omits the redesigned **3-Step Autopilot** (`/automation` — Hero Switch → What to Create → When & Where to Post → Summary & Save + Collapsible Advanced/Logs), and omits **Friendly Error Cards** with "Show details".
+   - **Missing Update flow:** Zero explanation of the top **Update Available** banner, 1-click **Backup & Update Now** (automatic backup zip in `studio/backups/`, SHA-256 check, and automatic rollback on failure).
+   - **Missing visuals & Release Notes:** No UI preview/screenshot placeholders and no **Release Notes** (`v1.0.1`, `v1.0.0`).
+   - **Outdated Troubleshooting:** Mixes developer build commands (`./scripts/build-all-platforms.sh`) and old Docker `:8788` steps ahead of real creator issues (FFmpeg auto-install, Gemini reconnect, channel token test, macOS Dock icon refresh).
+   - **Hardcoded `http://localhost:8787` links:** Links should resolve dynamically to the current studio origin (falling back to `http://127.0.0.1:8787` on GitHub Pages).
 
 ---
 
-## 2. Current Folder Tree vs. Proposed Folder Tree
+## 2. New Sidebar Structure & Wireframe
 
-### Current Tree (Focused on Areas Changing)
+### Sidebar Structure (Bilingual `EN` / `ខ្មែរ`)
 
-```text
-gemini-tts-studio/
-├── cmd/server/
-├── desktop/
-├── docs/
-│   ├── ai-research/
-│   ├── architecture/
-│   ├── implementation/
-│   └── index.html
-├── frontend/
-│   └── src/
-│       ├── features/
-│       │   ├── facebook/           (flat: FacebookPage.tsx, api.ts, index.ts)
-│       │   ├── geminiauth/         (flat, no hyphen, no index.ts)
-│       │   ├── hub/                (6 unrelated pages + 2 publish panels + api.ts)
-│       │   ├── memory/             (nested: components/, services/memoryService.ts)
-│       │   ├── overview/           (nested: components/)
-│       │   ├── projects/           (nested: components/, services/projectsService.ts)
-│       │   ├── publish/            (flat: PublishPage.tsx, panels, parsePostTxt.ts)
-│       │   ├── settings/           (flat, no index.ts)
-│       │   ├── video/              (nested: components/, services/videoService.ts)
-│       │   ├── voice/              (nested: components/, services/voiceService.ts)
-│       │   └── youtube/            (flat: panels, api.ts, index.ts)
-│       └── shared/
-│           ├── components/         (imports upward from features/hub/api.ts)
-│           ├── config/
-│           ├── i18n/
-│           ├── lib/api/clients.ts  (extra nesting layer)
-│           └── types/
-├── internal/
-├── pkg/studioapp/
-├── scripts/
-├── skills/
-├── studio/
-├── web/
-└── USER_GUIDE.md
-```
+1. **Getting Started**
+   - **Overview** — What Khmer Reel Studio does & how the 4-stage flow works (`Install → Setup → Use → Update`)
+   - **1. Install & Open** — macOS (`Khmer Reel Studio.app`), Windows, Linux, single-instance launch, data safety
+   - **2. Quick Setup (4 Steps)** — Language (`ខ្មែរ | EN`), FFmpeg 1-click auto-install, 1-Click Gemini Sign-In, Optional Channels + Test Connection
+2. **Daily Workflow (Usage)**
+   - **3. Create a Video (4 Steps)** — Home → Guided 4-step flow (`Idea → Voice → Style → Render & Export`) & Voice TTS Studio
+   - **4. Publish & Calendar** — Multi-platform publishing (Facebook Reels, YouTube Shorts, Telegram, TikTok) & ICT Calendar
+   - **5. Autopilot (3 Steps)** — Hero ON/OFF switch, Step 1 What to Create, Step 2 When & Where to Post, Step 3 Summary & Save, Advanced & Emergency Stop
+   - **6. Settings & Auto-Start** — Settings & Setup (`/settings`), 1-Click Auto-Start on Login, encrypted local storage
+3. **Maintenance & Help**
+   - **7. Safe Updates & Backups** — Update banner, 1-click Backup & Update, SHA-256 verification, automatic rollback
+   - **Troubleshooting** — Plain-language fixes (FFmpeg, Gemini sign-in, Channel tokens, macOS icon reload, already-running window)
+   - **Release Notes** — `v1.0.1` and `v1.0.0` highlights
 
-### Proposed Tree
+### Simple Wireframe (Desktop & Mobile)
 
 ```text
-gemini-tts-studio/
-├── cmd/server/                     (unchanged — standard Go entry point)
-├── desktop/                        (unchanged — standard Wails v2 wrapper)
-├── docs/
-│   ├── ai-research/
-│   ├── architecture/
-│   ├── implementation/
-│   ├── index.html
-│   └── user-guide.md               (moved from root USER_GUIDE.md)
-├── frontend/
-│   └── src/
-│       ├── features/               (consistent flat feature folders: *Page.tsx, api.ts, index.ts)
-│       │   ├── accounts/           (AccountsPage.tsx, index.ts)
-│       │   ├── analytics/          (AnalyticsPage.tsx, index.ts)
-│       │   ├── automation/         (AutomationPage.tsx, index.ts)
-│       │   ├── calendar/           (CalendarPage.tsx, CalendarQuickAddModal.tsx, index.ts)
-│       │   ├── facebook/           (FacebookPage.tsx, api.ts, index.ts)
-│       │   ├── gemini-auth/        (GeminiAuthPage.tsx, api.ts, index.ts)
-│       │   ├── logs/               (AuditLogsPage.tsx, index.ts)
-│       │   ├── memory/             (MemoryPage.tsx, api.ts, index.ts)
-│       │   ├── overview/           (OverviewPage.tsx, index.ts)
-│       │   ├── projects/           (ProjectsPage.tsx, api.ts, index.ts)
-│       │   ├── publish/            (PublishPage.tsx, BatchSchedulePanel.tsx, MultiPublishPanel.tsx,
-│       │   │                        PlaylistPicker.tsx, ProjectVideoPicker.tsx, PublishQueuePanel.tsx,
-│       │   │                        parsePostTxt.ts, index.ts)
-│       │   ├── research/           (AIResearchPage.tsx, index.ts)
-│       │   ├── settings/           (SettingsPage.tsx, api.ts, index.ts)
-│       │   ├── video/              (VideoStudioPage.tsx, StyleVisualBadge.tsx, api.ts, index.ts)
-│       │   ├── voice/              (VoiceStudioPage.tsx, api.ts, index.ts)
-│       │   └── youtube/            (YouTubePanel.tsx, YouTubePlaylistsModal.tsx, api.ts, index.ts)
-│       └── shared/
-│           ├── api/                (clients.ts, hub.ts — single shared API layer)
-│           ├── components/
-│           ├── config/
-│           ├── i18n/
-│           └── types/
-├── internal/                       (unchanged — standard Go domain packages)
-├── pkg/studioapp/                  (unchanged — standard Go shared package)
-├── scripts/                        (unchanged — build & reinstall scripts)
-├── skills/                         (unchanged — AI agent skills)
-├── studio/                         (unchanged — user data & engines)
-└── web/                            (unchanged — embedded fallback web UI)
+Desktop (>= 1024px)
++------------------------------------------------------------------------------+
+| [KR] Khmer Reel Studio Docs   [ Search docs... (/) ]   [ខ្មែរ|EN] [☀/☾] [Open] |
++--------------------+---------------------------------------+-----------------+
+| SIDEBAR (250px)    | MAIN CONTENT (max 720px readable)     | ON THIS PAGE    |
+|                    |                                       |                 |
+| GETTING STARTED    | Getting Started / 1. Install & Open   | • macOS         |
+|  • Overview        |                                       | • Windows       |
+|  > 1. Install      | # Install & Open Khmer Reel Studio    | • Linux         |
+|  • 2. Quick Setup  | Short plain-language intro...         | • Your Data     |
+|                    |                                       |                 |
+| DAILY WORKFLOW     | [ macOS ] [ Windows ] [ Linux ]       |                 |
+|  • 3. Create Video | 1. Open Khmer Reel Studio.app...      |                 |
+|  • 4. Publish      | 2. Drag to Applications...            |                 |
+|  • 5. Autopilot    |                                       |                 |
+|  • 6. Settings     | +-----------------------------------+ |                 |
+|                    | | [Labeled UI Visual Placeholder]   | |                 |
+| MAINTENANCE & HELP | +-----------------------------------+ |                 |
+|  • 7. Safe Updates |                                       |                 |
+|  • Troubleshooting | [ ← Previous: Overview ]              |                 |
+|  • Release Notes   |             [ Next: Quick Setup → ]   |                 |
++--------------------+---------------------------------------+-----------------+
+
+Mobile (< 1024px)
++----------------------------------------+
+| [☰] [KR] Docs  [🔍]  [ខ្មែរ|EN] [☀/☾]  |
++----------------------------------------+
+| [ ▸ On this page (collapsible) ]       |
+|                                        |
+| # Install & Open Khmer Reel Studio     |
+| Clean single-column readable content   |
+| with full-width OS tabs & steps...     |
+|                                        |
+| [ ← Previous ]        [ Next → ]       |
++----------------------------------------+
+(Tapping [☰] opens accessible slide-over sidebar drawer; Esc or backdrop closes)
 ```
 
 ---
 
-## 3. File Move Mapping (Old Path → New Path)
+## 3. Tasks
 
-| Group                     | Old Path                                                      | New Path                                                   |
-| ------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
-| **1. Shared API**         | `frontend/src/shared/lib/api/clients.ts`                      | `frontend/src/shared/api/clients.ts`                       |
-| **1. Shared API**         | `frontend/src/features/hub/api.ts`                            | `frontend/src/shared/api/hub.ts`                           |
-| **2. Split `hub/`**       | `frontend/src/features/hub/AccountsPage.tsx`                  | `frontend/src/features/accounts/AccountsPage.tsx`          |
-| **2. Split `hub/`**       | `frontend/src/features/hub/AnalyticsPage.tsx`                 | `frontend/src/features/analytics/AnalyticsPage.tsx`        |
-| **2. Split `hub/`**       | `frontend/src/features/hub/AutomationPage.tsx`                | `frontend/src/features/automation/AutomationPage.tsx`      |
-| **2. Split `hub/`**       | `frontend/src/features/hub/CalendarPage.tsx`                  | `frontend/src/features/calendar/CalendarPage.tsx`          |
-| **2. Split `hub/`**       | `frontend/src/features/hub/CalendarQuickAddModal.tsx`         | `frontend/src/features/calendar/CalendarQuickAddModal.tsx` |
-| **2. Split `hub/`**       | `frontend/src/features/hub/AuditLogsPage.tsx`                 | `frontend/src/features/logs/AuditLogsPage.tsx`             |
-| **2. Split `hub/`**       | `frontend/src/features/hub/AIResearchPage.tsx`                | `frontend/src/features/research/AIResearchPage.tsx`        |
-| **2. Split `hub/`**       | `frontend/src/features/hub/MultiPublishPanel.tsx`             | `frontend/src/features/publish/MultiPublishPanel.tsx`      |
-| **2. Split `hub/`**       | `frontend/src/features/hub/PlaylistPicker.tsx`                | `frontend/src/features/publish/PlaylistPicker.tsx`         |
-| **3. Normalize Features** | `frontend/src/features/geminiauth/GeminiAuthPage.tsx`         | `frontend/src/features/gemini-auth/GeminiAuthPage.tsx`     |
-| **3. Normalize Features** | `frontend/src/features/geminiauth/api.ts`                     | `frontend/src/features/gemini-auth/api.ts`                 |
-| **3. Normalize Features** | `frontend/src/features/memory/components/MemoryPage.tsx`      | `frontend/src/features/memory/MemoryPage.tsx`              |
-| **3. Normalize Features** | `frontend/src/features/memory/services/memoryService.ts`      | `frontend/src/features/memory/api.ts`                      |
-| **3. Normalize Features** | `frontend/src/features/overview/components/OverviewPage.tsx`  | `frontend/src/features/overview/OverviewPage.tsx`          |
-| **3. Normalize Features** | `frontend/src/features/projects/components/ProjectsPage.tsx`  | `frontend/src/features/projects/ProjectsPage.tsx`          |
-| **3. Normalize Features** | `frontend/src/features/projects/services/projectsService.ts`  | `frontend/src/features/projects/api.ts`                    |
-| **3. Normalize Features** | `frontend/src/features/video/components/VideoStudioPage.tsx`  | `frontend/src/features/video/VideoStudioPage.tsx`          |
-| **3. Normalize Features** | `frontend/src/features/video/components/StyleVisualBadge.tsx` | `frontend/src/features/video/StyleVisualBadge.tsx`         |
-| **3. Normalize Features** | `frontend/src/features/video/services/videoService.ts`        | `frontend/src/features/video/api.ts`                       |
-| **3. Normalize Features** | `frontend/src/features/voice/components/VoiceStudioPage.tsx`  | `frontend/src/features/voice/VoiceStudioPage.tsx`          |
-| **3. Normalize Features** | `frontend/src/features/voice/services/voiceService.ts`        | `frontend/src/features/voice/api.ts`                       |
-| **4. Docs**               | `USER_GUIDE.md`                                               | `docs/user-guide.md`                                       |
-
-_(Barrel `index.ts` files will be added/updated for each new or normalized feature folder; empty `components/`, `services/`, `hub/`, `geminiauth/`, and `shared/lib/` folders will be removed automatically by `git mv`.)_
-
----
-
-## 4. Risks & Mitigations
-
-1. **Relative import breaks during frontend moves:** Every move updates all relative imports across `frontend/src/` and is verified immediately with `vite build` + `tsc --noEmit` check before committing.
-2. **Existing uncommitted changes on `main`:** Several recent fixes (`AutomationPage.tsx`, `DashboardShell.tsx`, `translations.ts`, `desktop/*`, `internal/geminiauth/manager.go`) are currently uncommitted in the working tree. We will create a dedicated branch (`refactor/project-structure`) cleanly before starting moves so nothing is lost.
-3. **Public install URLs & user data paths:** Root `install.sh`, `install-skill.sh`, `Start Khmer Reel Studio.*`, Go module paths (`gemini-tts-studio/go`), `studio/*`, `memory.json`, `.env`, and Wails release paths are **not moved**, preventing any breakage to existing installations, curl installers, CI releases, or auto-updater.
-4. **Potentially Unused Files (NOT deleted — please confirm if you want any removed later):**
-   - `style-sheet.md` (root duplicate of `.agents/rules/style-sheet.md`)
-   - `spannercg.json` and `.spannercg/.gitignore` (unrelated tool config)
-   - `frontend/tsconfig.tsbuildinfo` (TypeScript incremental build cache tracked in git)
-   - `desktop/frontend/src/main.js`, `desktop/frontend/src/main.css`, `desktop/frontend/src/assets/images/logo-universal.png`, `desktop/frontend/src/assets/fonts/nunito-v16-latin-regular.woff2`, `desktop/frontend/src/assets/fonts/OFL.txt` (default Wails template files unused by the custom splash `index.html`)
-
----
-
-## 5. Tasks
-
-- [x] **Prep:** Create and switch to branch `refactor/project-structure` (preserving current working state cleanly).
-- [x] **Group 1 — Consolidate Shared API (`shared/api/`):** `git mv` `shared/lib/api/clients.ts` → `shared/api/clients.ts` and `features/hub/api.ts` → `shared/api/hub.ts`, update imports, verify `vite build`, and commit.
-- [x] **Group 2 — Split `features/hub/` by feature:** `git mv` pages into `accounts/`, `analytics/`, `automation/`, `calendar/`, `logs/`, `research/`, and move `MultiPublishPanel.tsx` + `PlaylistPicker.tsx` into `publish/`; add barrel `index.ts` files; update `App.tsx` and imports; verify `vite build`, and commit.
-- [x] **Group 3 — Normalize remaining frontend feature folders:** `git mv` `geminiauth/` → `gemini-auth/`, flatten nested `components/` + `services/` in `memory/`, `overview/`, `projects/`, `video/`, `voice/` to consistent `*Page.tsx` + `api.ts` + `index.ts`, add `settings/index.ts`, update imports, verify `vite build`, and commit.
-- [x] **Group 4 — Consolidate docs & update `README.md`:** `git mv` `USER_GUIDE.md` → `docs/user-guide.md`, update references in `README.md` and `docs/`, document the new folder structure in `README.md`, rebuild `frontend/dist`, `gemini-tts-studio`, and `Khmer Reel Studio.app`, run `go test ./internal/... ./pkg/...`, and commit.
+- [x] **Phase 1 — Prettier Config & Docs Architecture:** Add a simple root `.prettierrc` and scaffold `docs/styles.css` + `docs/app.js` + `docs/index.html` with semantic light/dark design tokens, Khmer-safe `Kantumruy Pro` typography (`line-height: 1.75` for Khmer, non-clipping `min-height` controls), accessible keyboard focus states, skip-to-content link, and responsive 3-column layout (sidebar + readable main column + "On this page" TOC + mobile drawer).
+- [x] **Phase 2 — Core Flow Content (Bilingual EN & KM):** Write clear, short-sentence, numbered documentation for the real flow (**Overview → 1. Install → 2. Quick Setup → 3. Create Video → 4. Publish & Calendar → 5. Autopilot → 6. Settings & Auto-Start → 7. Safe Updates & Backups**), including OS switcher tabs, crisp labeled UI preview cards/placeholders, Troubleshooting accordion, and Release Notes (`v1.0.1`, `v1.0.0`).
+- [x] **Phase 3 — Interactive Docs Features:** Implement instant client-side **Search** (with `/` & `⌘K` keyboard shortcuts and result highlighting), dynamic **"On this page"** scrollspy links, **Previous / Next** section navigation buttons, **Khmer (`ខ្មែរ`) / English (`EN`)** toggle (persisted in `localStorage`), **Light / Dark mode** toggle (persisted + respects system preference), copy-command buttons, and origin-aware "Open Studio" links.
+- [x] **Phase 4 — Format, Build & Verification:** Run Prettier check on changed docs files (`docs/index.html`, `docs/styles.css`, `docs/app.js`), verify Go server & tests (`go test ./internal/... ./pkg/...`), test all internal/anchor/section links and search/theme/language/drawer behavior on desktop and mobile widths, update `PLAN.md` status, and summarize changes.
