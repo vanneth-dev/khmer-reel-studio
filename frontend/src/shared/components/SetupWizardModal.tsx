@@ -22,7 +22,9 @@ import {
   type AppSettingsResponse,
 } from "../../features/settings/api";
 import {
+  createGeminiAccount,
   getGeminiAuthStatus,
+  getGeminiLoginStatus,
   startGeminiLogin,
   type GeminiAuthStatus,
 } from "../../features/gemini-auth/api";
@@ -46,6 +48,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [activeLoginAccountId, setActiveLoginAccountId] = useState<string | null>(null);
   const [testingTarget, setTestingTarget] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     target: string;
@@ -82,9 +85,45 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
       setStep(1);
       setErrorText("");
       setTestResult(null);
+      setActiveLoginAccountId(null);
       void loadState();
     }
   }, [open, loadState]);
+
+  useEffect(() => {
+    if (!open || !activeLoginAccountId) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await getGeminiLoginStatus(activeLoginAccountId);
+        if (res.session && res.session.status !== "waiting_browser") {
+          window.clearInterval(timer);
+          setActiveLoginAccountId(null);
+          await loadState();
+          if (res.session.status === "authenticated") {
+            setTestResult({
+              target: "gemini_web",
+              ok: true,
+              message: res.session.output || "Gemini connected!",
+            });
+          } else if (res.session.error) {
+            setTestResult({
+              target: "gemini_web",
+              ok: false,
+              message: res.session.error,
+            });
+          }
+        } else if (res.account && (res.account.status === "healthy" || res.account.status === "expiring")) {
+          window.clearInterval(timer);
+          setActiveLoginAccountId(null);
+          await loadState();
+        }
+      } catch {
+        window.clearInterval(timer);
+        setActiveLoginAccountId(null);
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [open, activeLoginAccountId, loadState]);
 
   if (!open) return null;
 
@@ -114,17 +153,17 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
   };
 
   const handleOneClickSignIn = async () => {
-    if (!primaryAccount) {
-      setErrorText("No Gemini account slot found. Open Gemini Auth page to create one.");
-      return;
-    }
     setSigningIn(true);
     setErrorText("");
+    setTestResult(null);
     try {
-      await startGeminiLogin(primaryAccount.id);
-      setTimeout(() => {
-        void loadState();
-      }, 2500);
+      let accountId = primaryAccount?.id || "";
+      if (!accountId) {
+        const created = await createGeminiAccount("Main Gemini Pro", true);
+        accountId = created.id;
+      }
+      await startGeminiLogin(accountId);
+      setActiveLoginAccountId(accountId);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : "Could not launch browser sign-in");
     } finally {
@@ -154,6 +193,9 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
         message: res.message,
         detail: res.detail,
       });
+      if (target === "gemini_web") {
+        await loadState();
+      }
     } catch (err) {
       setTestResult({
         target,

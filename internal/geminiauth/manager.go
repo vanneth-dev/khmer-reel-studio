@@ -248,7 +248,23 @@ func extractPageSessionInfo(ctx context.Context, cdp *cdpClient) (pageURL string
 		const url = location.href || "";
 		let email = "";
 		const isBlocked = (e) => /googlers@google\.com|noreply|no-reply|example\.com/i.test(e);
-		const els = document.querySelectorAll('[aria-label*="@"], a[aria-label*="Google Account"], img[alt*="@"], [data-email]');
+		const deepQueryAll = (selector, root = document, out = []) => {
+			try {
+				for (const el of root.querySelectorAll(selector)) out.push(el);
+			} catch (_) {}
+			try {
+				for (const el of root.querySelectorAll('*')) {
+					if (el.shadowRoot) deepQueryAll(selector, el.shadowRoot, out);
+				}
+			} catch (_) {}
+			return out;
+		};
+		const isVisible = (el) => {
+			if (!el) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+		const els = deepQueryAll('[aria-label*="@"], a[aria-label*="Google Account"], img[alt*="@"], [data-email]');
 		for (const el of els) {
 			const txt = (el.getAttribute('data-email') || el.getAttribute('aria-label') || el.getAttribute('alt') || '');
 			const m = txt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
@@ -261,11 +277,27 @@ func extractPageSessionInfo(ctx context.Context, cdp *cdpClient) (pageURL string
 				if (!isBlocked(cand)) { email = cand; break; }
 			}
 		}
-		const hasComposer = !!(
-			document.querySelector('rich-textarea .ql-editor') ||
-			document.querySelector('rich-textarea [contenteditable="true"]') ||
-			document.querySelector('div[role="textbox"][contenteditable="true"]')
-		);
+		const composerSelectors = [
+			'rich-textarea .ql-editor',
+			'rich-textarea [contenteditable="true"]',
+			'div[role="textbox"][contenteditable="true"]',
+			'[contenteditable="true"][aria-label*="Ask" i]',
+			'[contenteditable="true"][aria-label*="prompt" i]',
+			'[contenteditable="true"][data-placeholder*="Ask" i]',
+			'textarea[placeholder*="Ask" i]',
+			'textarea[aria-label*="Ask" i]',
+			'textarea',
+			'[role="textbox"]',
+			'[contenteditable="true"]'
+		];
+		let hasComposer = false;
+		for (const sel of composerSelectors) {
+			const matches = deepQueryAll(sel);
+			if (matches.some(isVisible)) {
+				hasComposer = true;
+				break;
+			}
+		}
 		return JSON.stringify({ url, email, hasComposer });
 	})()`)
 	if err != nil || raw == "" {
@@ -571,13 +603,14 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 					cookies, _ := cdp.GetCookies(ctx)
 					hasAuth, hasRot, earliestExp := evaluateSessionCookies(cookies)
 					_, email, hasComposer := extractPageSessionInfo(ctx, cdp)
+					signedInReady := hasAuth && (hasComposer || email != "")
 					activeModel := ""
-					if hasAuth && hasComposer {
+					if signedInReady {
 						activeModel = extractActiveModel(ctx, cdp)
 					}
 					cdp.Close()
 
-					if hasAuth && hasComposer {
+					if signedInReady {
 						_ = SaveCookiesFile(m.cookiesPath(id), cookies)
 						now := time.Now().UTC()
 						if cur, gErr := m.db.GetGeminiAuthAccount(id); gErr == nil {
@@ -998,7 +1031,9 @@ func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeSta
 			isVisible(document.querySelector('rich-textarea .ql-editor')) ||
 			isVisible(document.querySelector('rich-textarea [contenteditable="true"]')) ||
 			isVisible(document.querySelector('div[role="textbox"][contenteditable="true"]')) ||
-			isVisible(document.querySelector('textarea'))
+			isVisible(document.querySelector('textarea')) ||
+			isVisible(document.querySelector('[contenteditable="true"]')) ||
+			isVisible(document.querySelector('[role="textbox"]'))
 		);
 
 		let inTaskUi = false;
@@ -1008,6 +1043,8 @@ func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeSta
 			'[aria-current="page"]',
 			'[aria-selected="true"]',
 			'[aria-pressed="true"]',
+			'[aria-checked="true"]',
+			'[data-selected="true"]',
 			'a.active',
 			'button.active',
 			'.selected',
