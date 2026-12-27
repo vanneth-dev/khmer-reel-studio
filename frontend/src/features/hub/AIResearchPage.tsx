@@ -237,6 +237,14 @@ export const AIResearchPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => navigate("/gemini-auth")}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-white text-xs font-medium text-[var(--studio-indigo-ink)] transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
+            Gemini Web Auth
+          </button>
+          <button
+            type="button"
             onClick={() => navigate("/automation")}
             className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] transition-colors"
           >
@@ -314,19 +322,30 @@ export const AIResearchPage: React.FC = () => {
           {error && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 px-4 py-3 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)]"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)]"
             >
               <div className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => void runResearch()}
-                className="font-semibold underline shrink-0"
-              >
-                Retry
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                {error.toLowerCase().includes("gemini") && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/gemini-auth")}
+                    className="h-7 px-2.5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-[11px] font-medium"
+                  >
+                    Open Gemini Auth
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void runResearch()}
+                  className="font-semibold underline shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
             </div>
           )}
 

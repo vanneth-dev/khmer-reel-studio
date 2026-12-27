@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -489,48 +488,21 @@ func nextCambodiaSlotRFC3339(times []string) string {
 }
 
 func (h *Handler) generateCambodiaTopics(ctx context.Context, niche string) ([]ResearchTopicIdea, string) {
-	if len(h.cfg.APIKeys) > 0 {
-		prompt := fmt.Sprintf(`You are an autonomous Cambodian content strategist for Phnom Penh Khmer Reels/Shorts/TikTok.
-Research 5 high-CTR, practical, relatable short-video topic ideas for Cambodia right now in this niche: %s.
-Return ONLY a valid JSON array of 5 objects with these exact keys:
-titleKhmer, category, hookKhmer, recommendedSlot (Phnom Penh ICT time like "19:30 ICT" or "12:00 ICT"), suggestedStyle (one of: coding-tutorial, stickman, 2d-story, pixar-3d, camera), whyCambodia (1 concise sentence).
-Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ), never stiff textbook Khmer.`, niche)
-
-		body, _ := json.Marshal(map[string]any{
-			"contents": []map[string]any{
-				{"parts": []map[string]any{{"text": prompt}}},
-			},
-			"generationConfig": map[string]any{
-				"responseMimeType": "application/json",
-			},
-		})
-		endpoint := fmt.Sprintf("%s/gemini-2.5-flash:generateContent?key=%s", h.cfg.GeminiBaseURL, h.cfg.APIKeys[0])
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-		if err == nil {
-			httpReq.Header.Set("Content-Type", "application/json")
-			if resp, err := h.httpClient.Do(httpReq); err == nil {
-				raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-				_ = resp.Body.Close()
-				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-					var gResp struct {
-						Candidates []struct {
-							Content struct {
-								Parts []struct {
-									Text string `json:"text"`
-								} `json:"parts"`
-							} `json:"content"`
-						} `json:"candidates"`
-					}
-					if json.Unmarshal(raw, &gResp) == nil && len(gResp.Candidates) > 0 && len(gResp.Candidates[0].Content.Parts) > 0 {
-						var ideas []ResearchTopicIdea
-						txt := strings.TrimSpace(gResp.Candidates[0].Content.Parts[0].Text)
-						if json.Unmarshal([]byte(txt), &ideas) == nil && len(ideas) > 0 {
-							return ideas, "gemini-2.5-flash"
-						}
-					}
-				}
-			}
+	if topics, sourceModel, err := h.callGeminiWebResearch(ctx, niche); err == nil && len(topics) > 0 {
+		ideas := make([]ResearchTopicIdea, 0, len(topics))
+		for _, t := range topics {
+			ideas = append(ideas, ResearchTopicIdea{
+				TitleKhmer:      t.TitleKhmer,
+				Category:        t.Category,
+				HookKhmer:       t.HookKhmer,
+				RecommendedSlot: t.RecommendedSlot,
+				SuggestedStyle:  t.SuggestedStyle,
+				WhyCambodia:     t.WhyCambodia,
+			})
 		}
+		return ideas, sourceModel
+	} else if err != nil {
+		log.Printf("[Auto-Video Worker] Gemini Web Auth research skipped (%v); using curated Cambodia fallback", err)
 	}
 
 	return []ResearchTopicIdea{

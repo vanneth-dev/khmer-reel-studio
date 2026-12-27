@@ -253,20 +253,26 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		keys := h.resolveKeys(req.APIKey)
 		if len(keys) == 0 {
-			httpjson.Error(w, http.StatusBadRequest, "No Gemini API key configured. Enter one in API Key Override or set GEMINI_API_KEY in .env.")
-			return
-		}
+			log.Printf("no GEMINI_API_KEY configured; auto-routing TTS to free edge-neural-khmer (km-KH-PisethNeural)")
+			req.Model = "edge-neural-khmer"
+			req.Voice = "km-KH-PisethNeural"
+			pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), req.Voice, spokenText, appliedStyle)
+			if err != nil {
+				httpjson.Error(w, http.StatusBadGateway, "Native Khmer TTS failed: "+err.Error())
+				return
+			}
+		} else {
+			promptText := spokenText
+			if style := strings.TrimSpace(appliedStyle); style != "" {
+				style = strings.TrimRight(style, ":")
+				promptText = style + ":\n\n" + spokenText
+			}
 
-		promptText := spokenText
-		if style := strings.TrimSpace(appliedStyle); style != "" {
-			style = strings.TrimRight(style, ":")
-			promptText = style + ":\n\n" + spokenText
-		}
-
-		pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, promptText, keys)
-		if err != nil {
-			httpjson.Error(w, http.StatusBadGateway, err.Error())
-			return
+			pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, promptText, keys)
+			if err != nil {
+				httpjson.Error(w, http.StatusBadGateway, err.Error())
+				return
+			}
 		}
 	}
 

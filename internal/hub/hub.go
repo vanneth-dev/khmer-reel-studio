@@ -8,6 +8,7 @@ import (
 	"gemini-tts-studio/go/internal/crypto"
 	"gemini-tts-studio/go/internal/db"
 	"gemini-tts-studio/go/internal/facebook"
+	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/projects"
 	"gemini-tts-studio/go/internal/video"
 	"gemini-tts-studio/go/internal/youtube"
@@ -21,6 +22,7 @@ type Handler struct {
 	video      *video.Handler
 	facebook   *facebook.Handler
 	youtube    *youtube.Handler
+	geminiAuth *geminiauth.Manager
 	httpClient *http.Client
 
 	autoGenMu   sync.Mutex
@@ -35,6 +37,7 @@ func NewHandler(
 	vid *video.Handler,
 	fb *facebook.Handler,
 	yt *youtube.Handler,
+	geminiAuth *geminiauth.Manager,
 	httpClient *http.Client,
 ) *Handler {
 	return &Handler{
@@ -45,6 +48,7 @@ func NewHandler(
 		video:      vid,
 		facebook:   fb,
 		youtube:    yt,
+		geminiAuth: geminiAuth,
 		httpClient: httpClient,
 	}
 }
