@@ -338,7 +338,8 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	srtPath := filepath.Join(outputDir, "captions.srt")
 
 	if !hasVoiceover {
-		h.appendJobLog(job.ID, "Generating zero-API-key Khmer voiceover via local edge-neural-khmer TTS...")
+		ttsVoice, ttsModel := config.DefaultVoiceModel(req.Voice, req.Model)
+		h.appendJobLog(job.ID, fmt.Sprintf("Generating Khmer voiceover via %s (%s)...", ttsModel, ttsVoice))
 		ttsURL := &url.URL{
 			Scheme: "http",
 			Host:   "127.0.0.1:" + h.cfg.Port,
@@ -346,8 +347,8 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 		}
 		ttsBody, _ := json.Marshal(map[string]any{
 			"text":      pkg.Script,
-			"model":     "edge-neural-khmer",
-			"voice":     "km-KH-PisethNeural",
+			"model":     ttsModel,
+			"voice":     ttsVoice,
 			"style":     "",
 			"speed":     1.0,
 			"enableSfx": false,

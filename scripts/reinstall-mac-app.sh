@@ -14,6 +14,10 @@ fi
 
 osascript -e 'tell application "Khmer Reel Studio" to quit' >/dev/null 2>&1 || true
 pkill -f "Khmer Reel Studio" >/dev/null 2>&1 || true
+pkill -f "gemini-tts-studio" >/dev/null 2>&1 || true
+if command -v lsof >/dev/null 2>&1; then
+  lsof -ti :8787 | xargs kill -9 >/dev/null 2>&1 || true
+fi
 sleep 1
 
 if [[ -f "${SRC_PNG}" ]] && command -v iconutil >/dev/null 2>&1; then
