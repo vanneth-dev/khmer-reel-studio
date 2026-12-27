@@ -3,9 +3,12 @@ package server
 import (
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -13,13 +16,16 @@ import (
 	"gemini-tts-studio/go/internal/config"
 	"gemini-tts-studio/go/internal/crypto"
 	"gemini-tts-studio/go/internal/db"
+	"gemini-tts-studio/go/internal/deps"
 	"gemini-tts-studio/go/internal/facebook"
 	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/hub"
 	"gemini-tts-studio/go/internal/memory"
+	"gemini-tts-studio/go/internal/migration"
 	"gemini-tts-studio/go/internal/projects"
 	"gemini-tts-studio/go/internal/settings"
 	"gemini-tts-studio/go/internal/tts"
+	"gemini-tts-studio/go/internal/updater"
 	"gemini-tts-studio/go/internal/video"
 	"gemini-tts-studio/go/internal/youtube"
 )
@@ -38,7 +44,44 @@ type Server struct {
 	projects   *projects.Handler
 }
 
+func IsAlreadyRunning(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, 300*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func openBrowserURL(target string) {
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("open", target).Start()
+	case "windows":
+		_ = exec.Command("cmd", "/c", "start", "", target).Start()
+	default:
+		_ = exec.Command("xdg-open", target).Start()
+	}
+}
+
+func runStartupBootstrap(cfg config.AppConfig) {
+	deps.EnsurePathIncludesLocalBin(cfg.StudioRoot)
+	res := migration.RunSafeMigration(cfg.StudioRoot)
+	if res.CopiedAudioFiles > 0 {
+		log.Printf("Safe migration completed: %d legacy audio file(s) copied", res.CopiedAudioFiles)
+	}
+	if rolledBack, msg := updater.VerifyPostUpdateOrRollback(cfg.StudioRoot); msg != "" {
+		if rolledBack {
+			log.Printf("UPDATE ROLLBACK: %s", msg)
+		} else {
+			log.Printf("UPDATE CHECK: %s", msg)
+		}
+	}
+}
+
 func New(cfg config.AppConfig) *Server {
+	runStartupBootstrap(cfg)
+
 	socialDB := db.NewSocialDB(cfg.DBPath)
 	socialDB.InitHubSchema()
 	socialDB.InitResearchSchema()
@@ -103,13 +146,20 @@ func StartBackground(webFS fs.FS) (*http.Server, http.Handler, string, error) {
 		return nil, nil, "", err
 	}
 
+	addr := cfg.Host + ":" + cfg.Port
+	studioURL := "http://" + addr
+
 	srv := New(cfg)
 	handler, err := srv.Handler(webFS)
 	if err != nil {
 		return nil, nil, "", err
 	}
 
-	addr := cfg.Host + ":" + cfg.Port
+	if IsAlreadyRunning(addr) {
+		log.Printf("Khmer Reel Studio is already running on %s — attaching desktop window to existing instance", studioURL)
+		return nil, handler, studioURL, nil
+	}
+
 	httpSrv := &http.Server{
 		Addr:    addr,
 		Handler: handler,
@@ -120,8 +170,8 @@ func StartBackground(webFS fs.FS) (*http.Server, http.Handler, string, error) {
 		agentNames = append(agentNames, a.ID)
 	}
 	log.Printf(
-		"Gemini TTS Studio listening on http://%s (audio: %s, videos: %s, keys: %d, localAgents: [%s])",
-		addr,
+		"Khmer Reel Studio listening on %s (audio: %s, videos: %s, keys: %d, localAgents: [%s])",
+		studioURL,
 		cfg.OutputDir,
 		cfg.VideoOutputDir,
 		len(cfg.APIKeys),
@@ -134,11 +184,20 @@ func StartBackground(webFS fs.FS) (*http.Server, http.Handler, string, error) {
 		}
 	}()
 
-	return httpSrv, handler, "http://" + addr, nil
+	return httpSrv, handler, studioURL, nil
 }
 
 func Run(webFS fs.FS) {
 	cfg := config.Load()
+	addr := cfg.Host + ":" + cfg.Port
+	studioURL := "http://" + addr
+
+	if IsAlreadyRunning(addr) {
+		log.Printf("Khmer Reel Studio is already running at %s — opening in your browser...", studioURL)
+		openBrowserURL(studioURL)
+		return
+	}
+
 	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {
 		log.Fatalf("failed to ensure output dir %s: %v", cfg.OutputDir, err)
 	}
@@ -149,14 +208,13 @@ func Run(webFS fs.FS) {
 		log.Fatalf("embedded web fs error: %v", err)
 	}
 
-	addr := cfg.Host + ":" + cfg.Port
 	var agentNames []string
 	for _, a := range cfg.LocalAgents {
 		agentNames = append(agentNames, a.ID)
 	}
 	log.Printf(
-		"Gemini TTS Studio listening on http://%s (audio: %s, videos: %s, keys: %d, localAgents: [%s])",
-		addr,
+		"Khmer Reel Studio listening on %s (audio: %s, videos: %s, keys: %d, localAgents: [%s])",
+		studioURL,
 		cfg.OutputDir,
 		cfg.VideoOutputDir,
 		len(cfg.APIKeys),

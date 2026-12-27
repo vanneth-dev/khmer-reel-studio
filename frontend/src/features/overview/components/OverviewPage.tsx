@@ -25,8 +25,10 @@ import {
   X,
 } from "lucide-react";
 import { AnimatedCounter } from "../../../shared/components/AnimatedCounter";
+import { FriendlyErrorBanner } from "../../../shared/components/FriendlyErrorBanner";
 import { PlatformIcon } from "../../../shared/components/PlatformIcon";
 import { SearchableSelect } from "../../../shared/components/SearchableSelect";
+import { useI18n } from "../../../shared/i18n/I18nContext";
 import {
   formatBytes,
   type AudioFileItem,
@@ -166,6 +168,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   files,
 }) => {
   const navigate = useNavigate();
+  const { lang, t } = useI18n();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [destinations, setDestinations] = useState<SocialDestination[]>([]);
   const [campaigns, setCampaigns] = useState<PublishCampaign[]>([]);
@@ -710,8 +713,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       <header className="studio-fade-up flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[var(--studio-ink)]">
-            MMO Studio Overview
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--studio-ink)] khmer-safe">
+            {t("home.title")}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--studio-muted)]">
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--studio-secondary)]">
@@ -723,21 +726,37 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               Autopilot {summary?.automationEnabled ? "Active" : "Paused"}
             </span>
             <span aria-hidden="true">·</span>
-            <span>
-              Native cloud scheduling for YouTube &amp; Facebook
-              (Asia/Phnom_Penh)
+            <span className="khmer-safe">
+              {lang === "km"
+                ? "កាលវិភាគបង្ហោះស្វ័យប្រវត្តិ YouTube & Facebook (ម៉ោងភ្នំពេញ)"
+                : "Native cloud scheduling for YouTube & Facebook (Asia/Phnom_Penh)"}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate("/video")}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-xs font-medium text-white transition-colors"
+          >
+            <Clapperboard className="h-3.5 w-3.5" />
+            <span className="khmer-safe">{t("home.createReel")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/voice")}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] border border-[var(--studio-border-strong)] text-xs font-medium text-[var(--studio-ink)] transition-colors"
+          >
+            <span className="khmer-safe">{t("home.voiceOnly")}</span>
+          </button>
           <button
             type="button"
             onClick={() => navigate("/research")}
             className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] border border-[var(--studio-border-strong)] text-xs font-medium text-[var(--studio-ink)] transition-colors"
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--studio-accent)]" />
-            AI Ideas
+            <span className="khmer-safe">{t("home.findIdeas")}</span>
           </button>
           <button
             type="button"
@@ -748,7 +767,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
             />
-            Refresh
+            <span className="khmer-safe">{t("common.refresh")}</span>
           </button>
         </div>
       </header>
@@ -773,33 +792,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       )}
 
       {error && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)]"
-        >
-          <span className="flex items-center gap-2 font-medium">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {error}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadDashboard()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] bg-white border border-[var(--studio-danger-border)] text-xs font-medium text-[var(--studio-danger-ink)] hover:bg-[#FEE2E2]"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Retry
-            </button>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              aria-label="Dismiss error"
-              className="p-1 text-[var(--studio-danger-ink)] hover:opacity-75"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+        <FriendlyErrorBanner
+          error={error}
+          onDismiss={() => setError(null)}
+          onRetry={() => void loadDashboard()}
+        />
       )}
 
       {notice && (
@@ -1757,9 +1754,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
 
         {renderedVideos.length === 0 ? (
-          <div className="studio-card p-8 text-center text-xs text-[var(--studio-muted)]">
-            No rendered MP4 videos yet. Use <strong>Quick Create Video</strong>{" "}
-            above to generate your first Reel.
+          <div className="studio-card p-8 text-center space-y-3">
+            <p className="text-xs text-[var(--studio-muted)] khmer-safe">
+              {lang === "km"
+                ? "មិនទាន់មានវីដេអូ MP4 នៅឡើយទេ — ចាប់ផ្ដើមបង្កើតវីដេអូដំបូងរបស់អ្នកក្នុង ៤ ជំហានងាយៗ!"
+                : "No rendered MP4 videos yet. Start creating your first Khmer Reel in 4 easy steps!"}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/video")}
+              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium"
+            >
+              <Clapperboard className="h-3.5 w-3.5" />
+              <span className="khmer-safe">{t("home.createReel")}</span>
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">

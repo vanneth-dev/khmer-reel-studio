@@ -2,15 +2,19 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
 	"strings"
+	"time"
 
 	"gemini-tts-studio/go/internal/autostart"
 	"gemini-tts-studio/go/internal/config"
 	"gemini-tts-studio/go/internal/crypto"
 	"gemini-tts-studio/go/internal/db"
+	"gemini-tts-studio/go/internal/deps"
 	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/httpjson"
 	"gemini-tts-studio/go/internal/updater"
@@ -61,6 +65,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/autostart", h.handleAutoStart)
 	mux.HandleFunc("GET /api/settings/update", h.handleCheckUpdate)
 	mux.HandleFunc("POST /api/settings/update/apply", h.handleApplyUpdate)
+	mux.HandleFunc("POST /api/settings/test-connection", h.handleTestConnection)
+	mux.HandleFunc("POST /api/settings/install-ffmpeg", h.handleInstallFFmpeg)
 }
 
 func (h *Handler) ApplyToEnv() {
@@ -149,7 +155,7 @@ func (h *Handler) buildSnapshot() map[string]any {
 		}
 	}
 
-	_, ffmpegErr := exec.LookPath("ffmpeg")
+	ffmpegPath := deps.FindFFmpeg(h.cfg.StudioRoot)
 	_, dockerErr := os.Stat("/.dockerenv")
 
 	browserPath := ""
@@ -183,7 +189,8 @@ func (h *Handler) buildSnapshot() map[string]any {
 			"geminiReady":        geminiHealthy > 0,
 			"geminiHealthyCount": geminiHealthy,
 			"geminiTotalCount":   geminiTotal,
-			"ffmpegReady":        ffmpegErr == nil,
+			"ffmpegReady":        ffmpegPath != "",
+			"ffmpegPath":         ffmpegPath,
 			"dbEncrypted":        h.cipher != nil,
 			"encryptionSource":   h.cipher.Source(),
 			"inDocker":           dockerErr == nil,
@@ -277,7 +284,7 @@ func (h *Handler) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
-	res, err := updater.Apply(r.Context())
+	res, err := updater.ApplyWithBackup(r.Context(), h.cfg.StudioRoot)
 	if err != nil {
 		httpjson.Write(w, http.StatusInternalServerError, map[string]any{
 			"ok":    false,
@@ -288,5 +295,235 @@ func (h *Handler) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": res,
+	})
+}
+
+func (h *Handler) resolveSettingValue(key string, overrides map[string]string) string {
+	if overrides != nil {
+		if v := strings.TrimSpace(overrides[key]); v != "" {
+			return v
+		}
+	}
+	rows, _ := h.db.ListAppSettings()
+	for _, r := range rows {
+		if r.Key == key {
+			if v := strings.TrimSpace(h.decryptValue(r.Value, r.IsSecret)); v != "" {
+				return v
+			}
+		}
+	}
+	for _, sp := range allowedSettings {
+		if sp.Key == key && sp.EnvKey != "" {
+			if v := strings.TrimSpace(os.Getenv(sp.EnvKey)); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func (h *Handler) handleTestConnection(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Target string            `json:"target"`
+		Values map[string]string `json:"values"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"ok": false, "message": "Invalid request"})
+		return
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+
+	switch strings.TrimSpace(body.Target) {
+	case "gemini_web":
+		if h.geminiAuth == nil {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Gemini browser sign-in manager is not initialized.",
+			})
+			return
+		}
+		snap := h.geminiAuth.StatusSnapshot()
+		healthy, _ := snap["healthyCount"].(int)
+		total, _ := snap["totalCount"].(int)
+		if healthy > 0 {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"message": fmt.Sprintf("Gemini is connected (%d of %d active).", healthy, total),
+			})
+			return
+		}
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":      false,
+			"message": "Gemini is not signed in yet. Click 1-Click Sign In to connect.",
+		})
+		return
+
+	case "gemini_api_key":
+		key := h.resolveSettingValue("gemini_api_key", body.Values)
+		if key == "" {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Enter a Gemini API key first.",
+			})
+			return
+		}
+		q := url.Values{}
+		q.Set("key", key)
+		endpoint := (&url.URL{
+			Scheme:   "https",
+			Host:     "generativelanguage.googleapis.com",
+			Path:     "/v1beta/models",
+			RawQuery: q.Encode(),
+		}).String()
+		req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint, nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Could not reach Google Gemini API.",
+				"detail":  err.Error(),
+			})
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"message": "Gemini API key is valid and working.",
+			})
+			return
+		}
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":      false,
+			"message": "Gemini API key was rejected. Please check the key and try again.",
+			"detail":  fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))),
+		})
+		return
+
+	case "facebook":
+		pageID := h.resolveSettingValue("facebook_page_id", body.Values)
+		token := h.resolveSettingValue("facebook_page_token", body.Values)
+		if pageID == "" || token == "" {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Enter both Facebook Page ID and Page Access Token first.",
+			})
+			return
+		}
+		q := url.Values{}
+		q.Set("fields", "id,name")
+		q.Set("access_token", token)
+		endpoint := (&url.URL{
+			Scheme:   "https",
+			Host:     "graph.facebook.com",
+			Path:     "/v22.0/" + url.PathEscape(pageID),
+			RawQuery: q.Encode(),
+		}).String()
+		req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint, nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Could not reach Facebook Graph API.",
+				"detail":  err.Error(),
+			})
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			var parsed struct {
+				Name string `json:"name"`
+			}
+			_ = json.Unmarshal(raw, &parsed)
+			msg := "Facebook Page token is valid."
+			if parsed.Name != "" {
+				msg = fmt.Sprintf("Connected to Facebook Page: %s", parsed.Name)
+			}
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"message": msg,
+			})
+			return
+		}
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":      false,
+			"message": "Facebook Page credentials were rejected or expired.",
+			"detail":  fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))),
+		})
+		return
+
+	case "youtube":
+		clientID := h.resolveSettingValue("youtube_client_id", body.Values)
+		clientSecret := h.resolveSettingValue("youtube_client_secret", body.Values)
+		refreshToken := h.resolveSettingValue("youtube_refresh_token", body.Values)
+		if clientID == "" || clientSecret == "" || refreshToken == "" {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Enter YouTube Client ID, Client Secret, and Refresh Token first.",
+			})
+			return
+		}
+		form := url.Values{}
+		form.Set("client_id", clientID)
+		form.Set("client_secret", clientSecret)
+		form.Set("refresh_token", refreshToken)
+		form.Set("grant_type", "refresh_token")
+		endpoint := (&url.URL{
+			Scheme: "https",
+			Host:   "oauth2.googleapis.com",
+			Path:   "/token",
+		}).String()
+		req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := client.Do(req)
+		if err != nil {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      false,
+				"message": "Could not reach Google OAuth for YouTube.",
+				"detail":  err.Error(),
+			})
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			httpjson.Write(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"message": "YouTube OAuth credentials are valid.",
+			})
+			return
+		}
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":      false,
+			"message": "YouTube credentials were rejected. Please verify your Client ID, Secret, and Refresh Token.",
+			"detail":  fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))),
+		})
+		return
+
+	default:
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{
+			"ok":      false,
+			"message": "Unsupported test target.",
+		})
+	}
+}
+
+func (h *Handler) handleInstallFFmpeg(w http.ResponseWriter, r *http.Request) {
+	path, err := deps.InstallFFmpeg(r.Context(), h.cfg.StudioRoot)
+	if err != nil {
+		httpjson.Write(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"error": err.Error(),
+		})
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"path":     path,
+		"message":  "FFmpeg installed successfully.",
+		"settings": h.buildSnapshot(),
 	})
 }

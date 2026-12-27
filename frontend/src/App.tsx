@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { publicApi } from "./shared/lib/api/clients";
 import { DashboardShell } from "./shared/components/DashboardShell";
+import { SetupWizardModal } from "./shared/components/SetupWizardModal";
+import { getAppSettings } from "./features/settings/api";
 import type {
   AudioFileItem,
   StudioConfig,
@@ -32,27 +34,38 @@ export const App: React.FC = () => {
   const [memory, setMemory] = useState<StudioMemory | null>(null);
   const [healthy, setHealthy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardChecked, setWizardChecked] = useState(false);
 
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [cfgRes, fileList, projectList, memData] = await Promise.all([
+      const [cfgRes, fileList, projectList, memData, settingsData] = await Promise.all([
         publicApi.get<StudioConfig>("/config"),
         listAudioFiles(),
         listStudioProjects().catch(() => [] as StudioProject[]),
         getStudioMemory().catch(() => null),
+        getAppSettings().catch(() => null),
       ]);
       setConfig(cfgRes.data);
       setFiles(fileList);
       setProjects(projectList);
       setMemory(memData);
       setHealthy(true);
+      if (!wizardChecked && settingsData) {
+        setWizardChecked(true);
+        const dismissed = settingsData.values?.setup_dismissed === "true";
+        const geminiReady = Boolean(settingsData.readiness?.geminiReady);
+        if (!dismissed && projectList.length === 0 && !geminiReady) {
+          setWizardOpen(true);
+        }
+      }
     } catch {
       setHealthy(false);
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [wizardChecked]);
 
   useEffect(() => {
     void loadAll();
@@ -76,12 +89,18 @@ export const App: React.FC = () => {
   return (
     <DashboardShell
       onRefresh={() => void loadAll()}
+      onOpenWizard={() => setWizardOpen(true)}
       refreshing={refreshing}
       serverHealthy={healthy}
       projectCount={projects.length}
       audioCount={files.length}
       ruleCount={memory?.learnedRules.length ?? 0}
     >
+      <SetupWizardModal
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onCompleted={() => void loadAll()}
+      />
       <Routes>
         <Route
           path="/"

@@ -3,6 +3,10 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Copy,
   Film,
   Play,
@@ -11,6 +15,8 @@ import {
   Sparkles,
   Square,
 } from "lucide-react";
+import { FriendlyErrorBanner } from "../../../shared/components/FriendlyErrorBanner";
+import { useI18n } from "../../../shared/i18n/I18nContext";
 import {
   VIDEO_STYLES,
   extractErrorMessage,
@@ -111,7 +117,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   onJobDone,
 }) => {
   const navigate = useNavigate();
+  const { lang, t } = useI18n();
   const [searchParams] = useSearchParams();
+  const [guidedMode, setGuidedMode] = useState(true);
+  const [guidedStep, setGuidedStep] = useState<1 | 2 | 3 | 4>(1);
+  const [showRawLog, setShowRawLog] = useState(false);
   const initialStyleParam = searchParams.get("style") || "";
   const matchedStyle = VIDEO_STYLES.find(
     (s) =>
@@ -298,6 +308,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
         geminiAccountId: useWebAuth ? geminiAccountId : "",
       });
       setJob(created);
+      if (guidedMode) setGuidedStep(4);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -338,26 +349,131 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     }
   };
 
+  const jobProgress = useMemo(() => {
+    if (!job) return { pct: 0, stage: 0, label: "" };
+    if (job.status === "done" || job.status === "completed") {
+      return { pct: 100, stage: 4, label: lang === "km" ? "រួចរាល់ — វីដេអូ MP4 រួចជាស្រេច!" : "Done — MP4 ready!" };
+    }
+    const logText = (job.log || "").toLowerCase();
+    if (logText.includes("ffmpeg") || logText.includes("render") || logText.includes("mp4")) {
+      return { pct: 82, stage: 4, label: lang === "km" ? "ជំហាន 4/4៖ កំពុងផ្គុំវីដេអូ MP4 និងអក្សររត់..." : "Step 4/4: Rendering final MP4 & captions..." };
+    }
+    if (logText.includes("scene") || logText.includes("image") || logText.includes("visual")) {
+      return { pct: 58, stage: 3, label: lang === "km" ? "ជំហាន 3/4៖ កំពុងបង្កើតរូបភាព និងឈុតវីដេអូ..." : "Step 3/4: Generating visuals & scenes..." };
+    }
+    if (logText.includes("tts") || logText.includes("voice") || logText.includes("audio")) {
+      return { pct: 35, stage: 2, label: lang === "km" ? "ជំហាន 2/4៖ កំពុងបង្កើតសំឡេងនិយាយខ្មែរ..." : "Step 2/4: Generating Khmer voiceover..." };
+    }
+    return { pct: 15, stage: 1, label: lang === "km" ? "ជំហាន 1/4៖ កំពុងរៀបចំ Script និងគម្រោង..." : "Step 1/4: Writing script & planning scenes..." };
+  }, [job, lang]);
+
   return (
     <div
       className="space-y-3"
       style={{ fontFamily: "'Kantumruy Pro', 'Inter', sans-serif" }}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold tracking-tight text-[var(--studio-ink)]">
-            Video Studio
+          <h2 className="text-base font-semibold tracking-tight text-[var(--studio-ink)] khmer-safe">
+            {t("nav.video")}
           </h2>
-          <p className="text-xs text-[var(--studio-muted)] mt-0.5">
-            ជ្រើសរើស Style ({VIDEO_STYLES.length}) មើលការពន្យល់ខ្មែរ និងវីដេអូគំរូ រួច Copy Prompt ឬ Run។
+          <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
+            {lang === "km"
+              ? `ជ្រើសរើស Style (${VIDEO_STYLES.length}) មើលវីដេអូគំរូ និងបង្កើតវីដេអូជា ៤ ជំហានងាយៗ។`
+              : `Choose from ${VIDEO_STYLES.length} styles, preview examples, and render your Reel in 4 easy steps.`}
           </p>
+        </div>
+
+        <div className="inline-flex rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-0.5">
+          <button
+            type="button"
+            onClick={() => setGuidedMode(true)}
+            className={`h-7 px-2.5 rounded-[2px] text-xs font-medium transition-colors khmer-safe ${
+              guidedMode
+                ? "bg-[var(--studio-primary)] text-white"
+                : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+            }`}
+          >
+            {lang === "km" ? "៤ ជំហានងាយស្រួល" : "Guided Steps"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setGuidedMode(false)}
+            className={`h-7 px-2.5 rounded-[2px] text-xs font-medium transition-colors khmer-safe ${
+              !guidedMode
+                ? "bg-[var(--studio-primary)] text-white"
+                : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+            }`}
+          >
+            {lang === "km" ? "មើលទាំងអស់" : "All Controls"}
+          </button>
         </div>
       </div>
 
-      {error && (
-        <div className="p-2.5 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)]">
-          {error}
+      {guidedMode && (
+        <div className="studio-card p-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1">
+            {([
+              { id: 1 as const, label: lang === "km" ? "១. ជ្រើស Style & គំរូ" : "1. Style & Preview" },
+              { id: 2 as const, label: lang === "km" ? "២. ប្រធានបទ & សំឡេង" : "2. Topic & Voice" },
+              { id: 3 as const, label: lang === "km" ? "៣. ពិនិត្យមុនបង្កើត" : "3. Review & Export" },
+              { id: 4 as const, label: lang === "km" ? "៤. ដំណើរការ & លទ្ធផល" : "4. Progress & Result" },
+            ]).map((st) => {
+              const active = guidedStep === st.id;
+              const done = guidedStep > st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setGuidedStep(st.id)}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[2px] border text-left text-xs transition-colors ${
+                    active
+                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-semibold"
+                      : done
+                        ? "bg-emerald-50/70 border-emerald-200 text-emerald-800"
+                        : "bg-white border-[var(--studio-border)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                  }`}
+                >
+                  <span
+                    className={`h-4 w-4 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0 ${
+                      active
+                        ? "bg-[var(--studio-primary)] text-white"
+                        : done
+                          ? "bg-emerald-600 text-white"
+                          : "bg-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {done ? "✓" : st.id}
+                  </span>
+                  <span className="truncate khmer-safe">{st.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={guidedStep === 1}
+              onClick={() => setGuidedStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s))}
+              className="h-7 inline-flex items-center gap-1 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={guidedStep === 4}
+              onClick={() => setGuidedStep((s) => (s < 4 ? ((s + 1) as 1 | 2 | 3 | 4) : s))}
+              className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] bg-[var(--studio-primary)] text-xs font-medium text-white disabled:opacity-40"
+            >
+              <span className="khmer-safe">{lang === "km" ? "បន្ទាប់" : "Next"}</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
+      )}
+
+      {error && (
+        <FriendlyErrorBanner error={error} onDismiss={() => setError(null)} />
       )}
 
       <div className="studio-card p-3 space-y-2.5">
@@ -796,21 +912,82 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       </form>
 
       {job && (
-        <div className="studio-card p-3 space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[var(--studio-ink)]">
-              Job #{job.id} · {job.status.toUpperCase()}
+        <div className="studio-card p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  job.status === "running"
+                    ? "bg-[#4F46E5] animate-pulse"
+                    : job.status === "failed" || job.error
+                      ? "bg-[#DC2626]"
+                      : "bg-[#16A34A]"
+                }`}
+              />
+              <span className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                {jobProgress.label || `Job #${job.id} · ${job.status.toUpperCase()}`}
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-[var(--studio-muted)]">
+              {jobProgress.pct}%
             </span>
-            <span className="text-[var(--studio-muted)]">{job.projectDir}</span>
           </div>
+
+          <div className="h-2 w-full rounded-[2px] bg-slate-200 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-500 ${
+                job.status === "failed" || job.error ? "bg-[#DC2626]" : "bg-[#4F46E5]"
+              }`}
+              style={{ width: `${jobProgress.pct}%` }}
+            />
+          </div>
+
           {job.error && (
-            <div className="text-xs text-[var(--studio-danger-ink)]">
-              {job.error}
+            <FriendlyErrorBanner error={job.error} />
+          )}
+
+          {(job.status === "done" || job.status === "completed") && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => navigate("/projects")}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[2px] bg-[var(--studio-primary)] text-white text-xs font-medium hover:bg-[var(--studio-primary-hover)]"
+              >
+                <Film className="h-3.5 w-3.5" />
+                <span className="khmer-safe">
+                  {lang === "km" ? "មើលវីដេអូក្នុងបណ្ណាល័យ" : "Open in Library"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/publish")}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] text-xs font-medium hover:bg-[var(--studio-surface-subtle)]"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+                <span className="khmer-safe">
+                  {lang === "km" ? "បង្ហោះទៅ Facebook / YouTube" : "Publish Video"}
+                </span>
+              </button>
             </div>
           )}
-          <pre className="p-2.5 rounded-[3px] bg-[#0F172A] text-[#E2E8F0] text-xs overflow-auto max-h-60">
-            {job.log || "Waiting for output..."}
-          </pre>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowRawLog((v) => !v)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+            >
+              {showRawLog ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span className="khmer-safe">
+                {showRawLog ? t("error.hideDetails") : t("error.showDetails")}
+              </span>
+            </button>
+            {showRawLog && (
+              <pre className="mt-2 p-2.5 rounded-[3px] bg-[#0F172A] text-[#E2E8F0] text-xs overflow-auto max-h-60">
+                {job.log || "Waiting for output..."}
+              </pre>
+            )}
+          </div>
         </div>
       )}
     </div>

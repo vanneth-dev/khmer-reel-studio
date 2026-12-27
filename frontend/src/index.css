@@ -48,7 +48,29 @@
     font-family: "Inter", "Kantumruy Pro", system-ui, -apple-system, sans-serif;
     background-color: var(--studio-bg);
     color: var(--studio-ink);
-    line-height: 1.5;
+    line-height: 1.55;
+  }
+
+  html[data-lang="km"] body {
+    font-family: "Kantumruy Pro", "Inter", system-ui, -apple-system, sans-serif;
+    line-height: 1.78;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  html[data-lang="km"] h1,
+  html[data-lang="km"] h2,
+  html[data-lang="km"] h3,
+  html[data-lang="km"] button,
+  html[data-lang="km"] a {
+    line-height: 1.55;
+  }
+
+  .khmer-safe {
+    font-family: "Kantumruy Pro", "Inter", system-ui, sans-serif;
+    line-height: 1.75;
+    word-break: normal;
+    overflow-wrap: break-word;
   }
 
   code,

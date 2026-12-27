@@ -95,3 +95,33 @@ export async function applyAppUpdate(): Promise<ApplyUpdateResponse> {
   const { data } = await publicApi.post<ApplyUpdateResponse>("/settings/update/apply");
   return data;
 }
+
+export interface TestConnectionResponse {
+  ok: boolean;
+  message: string;
+  detail?: string;
+}
+
+export async function testSettingsConnection(
+  target: "gemini_web" | "gemini_api_key" | "facebook" | "youtube",
+  overrides?: Record<string, string>
+): Promise<TestConnectionResponse> {
+  const { data } = await publicApi.post<TestConnectionResponse>("/settings/test-connection", {
+    target,
+    values: overrides ?? {},
+  });
+  return data;
+}
+
+export interface InstallFFmpegResponse {
+  ok: boolean;
+  path?: string;
+  message?: string;
+  error?: string;
+  settings?: AppSettingsResponse;
+}
+
+export async function installFfmpegAuto(): Promise<InstallFFmpegResponse> {
+  const { data } = await publicApi.post<InstallFFmpegResponse>("/settings/install-ffmpeg");
+  return data;
+}

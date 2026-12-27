@@ -15,12 +15,15 @@ import {
   Trash2,
 } from "lucide-react";
 import { extractErrorMessage } from "../../shared/types/studio";
+import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import {
   applyAppUpdate,
   checkAppUpdate,
   getAppSettings,
+  installFfmpegAuto,
   saveAppSettings,
   setAppAutoStart,
+  testSettingsConnection,
   type AppSettingsResponse,
   type UpdateInfo,
 } from "./api";
@@ -54,6 +57,9 @@ export const SettingsPage: React.FC = () => {
   const [togglingAutoStart, setTogglingAutoStart] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
+  const [testingTarget, setTestingTarget] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ target: string; ok: boolean; message: string; detail?: string } | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -174,6 +180,39 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleInstallFfmpeg = async () => {
+    setInstallingFfmpeg(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await installFfmpegAuto();
+      if (!res.ok) {
+        setError(res.error || "FFmpeg installation failed.");
+      } else {
+        if (res.settings) setData(res.settings);
+        setNotice("FFmpeg installed automatically and ready to render videos.");
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setInstallingFfmpeg(false);
+    }
+  };
+
+  const handleTestConnection = async (target: "gemini_api_key" | "facebook" | "youtube") => {
+    setTestingTarget(target);
+    setTestResult(null);
+    setError(null);
+    try {
+      const res = await testSettingsConnection(target, form);
+      setTestResult({ target, ok: res.ok, message: res.message, detail: res.detail });
+    } catch (err) {
+      setTestResult({ target, ok: false, message: extractErrorMessage(err) });
+    } finally {
+      setTestingTarget(null);
+    }
+  };
+
   const readiness = data?.readiness;
   const autostart = data?.autostart;
   const platformName =
@@ -213,9 +252,7 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {error && (
-        <div className="p-2.5 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)]">
-          {error}
-        </div>
+        <FriendlyErrorBanner error={error} onDismiss={() => setError(null)} />
       )}
 
       {notice && (
@@ -377,13 +414,25 @@ export const SettingsPage: React.FC = () => {
           <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
             Video Render Engine
           </div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                readiness?.ffmpegReady ? "bg-[#16A34A]" : "bg-[#DC2626]"
-              }`}
-            />
-            {readiness?.ffmpegReady ? "FFmpeg Ready" : "FFmpeg Missing"}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  readiness?.ffmpegReady ? "bg-[#16A34A]" : "bg-[#DC2626]"
+                }`}
+              />
+              {readiness?.ffmpegReady ? "FFmpeg Ready" : "FFmpeg Missing"}
+            </div>
+            {!readiness?.ffmpegReady && (
+              <button
+                type="button"
+                disabled={installingFfmpeg}
+                onClick={() => void handleInstallFfmpeg()}
+                className="text-[11px] font-medium text-[var(--studio-primary)] hover:underline disabled:opacity-50"
+              >
+                {installingFfmpeg ? "Installing..." : "Auto-Install →"}
+              </button>
+            )}
           </div>
           <div className="text-[11px] text-[var(--studio-muted)]">
             {readiness?.inDocker
@@ -482,9 +531,46 @@ export const SettingsPage: React.FC = () => {
             </button>
           </div>
 
-          <p className="text-[11px] text-[var(--studio-muted)]">
-            Leave all of these blank unless you want auto-posting to Facebook / YouTube or an optional Gemini API backup key.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-[var(--studio-muted)]">
+              Leave all of these blank unless you want auto-posting to Facebook / YouTube or an optional Gemini API backup key.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["facebook", "youtube", "gemini_api_key"] as const).map((target) => (
+                <button
+                  key={target}
+                  type="button"
+                  disabled={testingTarget === target}
+                  onClick={() => void handleTestConnection(target)}
+                  className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-medium rounded-[2px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3 w-3 text-[var(--studio-primary)]" />
+                  {testingTarget === target
+                    ? "Testing..."
+                    : target === "facebook"
+                      ? "Test Facebook"
+                      : target === "youtube"
+                        ? "Test YouTube"
+                        : "Test Gemini Key"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {testResult && (
+            <div
+              className={`p-2.5 rounded-[3px] border text-xs ${
+                testResult.ok
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  : "bg-amber-50 border-amber-200 text-amber-900"
+              }`}
+            >
+              <div className="font-medium">{testResult.message}</div>
+              {testResult.detail && (
+                <div className="mt-1 font-mono text-[11px] opacity-80 break-all">{testResult.detail}</div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[

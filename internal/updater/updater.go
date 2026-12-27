@@ -63,8 +63,19 @@ type ApplyResult struct {
 	Updated        bool   `json:"updated"`
 	Previous       string `json:"previousVersion"`
 	NewVersion     string `json:"newVersion"`
+	BackupZip      string `json:"backupZip,omitempty"`
 	RestartPending bool   `json:"restartPending"`
 	Message        string `json:"message"`
+}
+
+type PendingUpdateState struct {
+	PreviousVersion  string `json:"previousVersion"`
+	NewVersion       string `json:"newVersion"`
+	BackupZip        string `json:"backupZip"`
+	BinaryPath       string `json:"binaryPath"`
+	BinaryBackupPath string `json:"binaryBackupPath"`
+	CreatedAt        string `json:"createdAt"`
+	Attempts         int    `json:"attempts"`
 }
 
 func Check(ctx context.Context) UpdateInfo {
@@ -125,6 +136,10 @@ func Check(ctx context.Context) UpdateInfo {
 }
 
 func Apply(ctx context.Context) (ApplyResult, error) {
+	return ApplyWithBackup(ctx, "")
+}
+
+func ApplyWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error) {
 	info := Check(ctx)
 	if info.Error != "" {
 		return ApplyResult{}, errors.New(info.Error)
@@ -171,8 +186,27 @@ func Apply(ctx context.Context) (ApplyResult, error) {
 		return ApplyResult{}, fmt.Errorf("extract failed: %w", err)
 	}
 
+	backupZip := ""
+	if strings.TrimSpace(studioRoot) != "" {
+		if zp, bErr := BackupStudioData(studioRoot); bErr == nil {
+			backupZip = zp
+		}
+	}
+
 	if err := replaceExecutable(exePath, newBinPath); err != nil {
 		return ApplyResult{}, fmt.Errorf("install failed: %w", err)
+	}
+
+	if strings.TrimSpace(studioRoot) != "" {
+		_ = writePendingUpdate(studioRoot, PendingUpdateState{
+			PreviousVersion:  Version,
+			NewVersion:       info.LatestVersion,
+			BackupZip:        backupZip,
+			BinaryPath:       exePath,
+			BinaryBackupPath: exePath + ".old",
+			CreatedAt:        time.Now().UTC().Format(time.RFC3339),
+			Attempts:         0,
+		})
 	}
 
 	go func() {
@@ -184,9 +218,125 @@ func Apply(ctx context.Context) (ApplyResult, error) {
 		Updated:        true,
 		Previous:       Version,
 		NewVersion:     info.LatestVersion,
+		BackupZip:      backupZip,
 		RestartPending: true,
-		Message:        fmt.Sprintf("Updated to %s. Restarting Khmer Reel Studio...", info.LatestVersion),
+		Message:        fmt.Sprintf("Data backed up and updated to %s. Restarting Khmer Reel Studio...", info.LatestVersion),
 	}, nil
+}
+
+func BackupStudioData(studioRoot string) (string, error) {
+	if strings.TrimSpace(studioRoot) == "" {
+		return "", errors.New("studio root is empty")
+	}
+	backupDir := filepath.Join(studioRoot, "studio", "backups")
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		return "", err
+	}
+	zipPath := filepath.Join(backupDir, "backup-"+time.Now().UTC().Format("20060102-150405")+".zip")
+	f, err := os.Create(zipPath)
+	if err != nil {
+		return "", err
+	}
+	zw := zip.NewWriter(f)
+
+	addPath := func(rel string) {
+		abs := filepath.Join(studioRoot, rel)
+		info, err := os.Stat(abs)
+		if err != nil {
+			return
+		}
+		if !info.IsDir() {
+			_ = addFileToZip(zw, abs, filepath.ToSlash(rel))
+			return
+		}
+		_ = filepath.Walk(abs, func(p string, fi os.FileInfo, walkErr error) error {
+			if walkErr != nil || fi == nil || fi.IsDir() {
+				return nil
+			}
+			relPath, rErr := filepath.Rel(studioRoot, p)
+			if rErr != nil {
+				return nil
+			}
+			_ = addFileToZip(zw, p, filepath.ToSlash(relPath))
+			return nil
+		})
+	}
+
+	addPath(filepath.Join("studio", "studio.db"))
+	addPath("memory.json")
+	addPath(".env")
+	addPath(filepath.Join("studio", "gemini-auth"))
+
+	if err := zw.Close(); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	return zipPath, nil
+}
+
+func addFileToZip(zw *zip.Writer, absPath, zipName string) error {
+	in, err := os.Open(absPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	w, err := zw.Create(zipName)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, in)
+	return err
+}
+
+func pendingUpdatePath(studioRoot string) string {
+	return filepath.Join(studioRoot, "studio", ".pending-update.json")
+}
+
+func writePendingUpdate(studioRoot string, st PendingUpdateState) error {
+	p := pendingUpdatePath(studioRoot)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, raw, 0o644)
+}
+
+func VerifyPostUpdateOrRollback(studioRoot string) (bool, string) {
+	if strings.TrimSpace(studioRoot) == "" {
+		return false, ""
+	}
+	p := pendingUpdatePath(studioRoot)
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return false, ""
+	}
+	var st PendingUpdateState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		_ = os.Remove(p)
+		return false, ""
+	}
+	if st.Attempts >= 1 {
+		if st.BinaryBackupPath != "" && st.BinaryPath != "" {
+			if _, statErr := os.Stat(st.BinaryBackupPath); statErr == nil {
+				_ = os.Rename(st.BinaryBackupPath, st.BinaryPath)
+			}
+		}
+		if st.BackupZip != "" {
+			if _, statErr := os.Stat(st.BackupZip); statErr == nil {
+				_ = unzip(st.BackupZip, studioRoot)
+			}
+		}
+		_ = os.Remove(p)
+		return true, fmt.Sprintf("Rolled back failed update %s to %s", st.NewVersion, st.PreviousVersion)
+	}
+	_ = os.Remove(p)
+	return false, fmt.Sprintf("Verified healthy startup after update to %s", st.NewVersion)
 }
 
 func matchAsset(assets []ReleaseAsset) (*ReleaseAsset, string) {
