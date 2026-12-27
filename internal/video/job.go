@@ -614,6 +614,9 @@ func (h *Handler) finishVideoJob(id, status, videoFile, errMsg string) {
 		if j.Status == "canceled" && status != "canceled" {
 			return
 		}
+		if strings.TrimSpace(errMsg) != "" && !strings.Contains(j.Log, errMsg) {
+			j.Log += fmt.Sprintf("[%s] ERROR: %s\n", time.Now().Format("15:04:05"), strings.TrimSpace(errMsg))
+		}
 		j.Status = status
 		j.VideoFile = videoFile
 		j.Error = errMsg

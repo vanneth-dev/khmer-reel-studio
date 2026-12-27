@@ -4,7 +4,9 @@ import { AlertCircle, ChevronDown, ChevronRight, Download, RefreshCw, Settings, 
 import { useI18n } from "../i18n/I18nContext";
 
 interface FriendlyErrorBannerProps {
-  rawError: string | null | undefined;
+  rawError?: string | null;
+  error?: string | null;
+  onDismiss?: () => void;
   onRetry?: () => void;
   onInstallFfmpeg?: () => void;
   installingFfmpeg?: boolean;
@@ -90,6 +92,8 @@ function interpretError(raw: string): ParsedFriendlyError {
 
 export const FriendlyErrorBanner: React.FC<FriendlyErrorBannerProps> = ({
   rawError,
+  error,
+  onDismiss,
   onRetry,
   onInstallFfmpeg,
   installingFfmpeg = false,
@@ -97,11 +101,12 @@ export const FriendlyErrorBanner: React.FC<FriendlyErrorBannerProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
-  const [showDetails, setShowDetails] = useState(false);
+  const [showDetails, setShowDetails] = useState(true);
 
-  if (!rawError || !rawError.trim()) return null;
+  const resolvedError = (rawError ?? error ?? "").trim();
+  if (!resolvedError) return null;
 
-  const info = interpretError(rawError);
+  const info = interpretError(resolvedError);
   const title = lang === "km" ? info.titleKm : info.titleEn;
   const hint = lang === "km" ? info.hintKm : info.hintEn;
 
@@ -168,11 +173,20 @@ export const FriendlyErrorBanner: React.FC<FriendlyErrorBannerProps> = ({
           {showDetails ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           {showDetails ? t("error.hideDetails") : t("error.showDetails")}
         </button>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="min-h-8 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+          >
+            Dismiss
+          </button>
+        )}
       </div>
 
       {showDetails && (
         <pre className="ml-6 p-2.5 rounded-[3px] bg-white/90 border border-[var(--studio-danger-border)] text-[11px] font-mono text-[var(--studio-ink)] whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
-          {rawError}
+          {resolvedError}
         </pre>
       )}
     </div>

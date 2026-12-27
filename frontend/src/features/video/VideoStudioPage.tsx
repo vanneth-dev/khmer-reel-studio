@@ -351,17 +351,23 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
 
   const jobProgress = useMemo(() => {
     if (!job) return { pct: 0, stage: 0, label: "" };
+    if (job.status === "error" || job.status === "failed" || Boolean(job.error)) {
+      return { pct: 100, stage: 0, label: lang === "km" ? "បរាជ័យ — ការបង្កើតវីដេអូមានបញ្ហា" : "Failed — Video generation error" };
+    }
+    if (job.status === "canceled") {
+      return { pct: 0, stage: 0, label: lang === "km" ? "បានបោះបង់ការបង្កើតវីដេអូ" : "Video generation canceled" };
+    }
     if (job.status === "done" || job.status === "completed") {
       return { pct: 100, stage: 4, label: lang === "km" ? "រួចរាល់ — វីដេអូ MP4 រួចជាស្រេច!" : "Done — MP4 ready!" };
     }
     const logText = (job.log || "").toLowerCase();
-    if (logText.includes("ffmpeg") || logText.includes("render") || logText.includes("mp4")) {
+    if (logText.includes("rendered scene video") || logText.includes("ffmpeg") || logText.includes("rendering final")) {
       return { pct: 82, stage: 4, label: lang === "km" ? "ជំហាន 4/4៖ កំពុងផ្គុំវីដេអូ MP4 និងអក្សររត់..." : "Step 4/4: Rendering final MP4 & captions..." };
     }
-    if (logText.includes("scene") || logText.includes("image") || logText.includes("visual")) {
+    if (logText.includes("render scene") || logText.includes("storyboard.json") || logText.includes("saved assets/script.txt")) {
       return { pct: 58, stage: 3, label: lang === "km" ? "ជំហាន 3/4៖ កំពុងបង្កើតរូបភាព និងឈុតវីដេអូ..." : "Step 3/4: Generating visuals & scenes..." };
     }
-    if (logText.includes("tts") || logText.includes("voice") || logText.includes("audio")) {
+    if (logText.includes("generating khmer voiceover") || logText.includes("voiceover staged") || logText.includes("public/audio/voiceover")) {
       return { pct: 35, stage: 2, label: lang === "km" ? "ជំហាន 2/4៖ កំពុងបង្កើតសំឡេងនិយាយខ្មែរ..." : "Step 2/4: Generating Khmer voiceover..." };
     }
     return { pct: 15, stage: 1, label: lang === "km" ? "ជំហាន 1/4៖ កំពុងរៀបចំ Script និងគម្រោង..." : "Step 1/4: Writing script & planning scenes..." };
@@ -919,7 +925,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 className={`h-2 w-2 rounded-full ${
                   job.status === "running"
                     ? "bg-[#4F46E5] animate-pulse"
-                    : job.status === "failed" || job.error
+                    : job.status === "error" || job.status === "failed" || job.error
                       ? "bg-[#DC2626]"
                       : "bg-[#16A34A]"
                 }`}
@@ -936,14 +942,16 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           <div className="h-2 w-full rounded-[2px] bg-slate-200 overflow-hidden">
             <div
               className={`h-full transition-all duration-500 ${
-                job.status === "failed" || job.error ? "bg-[#DC2626]" : "bg-[#4F46E5]"
+                job.status === "error" || job.status === "failed" || job.error ? "bg-[#DC2626]" : "bg-[#4F46E5]"
               }`}
               style={{ width: `${jobProgress.pct}%` }}
             />
           </div>
 
-          {job.error && (
-            <FriendlyErrorBanner error={job.error} />
+          {(job.error || job.status === "error" || job.status === "failed") && (
+            <FriendlyErrorBanner
+              rawError={job.error || "Video generation failed without an error message."}
+            />
           )}
 
           {(job.status === "done" || job.status === "completed") && (
