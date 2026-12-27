@@ -25,6 +25,10 @@ import {
   type AutomationRun,
   type ResearchTopicIdea,
 } from "../../shared/api/hub";
+import {
+  getGeminiAuthStatus,
+  type GeminiAuthAccount,
+} from "../gemini-auth/api";
 import { ResearchLoadingPanel } from "../../shared/components/PageLoader";
 
 const CAMBODIA_NICHE_CHIPS = [
@@ -77,6 +81,7 @@ export const AIResearchPage: React.FC = () => {
   const [niche, setNiche] = useState(initialNiche);
   const [ideas, setIdeas] = useState<ResearchTopicIdea[]>([]);
   const [source, setSource] = useState<string>("");
+  const [activeGeminiAccount, setActiveGeminiAccount] = useState<GeminiAuthAccount | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "new" | "saved" | "used">("all");
   const [researching, setResearching] = useState(false);
   const [loadingSaved, setLoadingSaved] = useState(true);
@@ -89,10 +94,18 @@ export const AIResearchPage: React.FC = () => {
     setLoadingSaved(true);
     setLoadingHistory(true);
     try {
-      const [topics, state] = await Promise.all([
+      const [topics, state, geminiStatus] = await Promise.all([
         listResearchTopics().catch(() => [] as ResearchTopicIdea[]),
         getAutomationState().catch(() => null),
+        getGeminiAuthStatus().catch(() => null),
       ]);
+      if (geminiStatus?.accounts?.length) {
+        const primary =
+          geminiStatus.accounts.find((a) => a.isActive) ||
+          geminiStatus.accounts.find((a) => a.status === "healthy" || a.status === "expiring") ||
+          geminiStatus.accounts[0];
+        setActiveGeminiAccount(primary ?? null);
+      }
       if (topics.length > 0) {
         setIdeas(topics);
         setSource(topics[0].sourceModel || "sqlite");
@@ -126,7 +139,17 @@ export const AIResearchPage: React.FC = () => {
         setIdeas((prev) => [...(res.ideas ?? []), ...prev]);
         setSource(res.source || "gemini");
         setStatusFilter("all");
-        const state = await getAutomationState().catch(() => null);
+        const [state, geminiStatus] = await Promise.all([
+          getAutomationState().catch(() => null),
+          getGeminiAuthStatus().catch(() => null),
+        ]);
+        if (geminiStatus?.accounts?.length) {
+          const primary =
+            geminiStatus.accounts.find((a) => a.isActive) ||
+            geminiStatus.accounts.find((a) => a.status === "healthy" || a.status === "expiring") ||
+            geminiStatus.accounts[0];
+          setActiveGeminiAccount(primary ?? null);
+        }
         if (state) {
           setHistory(
             (state.runs ?? []).filter((r) =>
@@ -239,9 +262,15 @@ export const AIResearchPage: React.FC = () => {
             type="button"
             onClick={() => navigate("/gemini-auth")}
             className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-white text-xs font-medium text-[var(--studio-indigo-ink)] transition-colors"
+            title={activeGeminiAccount?.activeModel ? `Gemini Tasks model: ${activeGeminiAccount.activeModel}` : "Open Gemini Desktop Auth"}
           >
             <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
-            Gemini Web Auth
+            <span>{activeGeminiAccount?.label || "Gemini Web Auth"}</span>
+            {activeGeminiAccount?.activeModel && (
+              <span className="px-1.5 py-0.5 rounded-[2px] bg-white/80 border border-[var(--studio-indigo-border)] text-[10px] font-semibold text-[var(--studio-primary)]">
+                {activeGeminiAccount.activeModel}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -408,9 +437,12 @@ export const AIResearchPage: React.FC = () => {
                       </button>
                     ))}
                   </div>
-                  {source && (
-                    <span className="font-mono text-[11px] text-[var(--studio-muted)]">
-                      {source}
+                  {(activeGeminiAccount?.activeModel || source) && (
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] font-mono text-[11px] text-[var(--studio-secondary)]">
+                      <Sparkles className="h-3 w-3 text-[var(--studio-primary)]" />
+                      {activeGeminiAccount?.activeModel
+                        ? `Task Model: ${activeGeminiAccount.activeModel}`
+                        : source}
                     </span>
                   )}
                 </div>

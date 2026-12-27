@@ -286,6 +286,48 @@ func extractPageSessionInfo(ctx context.Context, cdp *cdpClient) (pageURL string
 	return "", "", false
 }
 
+func extractActiveModel(ctx context.Context, cdp *cdpClient) string {
+	raw, err := cdp.EvalString(ctx, `(() => {
+		const knownRe = /\b(neon|helium|thinking|fast|flash|pro|ultra|gemini\s*\d[\w.\s-]{0,16})\b/i;
+		const ignoreRe = /^(new chat|upgrade|gemini|sign in|send|stop|attach|upload|tools|tasks?|share|help|settings|menu|close)$/i;
+		const selectors = [
+			'[data-test-id*="model" i]',
+			'[data-test-id*="mode-switcher" i]',
+			'[data-test-id="bard-mode-menu-button"]',
+			'bard-mode-switcher button',
+			'[aria-label*="model" i]',
+			'[aria-label*="mode" i]',
+			'button[aria-haspopup="menu"]',
+			'button[aria-haspopup="listbox"]',
+			'[role="combobox"]'
+		];
+		const seen = new Set();
+		let fallback = "";
+		for (const sel of selectors) {
+			const nodes = document.querySelectorAll(sel);
+			for (const el of nodes) {
+				if (seen.has(el)) continue;
+				seen.add(el);
+				const rect = el.getBoundingClientRect();
+				if (rect.width === 0 || rect.height === 0) continue;
+				const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+				if (!txt || txt.length > 36 || ignoreRe.test(txt)) continue;
+				if (knownRe.test(txt)) {
+					return txt;
+				}
+				if (!fallback && sel.includes('model')) {
+					fallback = txt;
+				}
+			}
+		}
+		return fallback;
+	})()`)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(raw)
+}
+
 func (m *Manager) ensureProfileDir(acc *db.GeminiAuthAccount) string {
 	dir := strings.TrimSpace(acc.ProfileDir)
 	if dir == "" || !strings.HasSuffix(dir, "browser-profile") {
@@ -508,6 +550,10 @@ func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
 					cookies, _ := cdp.GetCookies(ctx)
 					hasAuth, hasRot, earliestExp := evaluateSessionCookies(cookies)
 					_, email, hasComposer := extractPageSessionInfo(ctx, cdp)
+					activeModel := ""
+					if hasAuth && hasComposer {
+						activeModel = extractActiveModel(ctx, cdp)
+					}
 					cdp.Close()
 
 					if hasAuth && hasComposer {
@@ -516,6 +562,9 @@ func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
 						if cur, gErr := m.db.GetGeminiAuthAccount(id); gErr == nil {
 							if email != "" {
 								cur.Email = email
+							}
+							if activeModel != "" {
+								cur.ActiveModel = activeModel
 							}
 							cur.Status = "healthy"
 							cur.HasRefreshToken = hasRot || hasAuth
@@ -570,10 +619,10 @@ func (m *Manager) CheckAccount(id string, autoRefresh bool) (*db.GeminiAuthAccou
 	return m.checkAccountLocked(id)
 }
 
-func (m *Manager) probeSession(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (pageURL, email string, hasComposer, hasAuth, hasRot bool, earliestExp time.Time, cookies []cdpCookie, engine string, err error) {
+func (m *Manager) probeSession(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (pageURL, email, activeModel string, hasComposer, hasAuth, hasRot bool, earliestExp time.Time, cookies []cdpCookie, engine string, err error) {
 	cdp, eng, cleanup, openErr := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
 	if openErr != nil {
-		return "", "", false, false, false, time.Time{}, nil, eng, openErr
+		return "", "", "", false, false, false, time.Time{}, nil, eng, openErr
 	}
 	defer cleanup()
 
@@ -594,10 +643,11 @@ func (m *Manager) probeSession(ctx context.Context, useObscura bool, profileDir,
 			break
 		}
 		if hasAuth && hasComposer {
+			activeModel = extractActiveModel(ctx, cdp)
 			break
 		}
 	}
-	return pageURL, email, hasComposer, hasAuth, hasRot, earliestExp, cookies, eng, nil
+	return pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, eng, nil
 }
 
 func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
@@ -624,19 +674,19 @@ func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	var pageURL, email string
+	var pageURL, email, activeModel string
 	var hasComposer, hasAuth, hasRot bool
 	var earliestExp time.Time
 	var cookies []cdpCookie
 	var probeErr error
 
 	if m.FindObscura() != "" && cookieStatErr == nil {
-		pageURL, email, hasComposer, hasAuth, hasRot, earliestExp, cookies, _, probeErr = m.probeSession(ctx, true, profileDir, cookiesFile)
+		pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, _, probeErr = m.probeSession(ctx, true, profileDir, cookiesFile)
 	}
 	if probeErr != nil || !hasComposer {
-		cURL, cEmail, cComp, cAuth, cRot, cExp, cCookies, _, cErr := m.probeSession(ctx, false, profileDir, cookiesFile)
+		cURL, cEmail, cModel, cComp, cAuth, cRot, cExp, cCookies, _, cErr := m.probeSession(ctx, false, profileDir, cookiesFile)
 		if cErr == nil {
-			pageURL, email, hasComposer, hasAuth, hasRot, earliestExp, cookies, probeErr = cURL, cEmail, cComp, cAuth, cRot, cExp, cCookies, nil
+			pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, probeErr = cURL, cEmail, cModel, cComp, cAuth, cRot, cExp, cCookies, nil
 		} else if probeErr == nil {
 			probeErr = cErr
 		}
@@ -656,6 +706,9 @@ func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
 		acc.Email = email
 	} else if !isValidUserEmail(acc.Email) {
 		acc.Email = ""
+	}
+	if activeModel != "" {
+		acc.ActiveModel = activeModel
 	}
 	acc.HasRefreshToken = hasRot || hasAuth
 	if !earliestExp.IsZero() {
@@ -939,6 +992,10 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 
 	if tabMode, tErr := cdp.EvalString(ctx, taskActivateJS); tErr == nil && tabMode == "TASK_TAB" {
 		time.Sleep(1200 * time.Millisecond)
+	}
+	if detectedModel := extractActiveModel(ctx, cdp); detectedModel != "" {
+		acc.ActiveModel = detectedModel
+		_ = m.db.UpsertGeminiAuthAccount(*acc)
 	}
 
 	promptJSON, _ := json.Marshal(prompt)

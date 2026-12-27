@@ -427,12 +427,14 @@ export const GeminiAuthPage: React.FC = () => {
     setError(null);
     try {
       const res = await askGeminiWeb(assistPrompt.trim(), assistAccountId);
+      const modelSuffix = res.account.activeModel ? ` · ${res.account.activeModel}` : "";
       setAssistReply({
         text: res.reply,
         accountLabel: res.account.email
-          ? `${res.account.label} (${res.account.email})`
-          : res.account.label,
+          ? `${res.account.label} (${res.account.email})${modelSuffix}`
+          : `${res.account.label}${modelSuffix}`,
       });
+      await loadStatus();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -795,6 +797,12 @@ export const GeminiAuthPage: React.FC = () => {
                       {acc.isActive && (
                         <span className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide rounded-[2px] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] border border-[var(--studio-indigo-border)]">
                           Primary
+                        </span>
+                      )}
+                      {acc.activeModel && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] bg-[#FDF4FF] text-[#A21CAF] border border-[#F5D0FE]">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          {acc.activeModel}
                         </span>
                       )}
                     </div>

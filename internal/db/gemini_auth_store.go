@@ -15,6 +15,7 @@ type GeminiAuthAccount struct {
 	IsActive        bool   `json:"isActive"`
 	AutoKeepAlive   bool   `json:"autoKeepAlive"`
 	Status          string `json:"status"`
+	ActiveModel     string `json:"activeModel"`
 	HasRefreshToken bool   `json:"hasRefreshToken"`
 	ExpiresAt       string `json:"expiresAt"`
 	LastCheckedAt   string `json:"lastCheckedAt"`
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS gemini_auth_accounts (
 	is_active INTEGER NOT NULL DEFAULT 0,
 	auto_keepalive INTEGER NOT NULL DEFAULT 1,
 	status TEXT NOT NULL DEFAULT 'needs_login',
+	active_model TEXT NOT NULL DEFAULT '',
 	has_refresh_token INTEGER NOT NULL DEFAULT 0,
 	expires_at TEXT NOT NULL DEFAULT '',
 	last_checked_at TEXT NOT NULL DEFAULT '',
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS gemini_auth_accounts (
 );
 `
 	_ = db.execSQL(schema)
+	_ = db.execSQL(`ALTER TABLE gemini_auth_accounts ADD COLUMN active_model TEXT NOT NULL DEFAULT '';`)
 }
 
 func (db *SocialDB) ListGeminiAuthAccounts() ([]GeminiAuthAccount, error) {
@@ -61,7 +64,7 @@ func (db *SocialDB) ListGeminiAuthAccounts() ([]GeminiAuthAccount, error) {
 
 	q := `SELECT id, label, email, profile_dir AS profileDir,
 	             is_active AS isActiveInt, auto_keepalive AS autoKeepAliveInt,
-	             status, has_refresh_token AS hasRefreshTokenInt,
+	             status, active_model AS activeModel, has_refresh_token AS hasRefreshTokenInt,
 	             expires_at AS expiresAt, last_checked_at AS lastCheckedAt,
 	             last_refreshed_at AS lastRefreshedAt, last_error AS lastError,
 	             created_at AS createdAt, updated_at AS updatedAt
@@ -79,6 +82,7 @@ func (db *SocialDB) ListGeminiAuthAccounts() ([]GeminiAuthAccount, error) {
 		IsActiveInt        int    `json:"isActiveInt"`
 		AutoKeepAliveInt   int    `json:"autoKeepAliveInt"`
 		Status             string `json:"status"`
+		ActiveModel        string `json:"activeModel"`
 		HasRefreshTokenInt int    `json:"hasRefreshTokenInt"`
 		ExpiresAt          string `json:"expiresAt"`
 		LastCheckedAt      string `json:"lastCheckedAt"`
@@ -100,6 +104,7 @@ func (db *SocialDB) ListGeminiAuthAccounts() ([]GeminiAuthAccount, error) {
 			IsActive:        r.IsActiveInt != 0,
 			AutoKeepAlive:   r.AutoKeepAliveInt != 0,
 			Status:          r.Status,
+			ActiveModel:     r.ActiveModel,
 			HasRefreshToken: r.HasRefreshTokenInt != 0,
 			ExpiresAt:       r.ExpiresAt,
 			LastCheckedAt:   r.LastCheckedAt,
@@ -157,8 +162,8 @@ func (db *SocialDB) UpsertGeminiAuthAccount(acc GeminiAuthAccount) error {
 
 	q := fmt.Sprintf(
 		`INSERT OR REPLACE INTO gemini_auth_accounts
-		(id, label, email, profile_dir, is_active, auto_keepalive, status, has_refresh_token, expires_at, last_checked_at, last_refreshed_at, last_error, created_at, updated_at)
-		VALUES (%s, %s, %s, %s, %d, %d, %s, %d, %s, %s, %s, %s, %s, %s);`,
+		(id, label, email, profile_dir, is_active, auto_keepalive, status, active_model, has_refresh_token, expires_at, last_checked_at, last_refreshed_at, last_error, created_at, updated_at)
+		VALUES (%s, %s, %s, %s, %d, %d, %s, %s, %d, %s, %s, %s, %s, %s, %s);`,
 		sqlQuote(strings.TrimSpace(acc.ID)),
 		sqlQuote(strings.TrimSpace(acc.Label)),
 		sqlQuote(strings.TrimSpace(acc.Email)),
@@ -166,6 +171,7 @@ func (db *SocialDB) UpsertGeminiAuthAccount(acc GeminiAuthAccount) error {
 		isActive,
 		autoKeep,
 		sqlQuote(acc.Status),
+		sqlQuote(strings.TrimSpace(acc.ActiveModel)),
 		hasRefresh,
 		sqlQuote(acc.ExpiresAt),
 		sqlQuote(acc.LastCheckedAt),

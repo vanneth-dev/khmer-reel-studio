@@ -8,6 +8,7 @@ export interface GeminiAuthAccount {
   isActive: boolean;
   autoKeepAlive: boolean;
   status: "healthy" | "expiring" | "expired" | "needs_login" | "error" | string;
+  activeModel?: string;
   hasRefreshToken: boolean;
   expiresAt: string;
   lastCheckedAt: string;

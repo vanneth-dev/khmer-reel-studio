@@ -161,9 +161,18 @@ Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) f
 		return nil, "", fmt.Errorf("Gemini Web returned an unexpected format while researching topics — please retry")
 	}
 
-	sourceLabel := "gemini-web-auth"
-	if acct != nil && strings.TrimSpace(acct.Label) != "" {
-		sourceLabel = fmt.Sprintf("gemini-web-auth (%s)", strings.TrimSpace(acct.Label))
+	sourceLabel := "Gemini Web Auth"
+	if acct != nil {
+		model := strings.TrimSpace(acct.ActiveModel)
+		label := strings.TrimSpace(acct.Label)
+		switch {
+		case model != "" && label != "":
+			sourceLabel = fmt.Sprintf("%s · %s", model, label)
+		case model != "":
+			sourceLabel = model
+		case label != "":
+			sourceLabel = fmt.Sprintf("Gemini Web Auth (%s)", label)
+		}
 	}
 	return parsed, sourceLabel, nil
 }
