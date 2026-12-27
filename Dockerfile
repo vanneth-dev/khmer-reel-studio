@@ -1,11 +1,19 @@
 # syntax=docker/dockerfile:1
+FROM node:22-slim AS frontend-builder
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend ./
+RUN npx vite build
+
 FROM golang:bookworm AS builder
 WORKDIR /src
 ENV GOTOOLCHAIN=auto
 COPY go.mod ./
 COPY cmd ./cmd
 COPY internal ./internal
-COPY web ./web
+COPY frontend/embed.go ./frontend/embed.go
+COPY --from=frontend-builder /frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gemini-tts-studio ./cmd/server

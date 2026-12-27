@@ -4,14 +4,14 @@ import (
 	"context"
 	"net/http"
 
+	"gemini-tts-studio/go/frontend"
 	"gemini-tts-studio/go/internal/autostart"
 	"gemini-tts-studio/go/internal/server"
 	"gemini-tts-studio/go/internal/updater"
-	"gemini-tts-studio/go/web"
 )
 
 func StartBackground() (*http.Server, http.Handler, string, error) {
-	return server.StartBackground(web.FS)
+	return server.StartBackground(frontend.DistFS())
 }
 
 func AutoStartEnabled(studioRoot string) bool {

@@ -49,7 +49,31 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webRoot fs.FS) {
 		mux.Handle("GET /", spaFileHandler(distDir))
 		return
 	}
-	mux.Handle("GET /", http.FileServer(http.FS(webRoot)))
+	mux.Handle("GET /", spaFSHandler(webRoot))
+}
+
+func spaFSHandler(root fs.FS) http.Handler {
+	fileServer := http.FileServer(http.FS(root))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		cleanPath := strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+r.URL.Path)), "/")
+		if cleanPath != "" && cleanPath != "." {
+			if info, err := fs.Stat(root, cleanPath); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		indexBytes, err := fs.ReadFile(root, "index.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(indexBytes)
+	})
 }
 
 func spaFileHandler(distDir string) http.Handler {

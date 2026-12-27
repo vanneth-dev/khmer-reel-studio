@@ -130,7 +130,7 @@ func New(cfg config.AppConfig) *Server {
 
 func (s *Server) Handler(webFS fs.FS) (http.Handler, error) {
 	webRoot := webFS
-	if sub, err := fs.Sub(webFS, "web"); err == nil {
+	if sub, err := fs.Sub(webFS, "dist"); err == nil {
 		if _, statErr := fs.Stat(sub, "index.html"); statErr == nil {
 			webRoot = sub
 		}
