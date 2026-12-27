@@ -25,7 +25,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webRoot fs.FS) {
 	docsIndex := filepath.Join(docsDir, "index.html")
 	docsFileServer := http.StripPrefix("/docs/", http.FileServer(http.Dir(docsDir)))
 	mux.HandleFunc("GET /docs", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, docsIndex)
+		http.Redirect(w, r, "/docs/", http.StatusFound)
 	})
 	mux.HandleFunc("GET /docs/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/docs/")
