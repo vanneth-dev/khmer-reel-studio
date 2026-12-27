@@ -6,14 +6,18 @@
   <title>Khmer Reel Studio</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Kantumruy Pro", "Inter", "Segoe UI", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Kantumruy Pro", "Inter", "Segoe UI", sans-serif;
       background:
-        radial-gradient(circle at 20% 20%, rgba(79, 70, 229, 0.08), transparent 45%),
-        radial-gradient(circle at 80% 80%, rgba(217, 119, 6, 0.06), transparent 45%),
+        radial-gradient(600px circle at 25% 20%, rgba(79, 70, 229, 0.08), transparent 60%),
+        radial-gradient(500px circle at 78% 82%, rgba(14, 165, 233, 0.07), transparent 60%),
         #F8FAFC;
       color: #0F172A;
-      height: 100vh;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -21,23 +25,25 @@
       user-select: none;
     }
     .card {
-      width: 400px;
-      max-width: 90vw;
-      background: #FFFFFF;
-      border: 1px solid #E2E8F0;
-      border-radius: 4px;
-      padding: 32px 28px;
+      width: 340px;
+      max-width: 88vw;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      border-radius: 14px;
+      padding: 28px 24px 24px;
       text-align: center;
-      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+      box-shadow:
+        0 1px 2px rgba(15, 23, 42, 0.04),
+        0 18px 40px -12px rgba(15, 23, 42, 0.1);
     }
     .logo-wrap {
-      width: 68px;
-      height: 68px;
-      margin: 0 auto 16px;
-      border-radius: 14px;
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 14px;
+      border-radius: 15px;
       overflow: hidden;
-      border: 1px solid #E2E8F0;
-      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 8px 20px -4px rgba(15, 23, 42, 0.18);
     }
     .logo {
       width: 100%;
@@ -46,7 +52,7 @@
       object-fit: cover;
     }
     h1 {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: #0F172A;
@@ -54,29 +60,29 @@
     .subtitle {
       font-size: 12px;
       color: #64748B;
-      margin-top: 6px;
-      line-height: 1.5;
+      margin-top: 4px;
+      line-height: 1.45;
     }
     .progress-track {
-      margin: 22px auto 14px;
+      margin: 20px auto 12px;
       width: 100%;
-      height: 4px;
+      height: 3px;
       background: #EEF2FF;
-      border-radius: 2px;
+      border-radius: 999px;
       overflow: hidden;
       position: relative;
     }
     .progress-bar {
       position: absolute;
       inset: 0;
-      width: 42%;
-      background: linear-gradient(90deg, #4F46E5, #7C3AED);
-      border-radius: 2px;
-      animation: slide 1.15s ease-in-out infinite;
+      width: 38%;
+      background: linear-gradient(90deg, #4F46E5, #6366F1, #818CF8);
+      border-radius: 999px;
+      animation: slide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
     @keyframes slide {
-      0% { transform: translateX(-110%); }
-      100% { transform: translateX(260%); }
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(280%); }
     }
     .status {
       display: inline-flex;
@@ -87,25 +93,35 @@
       color: #475569;
     }
     .dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 999px;
       background: #4F46E5;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
     }
     .fallback {
-      margin-top: 16px;
+      margin-top: 14px;
       display: none;
     }
     .fallback a {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       font-size: 12px;
-      font-weight: 500;
-      color: #4F46E5;
+      font-weight: 600;
+      color: #FFFFFF;
       text-decoration: none;
-      padding: 6px 12px;
-      border: 1px solid #C7D2FE;
-      background: #EEF2FF;
-      border-radius: 3px;
+      padding: 7px 14px;
+      background: #4F46E5;
+      border-radius: 6px;
+      transition: background 0.15s ease;
+    }
+    .fallback a:hover {
+      background: #4338CA;
     }
   </style>
 </head>
@@ -115,14 +131,14 @@
       <img class="logo" src="/assets/images/logo.png" alt="Khmer Reel Studio" />
     </div>
     <h1>Khmer Reel Studio</h1>
-    <p class="subtitle">Local AI Video, Khmer Voice TTS &amp; Publishing Studio</p>
+    <p class="subtitle">AI Video, Khmer Voice TTS &amp; Publishing</p>
     <div class="progress-track"><div class="progress-bar"></div></div>
     <div class="status">
       <span class="dot"></span>
-      <span id="msg">Starting local studio engine...</span>
+      <span id="msg">Opening Studio...</span>
     </div>
     <div id="fallback" class="fallback">
-      <a href="http://127.0.0.1:8787">Open Studio Directly</a>
+      <a href="http://127.0.0.1:8787">Open Studio</a>
     </div>
   </div>
   <script>
@@ -131,25 +147,19 @@
       var attempts = 0;
       function check() {
         attempts++;
-        fetch(target + "/api/settings", { cache: "no-store" })
-          .then(function (r) {
-            if (r.ok) {
-              document.getElementById("msg").textContent = "Opening Studio...";
-              window.location.replace(target);
-              return;
-            }
-            retry();
+        fetch(target + "/api/settings", { mode: "no-cors", cache: "no-store" })
+          .then(function () {
+            window.location.replace(target);
           })
-          .catch(retry);
+          .catch(function () {
+            if (attempts > 25) {
+              document.getElementById("msg").textContent = "Still starting local engine...";
+              document.getElementById("fallback").style.display = "block";
+            }
+            setTimeout(check, 200);
+          });
       }
-      function retry() {
-        if (attempts > 16) {
-          document.getElementById("msg").textContent = "Almost ready...";
-          document.getElementById("fallback").style.display = "block";
-        }
-        setTimeout(check, 200);
-      }
-      check();
+      setTimeout(check, 150);
     })();
   </script>
 </body>

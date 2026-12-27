@@ -1,20 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AlertCircle,
   ArrowRight,
   Bot,
+  CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clapperboard,
   Clock,
   Loader2,
   OctagonAlert,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   Save,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Terminal,
   XCircle,
@@ -24,6 +28,7 @@ import {
   getAutoGenStatus,
   getAutomationState,
   listDestinationGroups,
+  listDestinations,
   pauseAutomation,
   resumeAutomation,
   runAutoGenNow,
@@ -32,72 +37,66 @@ import {
   type AutomationConfig,
   type AutomationRun,
   type DestinationGroup,
+  type SocialDestination,
 } from "./api";
 import { AutomationPageSkeleton } from "../../shared/components/PageLoader";
+import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
+import { PlatformIcon } from "../../shared/components/PlatformIcon";
+import { useI18n } from "../../shared/i18n/I18nContext";
 
-const PRESETS: Array<{
+interface ScheduleOption {
   id: AutomationConfig["preset"];
-  label: string;
-  khmer: string;
-  desc: string;
+  labelEn: string;
+  labelKm: string;
+  descEn: string;
+  descKm: string;
   times: string[];
-  requireApproval: boolean;
   dailyTarget: number;
-}> = [
+}
+
+const SCHEDULE_OPTIONS: ScheduleOption[] = [
   {
     id: "one_per_day",
-    label: "1 Video / Day",
-    khmer: "១ វីដេអូ / ថ្ងៃ",
-    desc: "Phnom Penh evening prime time (19:30 ICT)",
+    labelEn: "1 Video / Day",
+    labelKm: "១ វីដេអូ / ថ្ងៃ",
+    descEn: "Every evening at 7:30 PM ICT",
+    descKm: "រៀងរាល់ល្ងាច ម៉ោង 7:30 PM",
     times: ["19:30"],
-    requireApproval: true,
     dailyTarget: 1,
   },
   {
     id: "two_per_day",
-    label: "2 Videos / Day",
-    khmer: "២ វីដេអូ / ថ្ងៃ",
-    desc: "Lunch break (12:00 ICT) + evening prime (19:30 ICT)",
+    labelEn: "2 Videos / Day",
+    labelKm: "២ វីដេអូ / ថ្ងៃ",
+    descEn: "Lunch (12:00 PM) + Evening (7:30 PM)",
+    descKm: "ថ្ងៃត្រង់ (12:00 PM) + ល្ងាច (7:30 PM)",
     times: ["12:00", "19:30"],
-    requireApproval: true,
     dailyTarget: 2,
   },
   {
     id: "weekdays_only",
-    label: "Weekdays Only",
-    khmer: "ច័ន្ទ – សុក្រ",
-    desc: "Mon–Fri consistent evening cadence",
+    labelEn: "Weekdays Only",
+    labelKm: "ច័ន្ទ – សុក្រ",
+    descEn: "Mon–Fri at 7:30 PM ICT",
+    descKm: "ថ្ងៃច័ន្ទដល់សុក្រ ម៉ោង 7:30 PM",
     times: ["19:30"],
-    requireApproval: true,
     dailyTarget: 1,
   },
   {
     id: "weekends_only",
-    label: "Weekends Only",
-    khmer: "សៅរ៍ – អាទិត្យ",
-    desc: "Saturday & Sunday morning + evening slots",
+    labelEn: "Weekends Only",
+    labelKm: "សៅរ៍ – អាទិត្យ",
+    descEn: "Sat–Sun at 10:30 AM & 7:30 PM",
+    descKm: "សៅរ៍–អាទិត្យ ម៉ោង 10:30 AM និង 7:30 PM",
     times: ["10:30", "19:30"],
-    requireApproval: true,
     dailyTarget: 2,
   },
-  {
-    id: "manual_approval",
-    label: "Manual Approval",
-    khmer: "ពិនិត្យមុនផុស",
-    desc: "Queue all campaigns until approved in Calendar",
-    times: ["19:30"],
-    requireApproval: true,
-    dailyTarget: 1,
-  },
-  {
-    id: "full_auto",
-    label: "Full Auto",
-    khmer: "ផុសស្វ័យប្រវត្តិពេញលេញ",
-    desc: "Publish approved schedules automatically with retries",
-    times: ["12:00", "19:30"],
-    requireApproval: false,
-    dailyTarget: 2,
-  },
+];
+
+const QUICK_NICHES = [
+  "Khmer tech, AI tools & productivity tips",
+  "Khmer coding comedy & developer life",
+  "Cambodia digital safety, Telegram & Facebook tips",
 ];
 
 const AUTO_GEN_STYLES = [
@@ -123,14 +122,31 @@ function formatICT(iso?: string): string {
   });
 }
 
+function formatSlotTime(hhmm: string): string {
+  const parts = hhmm.split(":");
+  if (parts.length !== 2) return hhmm;
+  const h = Number(parts[0]);
+  const m = parts[1];
+  if (Number.isNaN(h)) return hhmm;
+  const suffix = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m} ${suffix}`;
+}
+
 export const AutomationPage: React.FC = () => {
   const navigate = useNavigate();
+  const { lang, t } = useI18n();
   const [config, setConfig] = useState<AutomationConfig | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>("");
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [groups, setGroups] = useState<DestinationGroup[]>([]);
+  const [destinations, setDestinations] = useState<SocialDestination[]>([]);
   const [live, setLive] = useState<AutoGenLiveState | null>(null);
   const [jobLog, setJobLog] = useState("");
-  const [showLog, setShowLog] = useState(false);
+
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [showTerminal, setShowTerminal] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -148,13 +164,16 @@ export const AutomationPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [state, groupList] = await Promise.all([
+      const [state, groupList, destList] = await Promise.all([
         getAutomationState(),
         listDestinationGroups(),
+        listDestinations().catch(() => [] as SocialDestination[]),
       ]);
       setConfig(state.config);
+      setSavedSnapshot(JSON.stringify(state.config));
       setRuns(state.runs ?? []);
       setGroups(groupList);
+      setDestinations(destList);
       setLive(state.autoGenLive ?? null);
     } catch (err) {
       setError(
@@ -169,7 +188,6 @@ export const AutomationPage: React.FC = () => {
     void load();
   }, [load]);
 
-  // Poll live auto-gen status while running
   useEffect(() => {
     if (!live?.running) return;
     const id = window.setInterval(async () => {
@@ -181,7 +199,7 @@ export const AutomationPage: React.FC = () => {
           void load();
         }
       } catch {
-        // Ignore transient poll error
+        return;
       }
     }, 4000);
     return () => window.clearInterval(id);
@@ -192,14 +210,27 @@ export const AutomationPage: React.FC = () => {
     window.setTimeout(() => setNotice(null), 4000);
   };
 
-  const applyPreset = (preset: (typeof PRESETS)[number]) => {
+  const hasUnsavedChanges = useMemo(() => {
+    if (!config || !savedSnapshot) return false;
+    return JSON.stringify(config) !== savedSnapshot;
+  }, [config, savedSnapshot]);
+
+  const connectedDestinations = useMemo(
+    () =>
+      destinations.filter(
+        (d) =>
+          d.enabled && d.status !== "needs_reconnect" && d.status !== "error",
+      ),
+    [destinations],
+  );
+
+  const applyScheduleOption = (opt: ScheduleOption) => {
     if (!config) return;
     setConfig({
       ...config,
-      preset: preset.id,
-      times: preset.times,
-      requireApproval: preset.requireApproval,
-      autoGenDailyTarget: preset.dailyTarget,
+      preset: opt.id,
+      times: opt.times,
+      autoGenDailyTarget: opt.dailyTarget,
       timezone: "Asia/Phnom_Penh",
     });
   };
@@ -211,10 +242,15 @@ export const AutomationPage: React.FC = () => {
     try {
       const saved = await saveAutomationConfig(config);
       setConfig(saved);
-      showNotice("Automation & Auto-Video worker policy saved.");
+      setSavedSnapshot(JSON.stringify(saved));
+      showNotice(
+        lang === "km"
+          ? "បានរក្សាទុកការកំណត់ស្វ័យប្រវត្តិរួចរាល់!"
+          : "Autopilot settings saved!",
+      );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to save automation policy.",
+        err instanceof Error ? err.message : "Failed to save automation settings.",
       );
     } finally {
       setSaving(false);
@@ -230,14 +266,19 @@ export const AutomationPage: React.FC = () => {
         ? await pauseAutomation()
         : await resumeAutomation();
       setConfig(updated);
+      setSavedSnapshot(JSON.stringify(updated));
       showNotice(
         updated.enabled
-          ? "Background worker resumed."
-          : "Background worker paused.",
+          ? lang === "km"
+            ? "បានបើកដំណើរការស្វ័យប្រវត្តិ!"
+            : "Autopilot is now ON."
+          : lang === "km"
+            ? "បានផ្អាកស្វ័យប្រវត្តិសិន។"
+            : "Autopilot is now Paused.",
       );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not update worker state.",
+        err instanceof Error ? err.message : "Could not update Autopilot status.",
       );
     } finally {
       setToggling(false);
@@ -254,13 +295,17 @@ export const AutomationPage: React.FC = () => {
         style: config.autoGenStyle,
       });
       setLive(res.live);
-      setShowLog(true);
-      showNotice("Auto-Video Worker started: Research → Render MP4 → Schedule.");
+      setShowTerminal(true);
+      showNotice(
+        lang === "km"
+          ? "កំពុងចាប់ផ្តើមបង្កើតវីដេអូសាកល្បង ១..."
+          : "Started creating 1 video now: Research → Render MP4 → Schedule.",
+      );
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Could not start auto video generation.",
+          : "Could not start video generation.",
       );
     } finally {
       setTriggering(false);
@@ -273,6 +318,7 @@ export const AutomationPage: React.FC = () => {
     try {
       const res = await emergencyStopAutomation();
       setConfig(res.config);
+      setSavedSnapshot(JSON.stringify(res.config));
       setConfirmEmergencyStop(false);
       showNotice(res.detail);
       void load();
@@ -301,279 +347,299 @@ export const AutomationPage: React.FC = () => {
     });
   }, [runs, historyFilter]);
 
+  const planSummary = useMemo(() => {
+    if (!config) return "";
+    const styleObj = AUTO_GEN_STYLES.find((s) => s.id === config.autoGenStyle);
+    const styleName = styleObj ? styleObj.label : config.autoGenStyle || "AI Recommendation";
+    const dailyCount = config.autoGenDailyTarget || 1;
+    const formatName = config.autoGenFormat || "9:16";
+    const slotText =
+      config.times.length > 0
+        ? config.times.map(formatSlotTime).join(" & ")
+        : "7:30 PM";
+    const channelCount = connectedDestinations.length;
+
+    if (lang === "km") {
+      const createPart = config.autoGenEnabled
+        ? `បង្កើតវីដេអូ ${formatName} ចំនួន ${dailyCount}/ថ្ងៃ (${styleName})`
+        : "ប្រើវីដេអូដែលអ្នកបង្កើតដោយខ្លួនឯង";
+      const channelPart =
+        channelCount > 0
+          ? `បង្ហោះទៅ ${channelCount} ឆានែល ម៉ោង ${slotText} ICT`
+          : `កំណត់ម៉ោង ${slotText} ICT (មិនទាន់ភ្ជាប់ឆានែល)`;
+      const approvalPart = config.requireApproval
+        ? "ហើយរង់ចាំការយល់ព្រមពីអ្នកមុនបង្ហោះ។"
+        : "ហើយបង្ហោះដោយស្វ័យប្រវត្តិពេញលេញ។";
+      return `${createPart} · ${channelPart} · ${approvalPart}`;
+    }
+
+    const createPart = config.autoGenEnabled
+      ? `Creates ${dailyCount} Khmer ${formatName} video${dailyCount > 1 ? "s" : ""}/day (${styleName})`
+      : "Schedules your manually created videos";
+    const channelPart =
+      channelCount > 0
+        ? `posts to ${channelCount} connected channel${channelCount > 1 ? "s" : ""} at ${slotText} ICT`
+        : `at ${slotText} ICT (connect a channel to publish)`;
+    const approvalPart = config.requireApproval
+      ? "and asks for your approval first."
+      : "and publishes automatically.";
+    return `${createPart}, ${channelPart}, ${approvalPart}`;
+  }, [config, connectedDestinations.length, lang]);
+
   return (
-    <div className="space-y-6">
-      {/* Header & Worker Controls */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-[#E5E7EB] pb-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs text-[#5B6270]">
-            <Bot className="h-3.5 w-3.5 text-[#2563EB]" />
-            <span>15s Background Worker · Auto-Gen Video &amp; Publishing (ICT)</span>
-          </div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#14171F]">
-            Automation &amp; Worker
-            <span className="ml-2 text-sm font-normal text-[#6B7280]">
-              ស្វ័យប្រវត្តិកម្មបង្កើត &amp; ផុសវីដេអូ
-            </span>
+    <div className="space-y-5 pb-10">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--studio-ink)] flex items-center gap-2 khmer-safe">
+            <Bot className="h-5 w-5 text-[var(--studio-primary)] shrink-0" />
+            {t("auto.title")}
           </h1>
+          <p className="text-xs text-[var(--studio-muted)] mt-1 khmer-safe">
+            {t("auto.subtitle")}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate("/research")}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#D1D5DB] bg-white hover:bg-[#F9FAFB] text-xs font-medium text-[#14171F]"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
-            AI Research
-            <ArrowRight className="h-3 w-3 text-[#6B7280]" />
-          </button>
-
-          {config && (
-            <button
-              type="button"
-              disabled={toggling}
-              onClick={() => void handleToggleEnabled()}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 ${
-                config.enabled
-                  ? "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEE2E2]"
-                  : "bg-[#16A34A] text-white hover:bg-[#15803D]"
-              }`}
-            >
-              {config.enabled ? (
-                <>
-                  <Pause className="h-3.5 w-3.5" />
-                  Pause Worker
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5" />
-                  Resume Worker
-                </>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setConfirmEmergencyStop(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold transition-colors"
-            title="Immediately halt all automated jobs and video generation"
-          >
-            <OctagonAlert className="h-3.5 w-3.5" />
-            Emergency Stop
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
-            className="p-2 rounded-md border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#4B5563]"
-            title="Refresh"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          <span className="khmer-safe">{t("common.refresh")}</span>
+        </button>
       </div>
 
-      {/* Feedback */}
       {error && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <FriendlyErrorBanner
+          rawError={error}
+          onRetry={() => void load()}
+        />
       )}
+
       {notice && (
-        <div className="flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#166534]">
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-[3px] bg-[var(--studio-success-bg)] border border-[var(--studio-success-border)] text-xs font-medium text-[var(--studio-success-ink)] khmer-safe">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{notice}</span>
         </div>
-      )}
-
-      {/* Live Auto-Gen Progress Banner */}
-      {live && (live.running || live.step === "done" || live.step === "error") && (
-        <section
-          className={`rounded-lg border px-4 py-3.5 space-y-2.5 ${
-            live.running
-              ? "bg-[#EFF6FF] border-[#BFDBFE]"
-              : live.step === "error"
-                ? "bg-[#FEF2F2] border-[#FECACA]"
-                : "bg-[#F0FDF4] border-[#BBF7D0]"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 text-xs">
-              {live.running ? (
-                <Loader2 className="h-4 w-4 animate-spin text-[#2563EB] shrink-0" />
-              ) : live.step === "error" ? (
-                <XCircle className="h-4 w-4 text-[#DC2626] shrink-0" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
-              )}
-              <div>
-                <span className="font-semibold text-[#14171F] capitalize">
-                  Auto-Video Worker: {live.step || "running"}
-                </span>
-                {live.topic && (
-                  <span className="ml-2 text-[#374151]">· {live.topic}</span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-[11px]">
-              {live.projectSlug && (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/projects/${live.projectSlug}`)}
-                  className="font-mono text-[#1D4ED8] hover:underline"
-                >
-                  {live.projectSlug}
-                </button>
-              )}
-              {jobLog && (
-                <button
-                  type="button"
-                  onClick={() => setShowLog((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#D1D5DB] bg-white text-[#374151]"
-                >
-                  <Terminal className="h-3 w-3" />
-                  {showLog ? "Hide Log" : "View Log"}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {live.lastError && (
-            <div className="text-xs text-[#991B1B]">{live.lastError}</div>
-          )}
-
-          {showLog && jobLog && (
-            <pre className="p-3 rounded-md bg-[#14171F] text-[#E5E7EB] text-[11px] font-mono max-h-48 overflow-auto whitespace-pre-wrap">
-              {jobLog}
-            </pre>
-          )}
-        </section>
       )}
 
       {loading || !config ? (
         <AutomationPageSkeleton />
       ) : (
         <>
-          {/* Live Status Summary Bar */}
-          <section className="bg-white border border-[#E5E7EB] rounded-lg grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E7EB]">
-            <div className="p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280]">
-                Background Worker
+          <section
+            className={`studio-card p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border ${
+              config.enabled
+                ? "border-[#BBF7D0] bg-[#F0FDF4]/60"
+                : "border-[var(--studio-border-strong)] bg-white"
+            }`}
+          >
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className={`h-10 w-10 rounded-[3px] flex items-center justify-center shrink-0 border ${
+                  config.enabled
+                    ? "bg-[#16A34A] border-[#15803D] text-white"
+                    : "bg-[var(--studio-surface-subtle)] border-[var(--studio-border-strong)] text-[var(--studio-muted)]"
+                }`}
+              >
+                {config.enabled ? (
+                  <Play className="h-4 w-4" />
+                ) : (
+                  <Pause className="h-4 w-4" />
+                )}
               </div>
-              <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    config.enabled ? "bg-[#16A34A]" : "bg-[#D97706]"
-                  }`}
-                />
-                <span className="text-[#14171F]">
-                  {config.enabled ? "Active · 15s Loop" : "Paused"}
-                </span>
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280]">
-                Auto-Generate Video
-              </div>
-              <div className="mt-1 flex items-center gap-2 text-sm font-semibold text-[#14171F]">
-                <Clapperboard className="h-3.5 w-3.5 text-[#2563EB]" />
-                {config.autoGenEnabled
-                  ? `Enabled · ${config.autoGenDailyTarget || 1}/day`
-                  : "Manual Only"}
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280]">
-                Approval &amp; ICT Slots
-              </div>
-              <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-[#14171F]">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#2563EB]" />
-                <span>
-                  {config.requireApproval ? "Manual Approval" : "Full Auto"} ·{" "}
-                  <span className="font-mono text-xs text-[#5B6270]">
-                    {config.times.join(", ")}
-                  </span>
-                </span>
-              </div>
-            </div>
-          </section>
 
-          {/* Auto-Generate Video Worker Pipeline Settings */}
-          <section className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <Clapperboard className="h-4 w-4 text-[#2563EB]" />
-                  <h2 className="text-sm font-semibold text-[#14171F]">
-                    Auto-Generate Video Worker
-                  </h2>
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-[var(--studio-ink)] khmer-safe">
+                    {config.enabled
+                      ? t("auto.statusActive")
+                      : t("auto.statusPaused")}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] text-[11px] font-medium border ${
+                      config.enabled
+                        ? "bg-white border-[#BBF7D0] text-[#15803D]"
+                        : "bg-[var(--studio-surface-subtle)] border-[var(--studio-border)] text-[var(--studio-secondary)]"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        config.enabled ? "bg-[#16A34A]" : "bg-[#D97706]"
+                      }`}
+                    />
+                    {config.enabled ? "ON" : "OFF"}
+                  </span>
                 </div>
-                <p className="text-[11px] text-[#6B7280]">
-                  Automatically researches a fresh Cambodia topic, renders an MP4 via your local studio agent, and queues it into the next ICT slot.
+
+                <p className="text-xs text-[var(--studio-secondary)] khmer-safe">
+                  {config.enabled
+                    ? t("auto.statusActiveDesc")
+                    : t("auto.statusPausedDesc")}
                 </p>
+
+                <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--studio-muted)]">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[var(--studio-ink)]">
+                    <Clock className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                    <span className="font-sans text-[var(--studio-muted)] khmer-safe">
+                      {t("auto.nextSlots")}:
+                    </span>{" "}
+                    {config.times.map(formatSlotTime).join(" · ")}
+                  </span>
+                </div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={toggling}
+                onClick={() => void handleToggleEnabled()}
+                className={`h-9 inline-flex items-center gap-1.5 px-4 rounded-[3px] text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  config.enabled
+                    ? "border border-[#FECACA] bg-white hover:bg-[#FEF2F2] text-[#B91C1C]"
+                    : "bg-[#16A34A] hover:bg-[#15803D] text-white"
+                }`}
+              >
+                {toggling ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : config.enabled ? (
+                  <Pause className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                <span className="khmer-safe">
+                  {config.enabled ? t("auto.turnOff") : t("auto.turnOn")}
+                </span>
+              </button>
 
               <button
                 type="button"
                 disabled={triggering || Boolean(live?.running)}
                 onClick={() => void handleRunAutoGenNow()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold disabled:opacity-50"
+                className="h-9 inline-flex items-center gap-1.5 px-4 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 {triggering || live?.running ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                {live?.running ? "Generating Video..." : "Run Auto-Gen Now"}
+                <span className="khmer-safe">
+                  {live?.running ? t("auto.runningNow") : t("auto.runOnce")}
+                </span>
               </button>
             </div>
+          </section>
 
-            <div className="p-4 space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F3F4F6]">
-                <label className="inline-flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(config.autoGenEnabled)}
-                    onChange={(e) =>
-                      setConfig({ ...config, autoGenEnabled: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded border-[#D1D5DB]"
-                  />
-                  <span>
-                    <strong className="text-[#14171F]">
-                      Enable daily autonomous video generation
-                    </strong>
-                    <span className="block text-[11px] text-[#6B7280]">
-                      Runs automatically when Background Worker is Active (respects weekday/weekend preset).
+          {live && (live.running || live.step === "done" || live.step === "error") && (
+            <section
+              className={`rounded-[3px] border px-4 py-3.5 space-y-2.5 ${
+                live.running
+                  ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-indigo-border)]"
+                  : live.step === "error"
+                    ? "bg-[var(--studio-danger-bg)] border-[var(--studio-danger-border)]"
+                    : "bg-[var(--studio-success-bg)] border-[var(--studio-success-border)]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 text-xs">
+                  {live.running ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--studio-primary)] shrink-0" />
+                  ) : live.step === "error" ? (
+                    <XCircle className="h-4 w-4 text-[var(--studio-danger-ink)] shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 text-[var(--studio-success-ink)] shrink-0" />
+                  )}
+                  <div>
+                    <span className="font-semibold text-[var(--studio-ink)] capitalize">
+                      {live.step || "running"}
                     </span>
-                  </span>
-                </label>
+                    {live.topic && (
+                      <span className="ml-2 text-[var(--studio-secondary)]">
+                        · {live.topic}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-                <label className="inline-flex items-center gap-2 cursor-pointer text-[#374151]">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(config.autoGenScheduleAfter)}
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        autoGenScheduleAfter: e.target.checked,
-                      })
-                    }
-                    className="rounded border-[#D1D5DB]"
-                  />
-                  <span>Auto-schedule rendered MP4 to next ICT slot</span>
-                </label>
+                <div className="flex items-center gap-2 text-xs">
+                  {live.projectSlug && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/projects/${live.projectSlug}`)}
+                      className="font-mono text-[var(--studio-primary)] hover:underline"
+                    >
+                      {live.projectSlug}
+                    </button>
+                  )}
+                  {jobLog && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTerminal((v) => !v)}
+                      className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[11px] font-medium text-[var(--studio-ink)]"
+                    >
+                      <Terminal className="h-3 w-3" />
+                      {showTerminal ? t("error.hideDetails") : t("error.showDetails")}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                <label className="md:col-span-6 block space-y-1">
-                  <span className="text-[11px] font-medium text-[#374151]">
-                    Cambodia Topic Niche
+              {live.lastError && (
+                <div className="text-xs text-[var(--studio-danger-ink)]">
+                  {live.lastError}
+                </div>
+              )}
+
+              {showTerminal && jobLog && (
+                <pre className="p-3 rounded-[3px] bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono max-h-48 overflow-auto whitespace-pre-wrap">
+                  {jobLog}
+                </pre>
+              )}
+            </section>
+          )}
+
+          <section className="studio-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-start gap-3">
+              <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-primary)] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                1
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--studio-ink)] flex items-center gap-1.5 khmer-safe">
+                  <Clapperboard className="h-4 w-4 text-[var(--studio-primary)]" />
+                  {t("auto.step1Title")}
+                </h2>
+                <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                  {t("auto.step1Desc")}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <label className="flex items-start justify-between gap-4 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                    {t("auto.dailyGenLabel")}
+                  </div>
+                  <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                    {t("auto.dailyGenHint")}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.autoGenEnabled)}
+                  onChange={(e) =>
+                    setConfig({ ...config, autoGenEnabled: e.target.checked })
+                  }
+                  className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
+                />
+              </label>
+
+              <div className="space-y-2">
+                <label className="block space-y-1">
+                  <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("auto.topicLabel")}
                   </span>
                   <input
                     type="text"
@@ -581,21 +647,42 @@ export const AutomationPage: React.FC = () => {
                     onChange={(e) =>
                       setConfig({ ...config, autoGenNiche: e.target.value })
                     }
-                    placeholder="e.g. Khmer tech, AI tools, coding comedy & digital safety"
-                    className="w-full px-3 py-2 rounded-md border border-[#D1D5DB] focus:outline-none focus:border-[#2563EB]"
+                    placeholder={t("auto.topicPlaceholder")}
+                    className="w-full h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
                   />
                 </label>
 
-                <label className="md:col-span-3 block space-y-1">
-                  <span className="text-[11px] font-medium text-[#374151]">
-                    Visual Style
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_NICHES.map((niche) => (
+                    <button
+                      key={niche}
+                      type="button"
+                      onClick={() =>
+                        setConfig({ ...config, autoGenNiche: niche })
+                      }
+                      className={`h-7 px-2.5 rounded-[3px] border text-[11px] transition-colors ${
+                        config.autoGenNiche === niche
+                          ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-indigo-border)] text-[var(--studio-indigo-ink)] font-medium"
+                          : "bg-white border-[var(--studio-border)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                      }`}
+                    >
+                      + {niche}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <label className="block space-y-1.5">
+                  <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("auto.styleLabel")}
                   </span>
                   <select
                     value={config.autoGenStyle || "AI recommendation"}
                     onChange={(e) =>
                       setConfig({ ...config, autoGenStyle: e.target.value })
                     }
-                    className="w-full px-2.5 py-2 rounded-md border border-[#D1D5DB] bg-white focus:outline-none focus:border-[#2563EB]"
+                    className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
                   >
                     {AUTO_GEN_STYLES.map((st) => (
                       <option key={st.id} value={st.id}>
@@ -605,261 +692,478 @@ export const AutomationPage: React.FC = () => {
                   </select>
                 </label>
 
-                <label className="md:col-span-3 block space-y-1">
-                  <span className="text-[11px] font-medium text-[#374151]">
-                    Videos / Day &amp; Format
+                <div className="space-y-1.5">
+                  <span className="block font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("auto.perDayLabel")}
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <select
-                      value={config.autoGenDailyTarget || 1}
-                      onChange={(e) =>
-                        setConfig({
-                          ...config,
-                          autoGenDailyTarget: Number(e.target.value),
-                        })
-                      }
-                      className="px-2 py-2 rounded-md border border-[#D1D5DB] bg-white focus:outline-none focus:border-[#2563EB]"
-                    >
-                      <option value={1}>1 / day</option>
-                      <option value={2}>2 / day</option>
-                    </select>
-                    <select
-                      value={config.autoGenFormat || "9:16"}
-                      onChange={(e) =>
-                        setConfig({ ...config, autoGenFormat: e.target.value })
-                      }
-                      className="px-2 py-2 rounded-md border border-[#D1D5DB] bg-white focus:outline-none focus:border-[#2563EB]"
-                    >
-                      <option value="9:16">9:16 Reel</option>
-                      <option value="16:9">16:9 Wide</option>
-                    </select>
+                    {[1, 2].map((count) => {
+                      const active = (config.autoGenDailyTarget || 1) === count;
+                      return (
+                        <button
+                          key={count}
+                          type="button"
+                          onClick={() =>
+                            setConfig({ ...config, autoGenDailyTarget: count })
+                          }
+                          className={`h-9 rounded-[3px] border text-xs font-medium transition-colors ${
+                            active
+                              ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)]"
+                              : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                          }`}
+                        >
+                          {count} / day
+                        </button>
+                      );
+                    })}
                   </div>
-                </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("auto.formatLabel")}
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { id: "9:16", label: "9:16 Reel" },
+                      { id: "16:9", label: "16:9 Wide" },
+                    ].map((fmt) => {
+                      const active = (config.autoGenFormat || "9:16") === fmt.id;
+                      return (
+                        <button
+                          key={fmt.id}
+                          type="button"
+                          onClick={() =>
+                            setConfig({ ...config, autoGenFormat: fmt.id })
+                          }
+                          className={`h-9 rounded-[3px] border text-xs font-medium transition-colors ${
+                            active
+                              ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)]"
+                              : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                          }`}
+                        >
+                          {fmt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
           </section>
 
-          {/* Cambodia Posting Presets Matrix */}
-          <section className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E5E7EB] flex items-center justify-between">
+          <section className="studio-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-start gap-3">
+              <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-primary)] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                2
+              </span>
               <div>
-                <h2 className="text-sm font-semibold text-[#14171F]">
-                  Cambodia Posting Presets
+                <h2 className="text-sm font-semibold text-[var(--studio-ink)] flex items-center gap-1.5 khmer-safe">
+                  <CalendarClock className="h-4 w-4 text-[var(--studio-primary)]" />
+                  {t("auto.step2Title")}
                 </h2>
-                <p className="text-[11px] text-[#6B7280]">
-                  Select a schedule rhythm aligned with Phnom Penh peak engagement hours.
+                <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                  {t("auto.step2Desc")}
                 </p>
               </div>
-              <span className="text-[11px] font-mono text-[#6B7280] inline-flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                Asia/Phnom_Penh
-              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-[#E5E7EB]">
-              {PRESETS.map((preset) => {
-                const active = config.preset === preset.id;
-                return (
+            <div className="p-5 space-y-5 text-xs">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("auto.scheduleLabel")}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--studio-muted)]">
+                    Asia/Phnom_Penh
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {SCHEDULE_OPTIONS.map((opt) => {
+                    const active = config.preset === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => applyScheduleOption(opt)}
+                        className={`p-3.5 rounded-[3px] border text-left transition-colors flex flex-col justify-between gap-2 ${
+                          active
+                            ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
+                            : "bg-white border-[var(--studio-border-strong)] hover:bg-[var(--studio-surface-subtle)]"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                              {lang === "km" ? opt.labelKm : opt.labelEn}
+                            </span>
+                            {active && (
+                              <Check className="h-3.5 w-3.5 text-[var(--studio-primary)] shrink-0" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[var(--studio-secondary)] khmer-safe">
+                            {lang === "km" ? opt.descKm : opt.descEn}
+                          </p>
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--studio-primary)]">
+                          {opt.times.map(formatSlotTime).join(" · ")}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-4 border-t border-[var(--studio-border)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("auto.channelsLabel")} ({connectedDestinations.length})
+                  </span>
                   <button
-                    key={preset.id}
                     type="button"
-                    onClick={() => applyPreset(preset)}
-                    className={`p-4 text-left transition-colors flex flex-col justify-between gap-2 ${
-                      active
-                        ? "bg-[#F8FAFF] ring-1 ring-inset ring-[#2563EB]"
-                        : "bg-white hover:bg-[#FAFAF8]"
-                    }`}
+                    onClick={() => navigate("/accounts")}
+                    className="text-xs font-medium text-[var(--studio-primary)] hover:underline khmer-safe"
                   >
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#14171F]">
-                          {preset.label}
-                        </span>
-                        {active && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#1D4ED8]">
-                            <Check className="h-3 w-3" />
-                            Selected
-                          </span>
-                        )}
+                    {t("auto.manageChannels")} →
+                  </button>
+                </div>
+
+                {connectedDestinations.length === 0 ? (
+                  <div className="p-4 rounded-[3px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-surface-subtle)] flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {t("auto.noChannelsTitle")}
                       </div>
-                      <div className="text-[11px] text-[#5B6270]">
-                        {preset.khmer}
-                      </div>
-                      <p className="text-[11px] text-[#6B7280] leading-snug pt-0.5">
-                        {preset.desc}
+                      <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                        {t("auto.noChannelsDesc")}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] font-mono text-[#374151] pt-1">
-                      <span>{preset.times.join(" / ")} ICT</span>
-                      <span className="text-[10px] font-sans text-[#6B7280]">
-                        {preset.requireApproval ? "Approval" : "Auto"}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/accounts")}
+                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span className="khmer-safe">{t("auto.connectChannel")}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {connectedDestinations.map((dest) => (
+                      <div
+                        key={dest.id}
+                        className="h-8 inline-flex items-center gap-2 px-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)]"
+                      >
+                        <PlatformIcon platform={dest.platform} size={14} />
+                        <span>{dest.name}</span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-            {/* Policy Controls Bar */}
-            <div className="px-4 py-3.5 border-t border-[#E5E7EB] bg-[#FAFAF8] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-4 text-xs">
-                <label className="inline-flex items-center gap-2 text-[#14171F] cursor-pointer">
+              <div className="pt-4 border-t border-[var(--studio-border)]">
+                <label className="flex items-start justify-between gap-4 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldCheck className="h-4 w-4 text-[var(--studio-primary)] shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {t("auto.approvalLabel")}
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                        {config.requireApproval
+                          ? t("auto.approvalHintOn")
+                          : t("auto.approvalHintOff")}
+                      </div>
+                    </div>
+                  </div>
                   <input
                     type="checkbox"
                     checked={config.requireApproval}
                     onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        requireApproval: e.target.checked,
-                      })
+                      setConfig({ ...config, requireApproval: e.target.checked })
                     }
-                    className="rounded border-[#D1D5DB]"
+                    className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
                   />
-                  <span>Require manual approval before publishing</span>
-                </label>
-
-                <label className="inline-flex items-center gap-2">
-                  <span className="text-[#5B6270]">Default Group:</span>
-                  <select
-                    value={config.defaultGroupId}
-                    onChange={(e) =>
-                      setConfig({ ...config, defaultGroupId: e.target.value })
-                    }
-                    className="px-2.5 py-1.5 rounded-md border border-[#D1D5DB] bg-white text-xs text-[#14171F] focus:outline-none focus:border-[#2563EB]"
-                  >
-                    <option value="">All Enabled Accounts</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} ({g.destinationIds.length})
-                      </option>
-                    ))}
-                  </select>
                 </label>
               </div>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSave()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#14171F] hover:bg-[#272B36] text-white text-xs font-semibold disabled:opacity-50 shrink-0"
-              >
-                {saving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Save className="h-3.5 w-3.5" />
-                )}
-                {saving ? "Saving..." : "Save Policy"}
-              </button>
             </div>
           </section>
 
-          {/* Execution History */}
-          <section className="bg-white border border-[#E5E7EB] rounded-lg overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2">
+          <section className="studio-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-start gap-3">
+              <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-primary)] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                3
+              </span>
               <div>
-                <h2 className="text-sm font-semibold text-[#14171F]">
-                  Execution History
+                <h2 className="text-sm font-semibold text-[var(--studio-ink)] khmer-safe">
+                  {t("auto.step3Title")}
                 </h2>
-                <p className="text-[11px] text-[#6B7280]">
-                  Auto-video runs, worker actions, and AI research logs recorded in SQLite.
+                <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                  {t("auto.step3Desc")}
                 </p>
-              </div>
-
-              <div className="inline-flex rounded-md border border-[#E5E7EB] p-0.5 bg-[#F9FAFB] text-[11px]">
-                {(
-                  [
-                    { id: "all", label: "All" },
-                    { id: "auto_video", label: "Auto Video" },
-                    { id: "research", label: "Research" },
-                    { id: "completed", label: "Success" },
-                    { id: "failed", label: "Failed" },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setHistoryFilter(f.id)}
-                    className={`px-2.5 py-1 rounded font-medium ${
-                      historyFilter === f.id
-                        ? "bg-white text-[#14171F] shadow-2xs"
-                        : "text-[#6B7280] hover:text-[#14171F]"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
               </div>
             </div>
 
-            {filteredRuns.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[#6B7280]">
-                No automation runs match this filter yet.
+            <div className="p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="p-3.5 rounded-[3px] bg-[var(--studio-indigo-soft)]/70 border border-[var(--studio-indigo-border)] text-xs text-[var(--studio-indigo-ink)] flex-1 khmer-safe leading-relaxed">
+                {planSummary}
               </div>
-            ) : (
-              <div className="divide-y divide-[#F3F4F6]">
-                {filteredRuns.slice(0, 20).map((run) => {
-                  const ok = run.status === "completed" || run.status === "ok";
-                  return (
-                    <div
-                      key={run.id}
-                      className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-[#FAFAF8]"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#F3F4F6] text-[#374151]">
-                            {run.runType}
-                          </span>
-                          <span className="font-medium text-[#14171F] truncate">
-                            {run.topic || run.campaignId || "Scheduled run"}
-                          </span>
-                          {run.projectSlug && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                navigate(`/projects/${run.projectSlug}`)
-                              }
-                              className="text-[11px] font-mono text-[#2563EB] hover:underline shrink-0"
-                            >
-                              {run.projectSlug}
-                            </button>
-                          )}
-                        </div>
-                        {run.errorMessage && (
-                          <div className="text-[11px] text-[#B91C1C]">
-                            {run.errorMessage}
-                          </div>
-                        )}
-                      </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-[11px] font-mono text-[#6B7280]">
-                          {formatICT(run.startedAt)} ICT
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium ${
-                            ok
-                              ? "bg-[#F0FDF4] text-[#15803D]"
-                              : "bg-[#FEF2F2] text-[#B91C1C]"
-                          }`}
+              <div className="flex items-center gap-3 shrink-0">
+                <span
+                  className={`text-xs font-medium khmer-safe ${
+                    hasUnsavedChanges
+                      ? "text-[#B45309]"
+                      : "text-[var(--studio-muted)]"
+                  }`}
+                >
+                  {hasUnsavedChanges ? t("auto.unsaved") : t("auto.saved")}
+                </span>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave()}
+                  className="h-9 inline-flex items-center gap-1.5 px-5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  {saving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  <span className="khmer-safe">
+                    {saving ? t("auto.savingBtn") : t("auto.saveBtn")}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section className="studio-card overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              aria-expanded={advancedOpen}
+              className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--studio-surface-subtle)] transition-colors"
+            >
+              <div className="flex items-start gap-2.5">
+                <SlidersHorizontal className="h-4 w-4 text-[var(--studio-muted)] shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                    {t("auto.advancedTitle")}
+                  </div>
+                  <div className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                    {t("auto.advancedDesc")}
+                  </div>
+                </div>
+              </div>
+              {advancedOpen ? (
+                <ChevronDown className="h-4 w-4 text-[var(--studio-muted)] shrink-0" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-[var(--studio-muted)] shrink-0" />
+              )}
+            </button>
+
+            {advancedOpen && (
+              <div className="px-5 py-4 border-t border-[var(--studio-border)] space-y-4 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="flex items-center gap-2.5 p-3 rounded-[3px] border border-[var(--studio-border)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(config.autoGenScheduleAfter)}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          autoGenScheduleAfter: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)]"
+                    />
+                    <span className="text-[var(--studio-ink)] khmer-safe">
+                      {t("auto.autoScheduleLabel")}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center justify-between gap-3 p-3 rounded-[3px] border border-[var(--studio-border)]">
+                    <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                      {t("auto.groupLabel")}
+                    </span>
+                    <select
+                      value={config.defaultGroupId}
+                      onChange={(e) =>
+                        setConfig({ ...config, defaultGroupId: e.target.value })
+                      }
+                      className="h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
+                    >
+                      <option value="">{t("auto.allChannels")}</option>
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name} ({g.destinationIds.length})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/research")}
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                    <span className="khmer-safe">{t("auto.openResearch")}</span>
+                    <ArrowRight className="h-3 w-3 text-[var(--studio-muted)]" />
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                      {t("auto.emergencyHint")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmEmergencyStop(true)}
+                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold"
+                    >
+                      <OctagonAlert className="h-3.5 w-3.5" />
+                      <span className="khmer-safe">{t("auto.emergencyStop")}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="studio-card overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setLogsOpen((v) => !v)}
+              aria-expanded={logsOpen}
+              className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--studio-surface-subtle)] transition-colors"
+            >
+              <div className="flex items-start gap-2.5">
+                <Terminal className="h-4 w-4 text-[var(--studio-muted)] shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-semibold text-[var(--studio-ink)] flex items-center gap-2 khmer-safe">
+                    {t("auto.logsTitle")}
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] text-[11px] font-mono text-[var(--studio-secondary)]">
+                      {runs.length}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                    {t("auto.logsDesc")}
+                  </div>
+                </div>
+              </div>
+              {logsOpen ? (
+                <ChevronDown className="h-4 w-4 text-[var(--studio-muted)] shrink-0" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-[var(--studio-muted)] shrink-0" />
+              )}
+            </button>
+
+            {logsOpen && (
+              <div className="border-t border-[var(--studio-border)]">
+                <div className="px-5 py-2.5 bg-[var(--studio-surface-subtle)] border-b border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex rounded-[3px] border border-[var(--studio-border)] p-0.5 bg-white text-[11px]">
+                    {(
+                      [
+                        { id: "all", label: "All" },
+                        { id: "auto_video", label: "Auto Video" },
+                        { id: "research", label: "Research" },
+                        { id: "completed", label: "Success" },
+                        { id: "failed", label: "Failed" },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setHistoryFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-[2px] font-medium ${
+                          historyFilter === f.id
+                            ? "bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)]"
+                            : "text-[var(--studio-muted)] hover:text-[var(--studio-ink)]"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredRuns.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-[var(--studio-muted)] khmer-safe">
+                    {t("auto.noRuns")}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--studio-border)]">
+                    {filteredRuns.slice(0, 20).map((run) => {
+                      const ok =
+                        run.status === "completed" || run.status === "ok";
+                      return (
+                        <div
+                          key={run.id}
+                          className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-[var(--studio-surface-subtle)]/60"
                         >
-                          {ok ? (
-                            <CheckCircle2 className="h-3 w-3" />
-                          ) : (
-                            <XCircle className="h-3 w-3" />
-                          )}
-                          {run.status}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] text-[var(--studio-secondary)]">
+                                {run.runType}
+                              </span>
+                              <span className="font-medium text-[var(--studio-ink)] truncate">
+                                {run.topic || run.campaignId || "Scheduled run"}
+                              </span>
+                              {run.projectSlug && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    navigate(`/projects/${run.projectSlug}`)
+                                  }
+                                  className="text-[11px] font-mono text-[var(--studio-primary)] hover:underline shrink-0"
+                                >
+                                  {run.projectSlug}
+                                </button>
+                              )}
+                            </div>
+                            {run.errorMessage && (
+                              <div className="text-[11px] text-[var(--studio-danger-ink)]">
+                                {run.errorMessage}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span className="text-[11px] font-mono text-[var(--studio-muted)]">
+                              {formatICT(run.startedAt)} ICT
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] text-[10px] font-medium ${
+                                ok
+                                  ? "bg-[var(--studio-success-bg)] text-[var(--studio-success-ink)]"
+                                  : "bg-[var(--studio-danger-bg)] text-[var(--studio-danger-ink)]"
+                              }`}
+                            >
+                              {ok ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <XCircle className="h-3 w-3" />
+                              )}
+                              {run.status}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </section>
         </>
       )}
 
-      {/* Emergency Stop Confirmation Modal */}
       {confirmEmergencyStop && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
@@ -877,31 +1181,31 @@ export const AutomationPage: React.FC = () => {
                 >
                   Trigger Emergency Stop?
                 </h3>
-                <p className="text-[11px] text-[#B91C1C]">
+                <p className="text-[11px] text-[#B91C1C] khmer-safe">
                   បញ្ឈប់ស្វ័យប្រវត្តិកម្មទាំងអស់ជាបន្ទាន់
                 </p>
               </div>
             </div>
 
-            <div className="px-5 py-4 space-y-2.5 text-xs text-[#374151]">
+            <div className="px-5 py-4 space-y-2.5 text-xs text-[var(--studio-secondary)]">
               <p>This will immediately:</p>
-              <ul className="list-disc pl-5 space-y-1 text-[#4B5563]">
-                <li>Pause the 15s background publishing worker.</li>
-                <li>Disable daily autonomous video generation.</li>
-                <li>Cancel any currently running local video generation job.</li>
-                <li>Enforce manual approval for all future scheduled posts.</li>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>Pause Autopilot background publishing.</li>
+                <li>Turn off daily automatic video generation.</li>
+                <li>Cancel any currently running local video render.</li>
+                <li>Turn on manual approval for all future scheduled posts.</li>
               </ul>
-              <p className="text-[11px] text-[#6B7280] pt-1">
+              <p className="text-[11px] text-[var(--studio-muted)] pt-1">
                 Already published posts and saved projects will not be deleted.
               </p>
             </div>
 
-            <div className="px-5 py-3 bg-[#F9FAFB] border-t border-[#E5E7EB] flex items-center justify-end gap-2">
+            <div className="px-5 py-3 bg-[var(--studio-surface-subtle)] border-t border-[var(--studio-border)] flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={stoppingEmergency}
                 onClick={() => setConfirmEmergencyStop(false)}
-                className="px-3.5 py-1.5 rounded-md border border-[#D1D5DB] bg-white hover:bg-[#F3F4F6] text-xs font-medium text-[#374151] disabled:opacity-50"
+                className="h-8 px-3.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -909,7 +1213,7 @@ export const AutomationPage: React.FC = () => {
                 type="button"
                 disabled={stoppingEmergency}
                 onClick={() => void handleEmergencyStop()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold disabled:opacity-50"
+                className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-[3px] bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold disabled:opacity-50"
               >
                 {stoppingEmergency ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

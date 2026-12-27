@@ -74,7 +74,7 @@ function interpretError(raw: string): ParsedFriendlyError {
       titleEn: "Channel token or key could not be verified",
       titleKm: "មិនអាចផ្ទៀងផ្ទាត់ Token ឬ API Key បានទេ",
       hintEn: "Open Settings & Setup to update your token and click Test Connection before saving.",
-      hintKm: "បើកការកំណត់ ដើម្បីកែប្រែ Token រួចចុច តេស្តការភ្ជាប់ មុនពេលរក្សាទុក។",
+      hintKm: "បើកការកំណត់ និងដំឡើង ដើម្បីកែប្រែ Token រួចចុច តេស្តការភ្ជាប់ មុនពេលរក្សាទុក។",
       action: "settings",
     };
   }

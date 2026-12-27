@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -89,6 +90,35 @@ func (a *DesktopApp) startup(ctx context.Context) {
 		time.Sleep(6 * time.Second)
 		a.checkBackgroundUpdate()
 	}()
+}
+
+func (a *DesktopApp) domReady(ctx context.Context) {
+	a.ctx = ctx
+	go func() {
+		client := &http.Client{Timeout: 800 * time.Millisecond}
+		for i := 0; i < 60; i++ {
+			resp, err := client.Get(a.studioURL + "/api/settings")
+			if err == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 500 {
+					js := fmt.Sprintf(
+						"if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') { window.location.replace(%q); }",
+						a.studioURL,
+					)
+					wailsRuntime.WindowExecJS(ctx, js)
+					return
+				}
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	}()
+}
+
+func (a *DesktopApp) OpenStudio() {
+	if a.ctx == nil {
+		return
+	}
+	wailsRuntime.WindowExecJS(a.ctx, fmt.Sprintf("window.location.replace(%q);", a.studioURL))
 }
 
 func (a *DesktopApp) showWindow() {

@@ -316,6 +316,15 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
       </nav>
 
       <div className="p-2.5 border-t border-[var(--studio-border)] space-y-1.5">
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={refreshing}
+          className="w-full min-h-8 py-1 flex items-center justify-center gap-2 px-3 text-xs font-medium text-center rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] transition-colors disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          <span className="khmer-safe">{t("nav.sync")}</span>
+        </button>
         <NavLink
           to={FOOTER_SETTINGS_NAV.to}
           className={({ isActive }) =>
@@ -329,15 +338,6 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
           <Settings className="h-4 w-4 shrink-0 text-[#4F46E5]" />
           <span className="khmer-safe">{t(FOOTER_SETTINGS_NAV.labelKey)}</span>
         </NavLink>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          className="w-full min-h-8 py-1 flex items-center justify-center gap-2 px-3 text-xs font-medium text-center rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] transition-colors disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          <span className="khmer-safe">{t("nav.sync")}</span>
-        </button>
       </div>
     </>
   );
