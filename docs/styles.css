@@ -357,16 +357,17 @@ a:hover {
   font-weight: 600;
 }
 
-/* Reading column */
+/* Reading column — full width */
 .main-wrap {
   min-width: 0;
-  padding: 40px 56px 96px;
+  padding: 28px 32px 72px;
   background: var(--bg);
 }
 
 .article {
-  max-width: 720px;
-  margin: 0 auto;
+  max-width: none;
+  width: 100%;
+  margin: 0;
 }
 
 .mobile-toc {
