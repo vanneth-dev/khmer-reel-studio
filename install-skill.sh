@@ -12,6 +12,7 @@ Usage: ./install-skill.sh [option]
 Options:
   (no args)          Link all skills in skills/*/ to detected agents
   --link             Same as no arguments
+  --check            Verify symlinks, broken markdown links, and SKILL.md sizes
   --clip [skill]     Copy a skill's SKILL.md to clipboard (default: khmer-video)
   --copy [skill]     Alias for --clip
   -h, --help         Show this help
@@ -44,8 +45,70 @@ copy_to_clipboard() {
   fi
 }
 
+check_skills() {
+  local status=0
+  echo "=== Skill Symlink Status ==="
+  local candidates=(
+    "$HOME/.agents/skills"
+    "$HOME/.gemini/config/skills"
+    "$HOME/.claude/skills"
+    "$HOME/.codex/skills"
+  )
+  for d in "$SKILLS_ROOT"/*; do
+    [[ -d "$d" && -f "$d/SKILL.md" ]] || continue
+    local sname
+    sname="$(basename "$d")"
+    local sz
+    sz="$(wc -c < "$d/SKILL.md" | tr -d ' ')"
+    echo "  $sname/SKILL.md (${sz} bytes)"
+    for target_root in "${candidates[@]}"; do
+      [[ -d "$target_root" ]] || continue
+      local dest="$target_root/$sname"
+      if [[ -L "$dest" && "$dest" -ef "$d" ]]; then
+        echo "    [OK] $dest"
+      elif [[ -e "$dest" || -L "$dest" ]]; then
+        echo "    [STALE] $dest (run ./install-skill.sh to relink)"
+        status=1
+      else
+        echo "    [MISSING] $dest (run ./install-skill.sh to link)"
+        status=1
+      fi
+    done
+  done
+
+  echo "=== Markdown Link & Script Health ==="
+  python3 - "$SKILLS_ROOT" <<'PYEOF' || status=1
+import os, re, sys
+root = sys.argv[1]
+link_re = re.compile(r'\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)')
+broken = []
+for dirpath, _, filenames in os.walk(root):
+    if "__pycache__" in dirpath:
+        continue
+    for fn in filenames:
+        if not fn.endswith(".md"):
+            continue
+        full = os.path.join(dirpath, fn)
+        text = open(full, encoding="utf-8", errors="ignore").read()
+        for m in link_re.finditer(text):
+            target = m.group(1).strip()
+            if target.startswith(("http://", "https://", "mailto:", "file://")):
+                continue
+            resolved = os.path.normpath(os.path.join(os.path.dirname(full), target))
+            if not os.path.exists(resolved):
+                broken.append((os.path.relpath(full, root), target))
+if broken:
+    for rel, tgt in broken:
+        print(f"  [BROKEN LINK] {rel} -> {tgt}")
+    sys.exit(1)
+print("  [OK] Zero broken internal markdown links across skills/")
+PYEOF
+  exit "$status"
+}
+
 case "${1:-}" in
   ""|--link) ;;
+  --check) check_skills ;;
   --clip|--copy) copy_to_clipboard "${2:-$DEFAULT_CLIP_SKILL}"; exit 0 ;;
   -h|--help) usage; exit 0 ;;
   *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -107,4 +170,4 @@ for skill_src in "${SKILL_DIRS[@]}"; do
   done
 done
 
-echo "Done! Linked ${#SKILL_DIRS[@]} skills. Run './install-skill.sh --clip <skill-name>' for Web Chatbots."
+echo "Done! Linked ${#SKILL_DIRS[@]} skills. Run './install-skill.sh --check' to verify health."

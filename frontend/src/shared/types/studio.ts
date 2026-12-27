@@ -836,6 +836,31 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     ],
     exampleProjectSlugs: [],
   },
+  {
+    id: "raw-footage-edit",
+    number: 12,
+    code: "T7",
+    category: "classic",
+    defaultFormat: "9:16",
+    defaultDuration: "30-45s",
+    accentColor: "#14B8A6",
+    name: "Raw Footage Edit & Repurpose",
+    khmerLabel: "កាត់តវីដេអូដើម & កាត់ 16:9 ទៅ Reels",
+    engine: "Transcript EDL + FFmpeg",
+    summary: "Transcript-first raw footage cuts (remove fillers/silence, 30ms crossfades) or repurpose 16:9 YouTube clips into 9:16 Reels.",
+    khmerSummary:
+      "កាត់តវីដេអូថតផ្ទាល់ ឬ Screen Recording ដោយកាត់ពាក្យអឺ-អាំ និងចន្លោះស្ងាត់ដោយស្វ័យប្រវត្តិ (30ms fade) ឬកាត់វីដេអូ YouTube 16:9 ទៅជា Reels/Shorts 9:16។",
+    bestFor: "Talking-head cleanup, screen recordings, YouTube-to-Reels clips",
+    khmerBestFor: "កាត់តវីដេអូនិយាយផ្ទាល់, Screen Recording, កាត់ឈុតខ្លីពី YouTube ទៅ Reels",
+    visualPreviewHint: "កាត់តាម Transcript EDL · លុបចន្លោះស្ងាត់ + 30ms Fade · កាត់ 16:9 → 9:16",
+    speedHint: "Fast (~15–30s)",
+    exampleTopics: [
+      "កាត់តវីដេអូនិយាយផ្ទាល់ លុបចន្លោះស្ងាត់ និងដាក់អក្សររត់ខ្មែរ",
+      "កាត់ឈុតខ្លី ៤៥ វិនាទី ពីវីដេអូ YouTube ទៅជា Facebook Reels 9:16",
+      "កាត់ត Screen Recording បង្រៀនកូដ ឱ្យរហ័ស និងច្បាស់",
+    ],
+    exampleProjectSlugs: [],
+  },
 ];
 
 export function formatBytes(bytes: number): string {

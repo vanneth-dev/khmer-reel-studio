@@ -28,6 +28,7 @@ import {
   getVideoJob,
   startVideoJob,
 } from "../services/videoService";
+import { getStyleIcon, StyleThumbnail } from "./StyleVisualBadge";
 
 const FORMAT_OPTIONS: SelectOption[] = [
   { value: "9:16", label: "9:16 Shorts / Reels" },
@@ -49,7 +50,7 @@ const CATEGORY_TABS: { id: CategoryFilter; label: string }[] = [
   { id: "all", label: "ទាំងអស់" },
   { id: "reels", label: "Reels (R1–R8)" },
   { id: "youtube", label: "YouTube វែង (Y1–Y14)" },
-  { id: "classic", label: "Tools & Classic (T1–T6)" },
+  { id: "classic", label: "Tools & Classic (T1–T7)" },
 ];
 
 interface VideoStudioPageProps {
@@ -376,46 +377,47 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 max-h-[300px] overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 max-h-[360px] overflow-y-auto pr-0.5">
           {filteredStyles.map((style) => {
             const active = style.id === selectedStyleId;
             const styleExamples = examplesByStyleId.get(style.id) ?? [];
+            const previewThumb = styleExamples.find((p) => p.thumbnailUrl)?.thumbnailUrl;
             return (
               <button
                 key={style.id}
                 type="button"
                 onClick={() => handleSelectStyle(style)}
-                className={`p-2 rounded-[3px] border text-left transition-colors ${
+                className={`p-2 rounded-[3px] border text-left transition-colors flex items-center gap-2.5 ${
                   active
                     ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
                     : "bg-white border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
                 }`}
               >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: style.accentColor }}
-                    />
-                    <span className="text-[11px] font-semibold text-[var(--studio-ink)]">
-                      {style.code}
-                    </span>
-                    <span className="text-[10px] text-[var(--studio-muted)]">
-                      {style.defaultFormat}
-                    </span>
+                <StyleThumbnail style={style} thumbnailUrl={previewThumb} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                        {style.code}
+                      </span>
+                      <span className="text-[10px] text-[var(--studio-muted)]">
+                        {style.defaultFormat}
+                      </span>
+                    </div>
+                    {styleExamples.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--studio-success-ink)] shrink-0">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--studio-success-ink)]" />
+                        គំរូ
+                      </span>
+                    )}
                   </div>
-                  {styleExamples.length > 0 && (
-                    <span className="text-[10px] font-medium text-[var(--studio-success-ink)] shrink-0">
-                      ● គំរូ
-                    </span>
-                  )}
+                  <div className="text-xs font-medium text-[var(--studio-ink)] truncate mt-0.5">
+                    {style.khmerLabel}
+                  </div>
+                  <p className="text-[11px] text-[var(--studio-muted)] truncate mt-0.5">
+                    {style.name}
+                  </p>
                 </div>
-                <div className="text-xs font-medium text-[var(--studio-ink)] truncate mt-1">
-                  {style.khmerLabel}
-                </div>
-                <p className="text-[11px] text-[var(--studio-muted)] truncate mt-0.5">
-                  {style.name}
-                </p>
               </button>
             );
           })}
@@ -432,6 +434,21 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           <div className="space-y-1.5 pb-2.5 border-b border-[var(--studio-border)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const SelectedIcon = getStyleIcon(selectedStyle.code);
+                  return (
+                    <span
+                      className="h-6 w-6 rounded-[3px] border inline-flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: `${selectedStyle.accentColor}18`,
+                        borderColor: `${selectedStyle.accentColor}55`,
+                        color: selectedStyle.accentColor,
+                      }}
+                    >
+                      <SelectedIcon className="h-3.5 w-3.5" />
+                    </span>
+                  );
+                })()}
                 <span className="px-2 py-0.5 text-[11px] font-semibold rounded-[3px] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] border border-[var(--studio-indigo-border)]">
                   Style {selectedStyle.code}
                 </span>
@@ -539,17 +556,8 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] p-3.5 space-y-2.5 min-h-[175px] flex flex-col justify-between">
-              <div className="flex items-center justify-between text-[11px] text-[var(--studio-muted)]">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--studio-ink)]">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: selectedStyle.accentColor }}
-                  />
-                  Style {selectedStyle.code} · {selectedStyle.defaultFormat}
-                </span>
-                <span>មិនទាន់មាន MP4 គំរូ</span>
-              </div>
+            <div className="rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] p-3 space-y-2.5 flex flex-col justify-between">
+              <StyleThumbnail style={selectedStyle} size="lg" />
               <p className="text-xs text-[var(--studio-secondary)] leading-relaxed">
                 {selectedStyle.visualPreviewHint}
               </p>

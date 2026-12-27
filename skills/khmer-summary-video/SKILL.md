@@ -57,6 +57,7 @@ Repeatable **16:9 (`1920×1080`, `30 fps`, `8–15 min`)** Khmer video productio
 - **Audio Mix:**
   - **Voiceover:** `Charon` (`km-KH`, `1.0×` calm pace), generated per chapter (`50–95s` segments) so every chapter matches its exact visual window with zero A/V drift. Normalize to `-16 LUFS`, true peak `<= -1.5 dBTP`, `48 kHz` stereo. Never use `gemini-2.5-flash-preview-tts` or silently fall back to `edge-tts`.
   - **Ambient BGM:** Warm evolving synth pad (no vocals/drums), seamlessly crossfade-looped (`8s`), leveled `~ -34 LUFS`, `2s` fade-in, `5s` fade-out. Final master limiter `<= -1.0 dBTP`, AAC `192 kbps`.
+- **Mandatory Sync & QA Gate:** Never guess caption or chapter timestamps by character count. Run `skills/khmer-video/scripts/align_captions.py` (or direct `view_file` audio listening on `~60s` chunks if rate-limited), verify pre- and post-render with `skills/khmer-video/scripts/verify_sync.py`, and pass `skills/khmer-video/scripts/qa_video.py` (validates MP4, sync, `thumbnail.png`, `< 100`-char `TITLE:` in `post.txt`, and clean `output/`) before handoff.
 
 ---
 
