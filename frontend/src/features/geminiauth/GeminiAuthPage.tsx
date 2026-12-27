@@ -29,6 +29,7 @@ import {
   deleteGeminiAccount,
   getGeminiAuthStatus,
   getGeminiLoginStatus,
+  importGeminiCookies,
   refreshGeminiAccount,
   saveGeminiEngineConfig,
   startGeminiLogin,
@@ -121,6 +122,9 @@ export const GeminiAuthPage: React.FC = () => {
   const [customBrowserPath, setCustomBrowserPath] = useState("");
   const [customObscuraPath, setCustomObscuraPath] = useState("");
   const [savingEngine, setSavingEngine] = useState(false);
+  const [cookieModalId, setCookieModalId] = useState<string | null>(null);
+  const [cookieInput, setCookieInput] = useState("");
+  const [importingCookies, setImportingCookies] = useState(false);
 
   const [assistPrompt, setAssistPrompt] = useState("");
   const [assistAccountId, setAssistAccountId] = useState("");
@@ -359,6 +363,27 @@ export const GeminiAuthPage: React.FC = () => {
       setError(extractErrorMessage(err));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleImportCookies = async (e: React.FormEvent, id: string) => {
+    e.preventDefault();
+    if (!cookieInput.trim()) return;
+    setImportingCookies(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await importGeminiCookies(id, cookieInput.trim());
+      setCookieModalId(null);
+      setCookieInput("");
+      await loadStatus();
+      setNotice(
+        "Chrome session cookies connected and verified healthy inside studio/gemini-auth.",
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setImportingCookies(false);
     }
   };
 
@@ -827,14 +852,33 @@ export const GeminiAuthPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {!status?.inDocker && (
+                      <button
+                        type="button"
+                        onClick={() => handleLogin(acc)}
+                        disabled={isBusy || !status?.browserInstalled}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+                      >
+                        <LogIn className="h-3 w-3" />
+                        {acc.status === "healthy" ? "Re-login" : "Login in Browser"}
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => handleLogin(acc)}
-                      disabled={isBusy || !status?.browserInstalled}
-                      className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+                      onClick={() => {
+                        setCookieModalId(cookieModalId === acc.id ? null : acc.id);
+                        setCookieInput("");
+                      }}
+                      disabled={isBusy}
+                      className={`h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] disabled:opacity-50 ${
+                        status?.inDocker
+                          ? "bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white"
+                          : "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                      }`}
                     >
-                      <LogIn className="h-3 w-3" />
-                      {acc.status === "healthy" ? "Re-login" : "Login in Browser"}
+                      <KeyRound className="h-3 w-3" />
+                      Connect Chrome Session
                     </button>
 
                     <button
@@ -913,6 +957,74 @@ export const GeminiAuthPage: React.FC = () => {
                     </label>
                   </div>
                 </div>
+
+                {cookieModalId === acc.id && (
+                  <form
+                    onSubmit={(e) => handleImportCookies(e, acc.id)}
+                    className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-indigo-border)] space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--studio-ink)]">
+                        Connect Your Already-Signed-In Chrome Session
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCookieModalId(null);
+                          setCookieInput("");
+                        }}
+                        className="h-5 w-5 inline-flex items-center justify-center rounded-[3px] text-[var(--studio-muted)] hover:bg-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <ol className="text-[11px] text-[var(--studio-secondary)] list-decimal list-inside space-y-0.5">
+                      <li>
+                        Open{" "}
+                        <a
+                          href="https://gemini.google.com/app"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[var(--studio-primary)] underline"
+                        >
+                          gemini.google.com/app
+                        </a>{" "}
+                        in your Chrome browser (where you are already signed in).
+                      </li>
+                      <li>
+                        Open DevTools (Cmd+Option+I) → Network tab → click any request → copy the{" "}
+                        <code className="font-mono">Cookie</code> request header (or paste Cookie-Editor JSON).
+                      </li>
+                    </ol>
+                    <textarea
+                      rows={3}
+                      value={cookieInput}
+                      onChange={(e) => setCookieInput(e.target.value)}
+                      placeholder="Paste Cookie header (e.g. __Secure-1PSID=...; __Secure-1PSIDTS=...) or Cookie-Editor JSON array"
+                      className="w-full p-2 text-[11px] font-mono rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCookieModalId(null);
+                          setCookieInput("");
+                        }}
+                        className="h-7 px-2.5 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={importingCookies || !cookieInput.trim()}
+                        className="h-7 inline-flex items-center gap-1 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        {importingCookies ? "Connecting..." : "Save & Verify Session"}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {acc.lastError && (
                   <div className="text-[11px] text-[var(--studio-danger-ink)] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] rounded-[3px] px-2.5 py-1.5">
