@@ -29,14 +29,15 @@ type cdpTarget struct {
 }
 
 type cdpCookie struct {
-	Name     string  `json:"name"`
-	Value    string  `json:"value"`
-	Domain   string  `json:"domain"`
-	Path     string  `json:"path"`
-	Expires  float64 `json:"expires"`
-	Secure   bool    `json:"secure"`
-	HTTPOnly bool    `json:"httpOnly,omitempty"`
-	SameSite string  `json:"sameSite,omitempty"`
+	Name           string  `json:"name"`
+	Value          string  `json:"value"`
+	Domain         string  `json:"domain"`
+	Path           string  `json:"path"`
+	Expires        float64 `json:"expires"`
+	ExpirationDate float64 `json:"expirationDate,omitempty"`
+	Secure         bool    `json:"secure"`
+	HTTPOnly       bool    `json:"httpOnly,omitempty"`
+	SameSite       string  `json:"sameSite,omitempty"`
 }
 
 type cdpClient struct {
@@ -575,10 +576,51 @@ func (c *cdpClient) SetCookies(ctx context.Context, cookies []cdpCookie) error {
 	if len(cookies) == 0 {
 		return nil
 	}
-	_, err := c.Call(ctx, "Network.setCookies", map[string]any{
-		"cookies": cookies,
-	})
-	return err
+	_, _ = c.Call(ctx, "Network.enable", nil)
+	var lastErr error
+	for _, ck := range cookies {
+		name := strings.TrimSpace(ck.Name)
+		if name == "" {
+			continue
+		}
+		path := ck.Path
+		if path == "" {
+			path = "/"
+		}
+		params := map[string]any{
+			"name":     name,
+			"value":    ck.Value,
+			"path":     path,
+			"secure":   ck.Secure || strings.HasPrefix(name, "__Secure-") || strings.HasPrefix(name, "__Host-"),
+			"httpOnly": ck.HTTPOnly,
+		}
+		exp := ck.Expires
+		if exp <= 0 && ck.ExpirationDate > 0 {
+			exp = ck.ExpirationDate
+		}
+		if exp > 0 {
+			params["expires"] = exp
+		}
+		if strings.HasPrefix(name, "__Host-") {
+			host := strings.TrimPrefix(strings.TrimSpace(ck.Domain), ".")
+			if host == "" {
+				host = "gemini.google.com"
+			}
+			params["url"] = "https://" + host + "/"
+			params["path"] = "/"
+			params["secure"] = true
+		} else {
+			dom := strings.TrimSpace(ck.Domain)
+			if dom == "" {
+				dom = ".google.com"
+			}
+			params["domain"] = dom
+		}
+		if _, err := c.Call(ctx, "Network.setCookie", params); err != nil {
+			lastErr = err
+		}
+	}
+	return lastErr
 }
 
 func (c *cdpClient) Navigate(ctx context.Context, targetURL string) error {

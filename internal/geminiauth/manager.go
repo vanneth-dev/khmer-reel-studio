@@ -205,11 +205,15 @@ func evaluateSessionCookies(cookies []cdpCookie) (hasAuth bool, hasRotation bool
 		if !strings.Contains(c.Domain, "google.com") {
 			continue
 		}
+		expSec := c.Expires
+		if expSec <= 0 && c.ExpirationDate > 0 {
+			expSec = c.ExpirationDate
+		}
 		if c.Name == "__Secure-1PSID" || c.Name == "SID" || c.Name == "__Secure-3PSID" {
 			if strings.TrimSpace(c.Value) != "" {
 				hasAuth = true
-				if c.Expires > 0 {
-					exp := time.Unix(int64(c.Expires), 0).UTC()
+				if expSec > 0 {
+					exp := time.Unix(int64(expSec), 0).UTC()
 					if earliestExpiry.IsZero() || exp.Before(earliestExpiry) {
 						earliestExpiry = exp
 					}
@@ -225,20 +229,37 @@ func evaluateSessionCookies(cookies []cdpCookie) (hasAuth bool, hasRotation bool
 	return hasAuth, hasRotation, earliestExpiry
 }
 
+func isValidUserEmail(email string) bool {
+	e := strings.ToLower(strings.TrimSpace(email))
+	if e == "" || !strings.Contains(e, "@") {
+		return false
+	}
+	blocked := []string{"googlers@google.com", "noreply@", "no-reply@", "@example.com"}
+	for _, b := range blocked {
+		if strings.Contains(e, b) {
+			return false
+		}
+	}
+	return true
+}
+
 func extractPageSessionInfo(ctx context.Context, cdp *cdpClient) (pageURL string, email string, hasComposer bool) {
 	raw, err := cdp.EvalString(ctx, `(() => {
 		const url = location.href || "";
 		let email = "";
+		const isBlocked = (e) => /googlers@google\.com|noreply|no-reply|example\.com/i.test(e);
 		const els = document.querySelectorAll('[aria-label*="@"], a[aria-label*="Google Account"], img[alt*="@"], [data-email]');
 		for (const el of els) {
 			const txt = (el.getAttribute('data-email') || el.getAttribute('aria-label') || el.getAttribute('alt') || '');
 			const m = txt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
-			if (m) { email = m[0]; break; }
+			if (m && !isBlocked(m[0])) { email = m[0]; break; }
 		}
 		if (!email && window.WIZ_global_data) {
 			const s = JSON.stringify(window.WIZ_global_data);
-			const m = s.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
-			if (m) email = m[0];
+			const all = s.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+			for (const cand of all) {
+				if (!isBlocked(cand)) { email = cand; break; }
+			}
 		}
 		const hasComposer = !!(
 			document.querySelector('rich-textarea .ql-editor') ||
@@ -256,7 +277,11 @@ func extractPageSessionInfo(ctx context.Context, cdp *cdpClient) (pageURL string
 		HasComposer bool   `json:"hasComposer"`
 	}
 	if json.Unmarshal([]byte(raw), &parsed) == nil {
-		return parsed.URL, strings.TrimSpace(parsed.Email), parsed.HasComposer
+		em := strings.TrimSpace(parsed.Email)
+		if !isValidUserEmail(em) {
+			em = ""
+		}
+		return parsed.URL, em, parsed.HasComposer
 	}
 	return "", "", false
 }
@@ -336,6 +361,8 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 		"--headless=new",
 		"--no-sandbox",
 		"--disable-dev-shm-usage",
+		"--disable-blink-features=AutomationControlled",
+		"--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--user-data-dir="+profileDir,
 		fmt.Sprintf("--remote-debugging-port=%d", port),
 		"--no-first-run",
@@ -621,8 +648,10 @@ func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
 	if len(cookies) > 0 && hasAuth {
 		_ = SaveCookiesFile(cookiesFile, cookies)
 	}
-	if email != "" {
+	if isValidUserEmail(email) {
 		acc.Email = email
+	} else if !isValidUserEmail(acc.Email) {
+		acc.Email = ""
 	}
 	acc.HasRefreshToken = hasRot || hasAuth
 	if !earliestExp.IsZero() {
@@ -912,6 +941,9 @@ func (m *Manager) ImportCookies(id, rawInput string) (*db.GeminiAuthAccount, err
 			}
 			if cookies[i].Path == "" {
 				cookies[i].Path = "/"
+			}
+			if cookies[i].Expires <= 0 && cookies[i].ExpirationDate > 0 {
+				cookies[i].Expires = cookies[i].ExpirationDate
 			}
 			cookies[i].Secure = true
 		}
