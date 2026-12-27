@@ -362,6 +362,10 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 		"--no-sandbox",
 		"--disable-dev-shm-usage",
 		"--disable-blink-features=AutomationControlled",
+		"--disable-component-update",
+		"--disable-background-networking",
+		"--no-service-autorun",
+		"--use-mock-keychain",
 		"--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
 		"--user-data-dir="+profileDir,
 		fmt.Sprintf("--remote-debugging-port=%d", port),
@@ -689,6 +693,54 @@ func (m *Manager) RefreshAccount(id string) (*db.GeminiAuthAccount, error) {
 	return acc, nil
 }
 
+func (m *Manager) checkAccountQuiet(id string) (*db.GeminiAuthAccount, error) {
+	unlock := m.lockProfile(id)
+	defer unlock()
+
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	acc.LastCheckedAt = now.Format(time.RFC3339)
+
+	cookiesFile := m.cookiesPath(id)
+	cookies, cErr := LoadCookiesFile(cookiesFile)
+	if cErr != nil || len(cookies) == 0 {
+		profileDir := m.ensureProfileDir(acc)
+		entries, _ := os.ReadDir(profileDir)
+		if len(entries) == 0 {
+			acc.Status = "needs_login"
+			acc.HasRefreshToken = false
+			acc.ExpiresAt = ""
+			acc.LastError = "No browser session stored yet — click Login in Browser."
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+		}
+		return acc, nil
+	}
+
+	hasAuth, hasRot, earliestExp := evaluateSessionCookies(cookies)
+	acc.HasRefreshToken = hasRot || hasAuth
+	if !earliestExp.IsZero() {
+		acc.ExpiresAt = earliestExp.Format(time.RFC3339)
+	}
+	if !hasAuth {
+		acc.Status = "expired"
+		acc.LastError = "Session expired or signed out — click Login in Browser to reconnect."
+	} else if !earliestExp.IsZero() && time.Until(earliestExp) < 0 {
+		acc.Status = "expired"
+		acc.LastError = "Session expired — click Login in Browser to reconnect."
+	} else if !earliestExp.IsZero() && time.Until(earliestExp) < 24*time.Hour {
+		acc.Status = "expiring"
+		acc.LastError = ""
+	} else {
+		acc.Status = "healthy"
+		acc.LastError = ""
+	}
+	_ = m.db.UpsertGeminiAuthAccount(*acc)
+	return acc, nil
+}
+
 func (m *Manager) CheckAll(autoRefresh bool) ([]db.GeminiAuthAccount, error) {
 	accounts, err := m.db.ListGeminiAuthAccounts()
 	if err != nil {
@@ -704,7 +756,13 @@ func (m *Manager) CheckAll(autoRefresh bool) ([]db.GeminiAuthAccount, error) {
 			out = append(out, a)
 			continue
 		}
-		updated, cErr := m.CheckAccount(a.ID, autoRefresh)
+		var updated *db.GeminiAuthAccount
+		var cErr error
+		if autoRefresh {
+			updated, cErr = m.checkAccountQuiet(a.ID)
+		} else {
+			updated, cErr = m.CheckAccount(a.ID, false)
+		}
 		if cErr == nil && updated != nil {
 			out = append(out, *updated)
 		} else {
