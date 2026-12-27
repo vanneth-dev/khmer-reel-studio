@@ -29,6 +29,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/refresh", h.handleRefreshAccount)
 	mux.HandleFunc("POST /api/gemini-auth/check-all", h.handleCheckAll)
 	mux.HandleFunc("POST /api/gemini-auth/ask", h.handleAsk)
+	mux.HandleFunc("POST /api/gemini-auth/engine", h.handleSaveEngine)
 }
 
 func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -174,4 +175,20 @@ func (h *Handler) handleAsk(w http.ResponseWriter, r *http.Request) {
 		"reply":   reply,
 		"account": acc,
 	})
+}
+
+func (h *Handler) handleSaveEngine(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		BrowserPath string `json:"browserPath"`
+		ObscuraPath string `json:"obscuraPath"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&body); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON body.")
+		return
+	}
+	if err := h.mgr.SaveEngineConfig(body.BrowserPath, body.ObscuraPath); err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, h.mgr.StatusSnapshot())
 }

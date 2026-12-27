@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  BookOpen,
+  Check,
+  Copy,
+  ExternalLink,
   Globe,
   KeyRound,
   LogIn,
   Plus,
   RefreshCw,
+  Save,
   Send,
   ShieldCheck,
   Sparkles,
@@ -25,12 +30,17 @@ import {
   getGeminiAuthStatus,
   getGeminiLoginStatus,
   refreshGeminiAccount,
+  saveGeminiEngineConfig,
   startGeminiLogin,
   updateGeminiAccount,
   type GeminiAuthAccount,
   type GeminiAuthStatus,
   type GeminiLoginSession,
 } from "./api";
+
+const CHROME_BREW_CMD = "brew install --cask google-chrome";
+const OBSCURA_INSTALL_CMD =
+  "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/epicsagas/obscura-plugin/releases/latest/download/obscura-plugin-installer.sh | sh";
 
 function formatRelativeTime(iso: string): string {
   if (!iso) return "Never";
@@ -106,6 +116,12 @@ export const GeminiAuthPage: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [activeLogin, setActiveLogin] = useState<GeminiLoginSession | null>(null);
 
+  const [showGuide, setShowGuide] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [customBrowserPath, setCustomBrowserPath] = useState("");
+  const [customObscuraPath, setCustomObscuraPath] = useState("");
+  const [savingEngine, setSavingEngine] = useState(false);
+
   const [assistPrompt, setAssistPrompt] = useState("");
   const [assistAccountId, setAssistAccountId] = useState("");
   const [assistBusy, setAssistBusy] = useState(false);
@@ -118,6 +134,11 @@ export const GeminiAuthPage: React.FC = () => {
     try {
       const data = await getGeminiAuthStatus();
       setStatus(data);
+      setCustomBrowserPath(data.savedBrowserPath || data.browserPath || "");
+      setCustomObscuraPath(data.savedObscuraPath || data.obscuraPath || "");
+      if (!data.browserInstalled) {
+        setShowGuide(true);
+      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -142,7 +163,9 @@ export const GeminiAuthPage: React.FC = () => {
             window.clearInterval(timer);
             await loadStatus();
             if (res.session.status === "authenticated") {
-              setNotice("Browser session saved inside studio/gemini-auth and verified healthy.");
+              setNotice(
+                "Browser session saved inside studio/gemini-auth and verified healthy.",
+              );
             }
           }
         }
@@ -152,6 +175,45 @@ export const GeminiAuthPage: React.FC = () => {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [activeLogin, loadStatus]);
+
+  const handleCopy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      setError("Clipboard copy blocked by browser.");
+    }
+  };
+
+  const handleSaveEngine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEngine(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const next = await saveGeminiEngineConfig({
+        browserPath: customBrowserPath.trim(),
+        obscuraPath: customObscuraPath.trim(),
+      });
+      setStatus(next);
+      setCustomBrowserPath(next.savedBrowserPath || next.browserPath || "");
+      setCustomObscuraPath(next.savedObscuraPath || next.obscuraPath || "");
+      if (next.browserInstalled || next.obscuraInstalled) {
+        setNotice(
+          `Engine detected cleanly: ${next.obscuraInstalled ? "Obscura Stealth CDP" : "Chrome Headless CDP"}.`,
+        );
+      } else {
+        setError(
+          "No executable found at those paths yet. Install Chrome or Obscura above, then click Save & Re-Detect.",
+        );
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSavingEngine(false);
+    }
+  };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,7 +227,9 @@ export const GeminiAuthPage: React.FC = () => {
       await createGeminiAccount(label, autoKeepAliveNew);
       setNewLabel("");
       await loadStatus();
-      setNotice(`Added "${label}". Click "Login in Browser" to open a temporary Chrome window.`);
+      setNotice(
+        `Added "${label}". Click "Login in Browser" to open a temporary Chrome window.`,
+      );
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -336,26 +400,241 @@ export const GeminiAuthPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleCheckAll}
-          disabled={busyAll || accounts.length === 0}
-          className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${busyAll ? "animate-spin" : ""}`} />
-          {busyAll ? "Checking..." : "Check & Keep-Alive All"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+            {showGuide ? "Hide Install & Connect Guide" : "How to Install & Connect"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCheckAll}
+            disabled={busyAll || accounts.length === 0}
+            className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busyAll ? "animate-spin" : ""}`} />
+            {busyAll ? "Checking..." : "Check & Keep-Alive All"}
+          </button>
+        </div>
       </div>
 
       {!loading && status && !status.browserInstalled && (
-        <div className="studio-card p-3 border-[var(--studio-danger-border)] bg-[var(--studio-danger-bg)] space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-danger-ink)]">
-            <Globe className="h-4 w-4 shrink-0" />
-            Chrome / Chromium browser not detected
+        <div className="studio-card p-3 border-[var(--studio-danger-border)] bg-[var(--studio-danger-bg)] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-danger-ink)]">
+              <Globe className="h-4 w-4 shrink-0" />
+              Chrome / Chromium browser not detected
+            </div>
+            <p className="text-xs text-[var(--studio-secondary)]">
+              Follow the 3-step setup guide below to install Chrome + Obscura (or paste your browser path and click Save & Re-Detect).
+            </p>
           </div>
-          <p className="text-xs text-[var(--studio-secondary)]">
-            Install Google Chrome, Brave, or Edge in /Applications (or set GEMINI_BROWSER_PATH in .env) so the portal can open a temporary login window and persist sessions.
-          </p>
+          <div className="flex items-center gap-1.5">
+            <a
+              href="https://www.google.com/chrome/"
+              target="_blank"
+              rel="noreferrer"
+              className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] text-white hover:bg-[var(--studio-primary-hover)]"
+            >
+              Download Chrome <ExternalLink className="h-3 w-3" />
+            </a>
+            <a
+              href="https://github.com/h4ckf0r0day/obscura/releases"
+              target="_blank"
+              rel="noreferrer"
+              className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
+            >
+              Get Obscura <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        </div>
+      )}
+
+      {showGuide && (
+        <div className="studio-card p-3.5 space-y-3 border-[var(--studio-indigo-border)]">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
+            <div className="text-xs font-semibold text-[var(--studio-ink)]">
+              How to Install & Connect Your Gemini Pro Account (3 Steps)
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGuide(false)}
+              className="h-6 w-6 inline-flex items-center justify-center rounded-[3px] text-[var(--studio-muted)] hover:bg-[var(--studio-surface-subtle)]"
+              aria-label="Close guide"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--studio-ink)]">
+                  Step 1 · Login Browser (Chrome / Brave / Edge)
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      status?.browserInstalled ? "bg-[#16A34A]" : "bg-[#DC2626]"
+                    }`}
+                  />
+                  {status?.browserInstalled ? "Installed" : "Required"}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--studio-secondary)] leading-relaxed">
+                Used once per account to open a real temporary window to gemini.google.com/app so Google Sign-In & 2FA work cleanly.
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <a
+                  href="https://www.google.com/chrome/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] hover:bg-[var(--studio-indigo-soft)]"
+                >
+                  Google Chrome <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href="https://brave.com/download/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] hover:bg-[var(--studio-indigo-soft)]"
+                >
+                  Brave <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href="https://www.microsoft.com/edge"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] hover:bg-[var(--studio-indigo-soft)]"
+                >
+                  Edge <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <code className="flex-1 px-2 py-1 rounded-[3px] bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono overflow-x-auto whitespace-nowrap">
+                  {CHROME_BREW_CMD}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("chrome", CHROME_BREW_CMD)}
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] shrink-0"
+                >
+                  {copiedKey === "chrome" ? (
+                    <Check className="h-3 w-3 text-[#16A34A]" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {copiedKey === "chrome" ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--studio-ink)]">
+                  Step 2 · Obscura Fast AI Browser (~50ms Engine)
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      status?.obscuraInstalled ? "bg-[#16A34A]" : "bg-[#64748B]"
+                    }`}
+                  />
+                  {status?.obscuraInstalled ? "Active" : "Optional"}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--studio-secondary)] leading-relaxed">
+                Rust/V8 stealth headless browser for ultra-fast keep-alive checks and direct Gemini Pro prompts (auto-falls back to headless Chrome if not installed).
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <a
+                  href="https://github.com/h4ckf0r0day/obscura/releases"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] hover:bg-[var(--studio-indigo-soft)]"
+                >
+                  Obscura Releases <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href="https://github.com/epicsagas/obscura-plugin"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] hover:bg-[var(--studio-indigo-soft)]"
+                >
+                  Obscura Plugin Docs <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <code className="flex-1 px-2 py-1 rounded-[3px] bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono overflow-x-auto whitespace-nowrap">
+                  {OBSCURA_INSTALL_CMD}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("obscura", OBSCURA_INSTALL_CMD)}
+                  className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] shrink-0"
+                >
+                  {copiedKey === "obscura" ? (
+                    <Check className="h-3 w-3 text-[#16A34A]" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {copiedKey === "obscura" ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleSaveEngine}
+            className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] space-y-2"
+          >
+            <div className="text-xs font-semibold text-[var(--studio-ink)]">
+              Step 3 · Connect Custom Path or Re-Detect Live (No Server Restart Needed)
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                  Chrome / Brave / Edge Path (leave blank for auto-detect)
+                </span>
+                <input
+                  type="text"
+                  value={customBrowserPath}
+                  onChange={(e) => setCustomBrowserPath(e.target.value)}
+                  placeholder="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+                  className="mt-1 w-full h-8 px-2.5 text-xs font-mono rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                  Obscura Binary Path (optional, auto-checks PATH & ~/.gemini)
+                </span>
+                <input
+                  type="text"
+                  value={customObscuraPath}
+                  onChange={(e) => setCustomObscuraPath(e.target.value)}
+                  placeholder="/opt/homebrew/bin/obscura"
+                  className="mt-1 w-full h-8 px-2.5 text-xs font-mono rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-[var(--studio-muted)]">
+                After engine is Ready: Add an Account Slot below → click Login in Browser → sign in to Gemini → session saves automatically!
+              </span>
+              <button
+                type="submit"
+                disabled={savingEngine}
+                className="h-7 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingEngine ? "Detecting..." : "Save & Re-Detect"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -395,7 +674,7 @@ export const GeminiAuthPage: React.FC = () => {
           <div className="text-[11px] font-mono text-[var(--studio-muted)] truncate">
             {status?.obscuraInstalled
               ? status.obscuraPath
-              : status?.browserPath || "Install Obscura or Chrome"}
+              : status?.browserPath || "Click How to Install & Connect above"}
           </div>
         </div>
 
@@ -571,7 +850,7 @@ export const GeminiAuthPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleRefresh(acc.id)}
-                      disabled={isBusy || !status?.browserInstalled}
+                      disabled={isBusy || (!status?.browserInstalled && !status?.obscuraInstalled)}
                       className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
                     >
                       <RefreshCw className={`h-3 w-3 ${isBusy ? "animate-spin" : ""}`} />

@@ -23,6 +23,8 @@ export interface GeminiAuthStatus {
   browserPath: string;
   obscuraInstalled: boolean;
   obscuraPath: string;
+  savedBrowserPath?: string;
+  savedObscuraPath?: string;
   fastEngine: "obscura" | "chrome-headless" | string;
   keepAliveRunning: boolean;
   keepAliveIntervalMin: number;
@@ -137,4 +139,15 @@ export async function askGeminiWeb(
     account: GeminiAuthAccount;
   }>("/gemini-auth/ask", { prompt, accountId });
   return { reply: res.data.reply, account: res.data.account };
+}
+
+export async function saveGeminiEngineConfig(payload: {
+  browserPath: string;
+  obscuraPath: string;
+}): Promise<GeminiAuthStatus> {
+  const res = await publicApi.post<GeminiAuthStatus>(
+    "/gemini-auth/engine",
+    payload,
+  );
+  return res.data;
 }

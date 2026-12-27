@@ -76,11 +76,19 @@ func (m *Manager) lockProfile(id string) func() {
 }
 
 func (m *Manager) FindBrowser() string {
-	return FindBrowserBinary()
+	return FindBrowserBinary(m.cfg.StudioRoot)
 }
 
 func (m *Manager) FindObscura() string {
 	return FindObscuraBinary(m.cfg.StudioRoot)
+}
+
+func (m *Manager) SaveEngineConfig(browserPath, obscuraPath string) error {
+	cfg := EngineConfig{
+		BrowserPath: strings.TrimSpace(browserPath),
+		ObscuraPath: strings.TrimSpace(obscuraPath),
+	}
+	return saveEngineConfigFile(m.authRoot, cfg)
 }
 
 func (m *Manager) cookiesPath(id string) string {
@@ -893,12 +901,15 @@ func (m *Manager) StatusSnapshot() map[string]any {
 	lastSweep := m.lastSweepAt
 	m.mu.Unlock()
 
+	savedCfg := loadEngineConfig(m.authRoot)
 	return map[string]any{
 		"ok":                   true,
 		"browserInstalled":     browserPath != "",
 		"browserPath":          browserPath,
 		"obscuraInstalled":     obscuraPath != "",
 		"obscuraPath":          obscuraPath,
+		"savedBrowserPath":     savedCfg.BrowserPath,
+		"savedObscuraPath":     savedCfg.ObscuraPath,
 		"fastEngine":           fastEngine,
 		"keepAliveRunning":     started,
 		"keepAliveIntervalMin": int(keepAliveInterval.Minutes()),

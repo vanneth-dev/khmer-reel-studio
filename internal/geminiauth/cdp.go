@@ -54,7 +54,35 @@ func isExecutableFile(p string) bool {
 	return info.Mode()&0o111 != 0
 }
 
+type EngineConfig struct {
+	BrowserPath string `json:"browserPath"`
+	ObscuraPath string `json:"obscuraPath"`
+}
+
+func loadEngineConfig(authRoot string) EngineConfig {
+	raw, err := os.ReadFile(filepath.Join(authRoot, "engine.json"))
+	if err != nil {
+		return EngineConfig{}
+	}
+	var cfg EngineConfig
+	_ = json.Unmarshal(raw, &cfg)
+	return cfg
+}
+
+func saveEngineConfigFile(authRoot string, cfg EngineConfig) error {
+	_ = os.MkdirAll(authRoot, 0o700)
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(authRoot, "engine.json"), raw, 0o600)
+}
+
 func FindObscuraBinary(studioRoot string) string {
+	saved := loadEngineConfig(filepath.Join(studioRoot, "studio", "gemini-auth"))
+	if v := strings.TrimSpace(saved.ObscuraPath); v != "" && isExecutableFile(v) {
+		return v
+	}
 	for _, envKey := range []string{"OBSCURA_BIN", "OBSCURA_PATH"} {
 		if v := strings.TrimSpace(os.Getenv(envKey)); v != "" && isExecutableFile(v) {
 			return v
@@ -99,28 +127,51 @@ func FindObscuraBinary(studioRoot string) string {
 	return ""
 }
 
-func FindBrowserBinary() string {
+func FindBrowserBinary(studioRoot string) string {
+	saved := loadEngineConfig(filepath.Join(studioRoot, "studio", "gemini-auth"))
+	if v := strings.TrimSpace(saved.BrowserPath); v != "" && isExecutableFile(v) {
+		return v
+	}
 	if custom := strings.TrimSpace(os.Getenv("GEMINI_BROWSER_PATH")); custom != "" {
 		if isExecutableFile(custom) {
 			return custom
 		}
 	}
+	home, _ := os.UserHomeDir()
 	candidates := []string{
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		filepath.Join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
 		"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
 		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+		filepath.Join(home, "Applications", "Brave Browser.app", "Contents", "MacOS", "Brave Browser"),
 		"/Applications/Chromium.app/Contents/MacOS/Chromium",
 		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 		"/Applications/Arc.app/Contents/MacOS/Arc",
+		"/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
+		"/Applications/Opera.app/Contents/MacOS/Opera",
 	}
 	for _, p := range candidates {
 		if isExecutableFile(p) {
 			return p
 		}
 	}
-	for _, bin := range []string{"google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"} {
+	for _, bin := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"} {
 		if p, err := exec.LookPath(bin); err == nil {
 			return p
+		}
+	}
+	for _, pwRoot := range []string{filepath.Join(home, "Library", "Caches", "ms-playwright"), filepath.Join(home, ".cache", "ms-playwright")} {
+		matches, _ := filepath.Glob(filepath.Join(pwRoot, "chromium-*", "chrome-*", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"))
+		for _, m := range matches {
+			if isExecutableFile(m) {
+				return m
+			}
+		}
+		linuxMatches, _ := filepath.Glob(filepath.Join(pwRoot, "chromium-*", "chrome-linux", "chrome"))
+		for _, m := range linuxMatches {
+			if isExecutableFile(m) {
+				return m
+			}
 		}
 	}
 	return ""
