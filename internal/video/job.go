@@ -249,11 +249,44 @@ func extractJSONObject(raw string) string {
 	return ""
 }
 
+func appendLineToFile(path, line string) {
+	if strings.TrimSpace(path) == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(line)
+}
+
+func (h *Handler) appendStudioErrorLog(jobID, projectDir, errMsg string) {
+	if strings.TrimSpace(errMsg) == "" {
+		return
+	}
+	logPath := filepath.Join(h.cfg.StudioRoot, "studio", "logs", "error.log")
+	entry := fmt.Sprintf("%s [video-job:%s] dir=%s error=%s\n",
+		time.Now().Format(time.RFC3339),
+		jobID,
+		projectDir,
+		strings.ReplaceAll(strings.TrimSpace(errMsg), "\n", " | "),
+	)
+	appendLineToFile(logPath, entry)
+}
+
 func (h *Handler) appendJobLog(jobID, line string) {
+	formatted := fmt.Sprintf("[%s] %s\n", time.Now().Format("15:04:05"), line)
+	var projectDir string
 	h.jobs.mu.Lock()
-	defer h.jobs.mu.Unlock()
 	if j, ok := h.jobs.jobs[jobID]; ok {
-		j.Log += fmt.Sprintf("[%s] %s\n", time.Now().Format("15:04:05"), line)
+		j.Log += formatted
+		projectDir = j.ProjectDir
+	}
+	h.jobs.mu.Unlock()
+	if projectDir != "" {
+		appendLineToFile(filepath.Join(projectDir, "job.log"), formatted)
 	}
 }
 
@@ -608,19 +641,31 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 }
 
 func (h *Handler) finishVideoJob(id, status, videoFile, errMsg string) {
+	var projectDir string
+	var errLine string
 	h.jobs.mu.Lock()
-	defer h.jobs.mu.Unlock()
 	if j, ok := h.jobs.jobs[id]; ok {
 		if j.Status == "canceled" && status != "canceled" {
+			h.jobs.mu.Unlock()
 			return
 		}
+		projectDir = j.ProjectDir
 		if strings.TrimSpace(errMsg) != "" && !strings.Contains(j.Log, errMsg) {
-			j.Log += fmt.Sprintf("[%s] ERROR: %s\n", time.Now().Format("15:04:05"), strings.TrimSpace(errMsg))
+			errLine = fmt.Sprintf("[%s] ERROR: %s\n", time.Now().Format("15:04:05"), strings.TrimSpace(errMsg))
+			j.Log += errLine
 		}
 		j.Status = status
 		j.VideoFile = videoFile
 		j.Error = errMsg
 		j.FinishedAt = time.Now().Format("15:04:05")
+	}
+	h.jobs.mu.Unlock()
+
+	if projectDir != "" && errLine != "" {
+		appendLineToFile(filepath.Join(projectDir, "job.log"), errLine)
+	}
+	if strings.TrimSpace(errMsg) != "" {
+		h.appendStudioErrorLog(id, projectDir, errMsg)
 	}
 }
 

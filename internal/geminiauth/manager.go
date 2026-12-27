@@ -95,6 +95,30 @@ func (m *Manager) cookiesPath(id string) string {
 	return filepath.Join(m.authRoot, id, "cookies.json")
 }
 
+func (m *Manager) appendErrorLog(scope, account, errMsg string) {
+	if strings.TrimSpace(errMsg) == "" {
+		return
+	}
+	root := strings.TrimSpace(m.cfg.StudioRoot)
+	if root == "" {
+		return
+	}
+	logPath := filepath.Join(root, "studio", "logs", "error.log")
+	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	line := fmt.Sprintf("%s [%s] account=%s error=%s\n",
+		time.Now().Format(time.RFC3339),
+		scope,
+		account,
+		strings.ReplaceAll(strings.TrimSpace(errMsg), "\n", " | "),
+	)
+	_, _ = f.WriteString(line)
+}
+
 func newAccountID() string {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
@@ -1017,8 +1041,22 @@ type geminiTaskModeState struct {
 	MatchedHint string `json:"matchedHint"`
 }
 
+const deepQueryAllJS = `
+	const deepQueryAll = (selector, root = document, out = []) => {
+		try {
+			for (const el of root.querySelectorAll(selector)) out.push(el);
+		} catch (_) {}
+		try {
+			for (const el of root.querySelectorAll('*')) {
+				if (el.shadowRoot) deepQueryAll(selector, el.shadowRoot, out);
+			}
+		} catch (_) {}
+		return out;
+	};
+`
+
 func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeState {
-	raw, err := cdp.EvalString(ctx, `(() => {
+	raw, err := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
 		const url = location.href || "";
 		const path = (location.pathname || "").toLowerCase();
 		const inTaskUrl = /(?:^|\/)tasks?(?:\/|$)/.test(path);
@@ -1027,14 +1065,26 @@ func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeSta
 			const r = el.getBoundingClientRect();
 			return r.width > 0 && r.height > 0;
 		};
-		const hasComposer = !!(
-			isVisible(document.querySelector('rich-textarea .ql-editor')) ||
-			isVisible(document.querySelector('rich-textarea [contenteditable="true"]')) ||
-			isVisible(document.querySelector('div[role="textbox"][contenteditable="true"]')) ||
-			isVisible(document.querySelector('textarea')) ||
-			isVisible(document.querySelector('[contenteditable="true"]')) ||
-			isVisible(document.querySelector('[role="textbox"]'))
-		);
+		const composerSelectors = [
+			'rich-textarea .ql-editor',
+			'rich-textarea [contenteditable="true"]',
+			'div[role="textbox"][contenteditable="true"]',
+			'[contenteditable="true"][aria-label*="Ask" i]',
+			'[contenteditable="true"][aria-label*="prompt" i]',
+			'[contenteditable="true"][data-placeholder*="Ask" i]',
+			'textarea[placeholder*="Ask" i]',
+			'textarea[aria-label*="Ask" i]',
+			'textarea',
+			'[role="textbox"]',
+			'[contenteditable="true"]'
+		];
+		let hasComposer = false;
+		for (const sel of composerSelectors) {
+			if (deepQueryAll(sel).some(isVisible)) {
+				hasComposer = true;
+				break;
+			}
+		}
 
 		let inTaskUi = false;
 		let matchedHint = "";
@@ -1045,13 +1095,18 @@ func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeSta
 			'[aria-pressed="true"]',
 			'[aria-checked="true"]',
 			'[data-selected="true"]',
+			'[data-active="true"]',
+			'[data-state="active"]',
+			'[data-state="on"]',
+			'.mat-mdc-button-toggle-checked',
+			'.mdc-tab--active',
 			'a.active',
 			'button.active',
 			'.selected',
 			'[data-test-id*="task" i]'
 		];
 		for (const sel of activeSelectors) {
-			for (const el of document.querySelectorAll(sel)) {
+			for (const el of deepQueryAll(sel)) {
 				if (!isVisible(el)) continue;
 				const href = (el.getAttribute('href') || '').toLowerCase();
 				const txt = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1065,7 +1120,7 @@ func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeSta
 		}
 
 		if (!inTaskUi) {
-			for (const h of document.querySelectorAll('h1, h2, [role="heading"]')) {
+			for (const h of deepQueryAll('h1, h2, [role="heading"]')) {
 				if (!isVisible(h)) continue;
 				const txt = (h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
 				if (txt === 'tasks' || txt === 'new task' || txt === 'my tasks') {
@@ -1102,9 +1157,9 @@ func fillTaskProjectPath(ctx context.Context, cdp *cdpClient, projectPath string
 		return
 	}
 	projectPathJSON, _ := json.Marshal(projectPath)
-	fillJS := fmt.Sprintf(`(() => {
+	fillJS := fmt.Sprintf(`(() => {`+deepQueryAllJS+`
 		const projectPath = %s;
-		const inputs = Array.from(document.querySelectorAll('input[placeholder*="folder" i], input[placeholder*="path" i], input[placeholder*="project" i], input[placeholder*="source" i]'));
+		const inputs = deepQueryAll('input[placeholder*="folder" i], input[placeholder*="path" i], input[placeholder*="project" i], input[placeholder*="source" i]');
 		for (const inp of inputs) {
 			const r = inp.getBoundingClientRect();
 			if (r.width > 0 && r.height > 0 && !inp.value) {
@@ -1121,7 +1176,7 @@ func fillTaskProjectPath(ctx context.Context, cdp *cdpClient, projectPath string
 }
 
 func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath string) (geminiTaskModeState, error) {
-	const clickTaskNavJS = `(() => {
+	clickTaskNavJS := `(() => {` + deepQueryAllJS + `
 		const isVisible = (el) => {
 			if (!el || el.disabled) return false;
 			const r = el.getBoundingClientRect();
@@ -1129,17 +1184,17 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 		};
 
 		// Priority 1: Direct href pointing to /tasks or /task
-		for (const el of document.querySelectorAll('a[href*="/tasks"], a[href*="/task"]')) {
+		for (const el of deepQueryAll('a[href*="/tasks"], a[href*="/task"]')) {
 			if (isVisible(el)) {
 				el.click();
 				return "CLICKED_HREF";
 			}
 		}
 
-		// Priority 2: Explicit Tasks nav/tab/toggle button (exact label match, never random text)
-		const navCandidates = Array.from(document.querySelectorAll(
-			'a, button, [role="tab"], [role="menuitem"], mat-list-item, .nav-item, [data-test-id*="task" i]'
-		));
+		// Priority 2: Explicit Tasks nav/tab/radio/toggle button (including Gemini Neon Chat|Task pill)
+		const navCandidates = deepQueryAll(
+			'a, button, [role="tab"], [role="radio"], [role="button"], [role="menuitem"], mat-list-item, .nav-item, [data-test-id*="task" i]'
+		);
 		for (const el of navCandidates) {
 			if (!isVisible(el)) continue;
 			const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1164,8 +1219,8 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 			'button[aria-expanded="false"][aria-label*="menu" i]'
 		];
 		for (const sel of menuSelectors) {
-			const btn = document.querySelector(sel);
-			if (isVisible(btn)) {
+			const btn = deepQueryAll(sel).find(isVisible);
+			if (btn) {
 				btn.click();
 				return "EXPANDED_MENU";
 			}
@@ -1174,13 +1229,13 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 		return "NOT_FOUND";
 	})()`
 
-	const clickNewTaskJS = `(() => {
+	clickNewTaskJS := `(() => {` + deepQueryAllJS + `
 		const isVisible = (el) => {
 			if (!el || el.disabled) return false;
 			const r = el.getBoundingClientRect();
 			return r.width > 0 && r.height > 0;
 		};
-		for (const el of document.querySelectorAll('a, button, [role="button"]')) {
+		for (const el of deepQueryAll('a, button, [role="button"]')) {
 			if (!isVisible(el)) continue;
 			const label = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim().toLowerCase();
 			if (label === 'new task' || label === 'create task' || label === 'start a task' || label.includes('new task')) {
@@ -1192,6 +1247,7 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 	})()`
 
 	navigatedDirect := false
+	clickedTaskLabel := ""
 	for attempt := 0; attempt < 8; attempt++ {
 		st := detectGeminiTaskMode(ctx, cdp)
 		if strings.Contains(st.URL, "accounts.google.com") {
@@ -1215,7 +1271,21 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 		action, _ := cdp.EvalString(ctx, clickTaskNavJS)
 		switch {
 		case strings.HasPrefix(action, "CLICKED_"):
+			clickedTaskLabel = action
 			time.Sleep(1400 * time.Millisecond)
+			// Gemini Neon's Chat|Task pill toggles mode inline without always setting aria-selected.
+			// If we explicitly clicked the Task pill and composer is visible, verify once and accept.
+			afterClick := detectGeminiTaskMode(ctx, cdp)
+			if (afterClick.InTaskURL || afterClick.InTaskUI) && afterClick.HasComposer {
+				fillTaskProjectPath(ctx, cdp, projectPath)
+				return afterClick, nil
+			}
+			if strings.HasPrefix(action, "CLICKED_LABEL:task") && afterClick.HasComposer {
+				afterClick.InTaskUI = true
+				afterClick.MatchedHint = action
+				fillTaskProjectPath(ctx, cdp, projectPath)
+				return afterClick, nil
+			}
 		case action == "EXPANDED_MENU":
 			time.Sleep(700 * time.Millisecond)
 		default:
@@ -1241,7 +1311,10 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 	}
 
 	finalState := detectGeminiTaskMode(ctx, cdp)
-	if (finalState.InTaskURL || finalState.InTaskUI) && finalState.HasComposer {
+	if (finalState.InTaskURL || finalState.InTaskUI || clickedTaskLabel != "") && finalState.HasComposer {
+		if finalState.MatchedHint == "" {
+			finalState.MatchedHint = clickedTaskLabel
+		}
 		fillTaskProjectPath(ctx, cdp, projectPath)
 		return finalState, nil
 	}
@@ -1300,28 +1373,48 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 	}
 
 	promptJSON, _ := json.Marshal(prompt)
-	submitJS := fmt.Sprintf(`(() => {
+	submitJS := fmt.Sprintf(`(() => {`+deepQueryAllJS+`
 		const text = %s;
-		const editor = document.querySelector('rich-textarea .ql-editor') ||
-			document.querySelector('rich-textarea [contenteditable="true"]') ||
-			document.querySelector('div[role="textbox"][contenteditable="true"]') ||
-			document.querySelector('textarea');
+		const isVisible = (el) => {
+			if (!el) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+		const editorSelectors = [
+			'rich-textarea .ql-editor',
+			'rich-textarea [contenteditable="true"]',
+			'div[role="textbox"][contenteditable="true"]',
+			'[contenteditable="true"][aria-label*="Ask" i]',
+			'[contenteditable="true"][aria-label*="prompt" i]',
+			'textarea[placeholder*="Ask" i]',
+			'textarea[aria-label*="Ask" i]',
+			'textarea',
+			'[role="textbox"]',
+			'[contenteditable="true"]'
+		];
+		let editor = null;
+		for (const sel of editorSelectors) {
+			editor = deepQueryAll(sel).find(isVisible);
+			if (editor) break;
+		}
 		if (!editor) return "NO_EDITOR";
 		editor.focus();
 		if (editor.tagName === 'TEXTAREA') {
-			editor.value = text;
+			const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+			if (setter) setter.call(editor, text); else editor.value = text;
 		} else {
 			editor.innerText = text;
 		}
 		editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
+		editor.dispatchEvent(new Event('change', { bubbles: true }));
 		setTimeout(() => {
-			const sendBtn = document.querySelector('button[aria-label*="Send"], button.send-button, button[data-test-id="send-button"]');
-			if (sendBtn && !sendBtn.disabled) {
+			const sendBtn = deepQueryAll('button[aria-label*="Send" i], button[aria-label*="Submit" i], button.send-button, button[data-test-id="send-button"]').find((b) => isVisible(b) && !b.disabled);
+			if (sendBtn) {
 				sendBtn.click();
 			} else {
 				editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
 			}
-		}, 300);
+		}, 350);
 		return "SENT";
 	})()`, string(promptJSON))
 
@@ -1334,12 +1427,16 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 	stableTicks := 0
 	for i := 0; i < 95; i++ {
 		time.Sleep(1500 * time.Millisecond)
-		rawState, eErr := cdp.EvalString(ctx, `(() => {
-			const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="stop"]');
-			const nodes = document.querySelectorAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content, [data-test-id*="task-response" i], [data-message-author-role="model"]');
+		rawState, eErr := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
+			const stopBtn = deepQueryAll('button[aria-label*="Stop" i]').find((b) => {
+				const r = b.getBoundingClientRect();
+				return r.width > 0 && r.height > 0;
+			});
+			const nodes = deepQueryAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content, [data-test-id*="task-response" i], [data-message-author-role="model"], .markdown');
 			let latest = "";
-			if (nodes.length > 0) {
-				latest = (nodes[nodes.length - 1].innerText || "").trim();
+			for (let idx = nodes.length - 1; idx >= 0; idx--) {
+				const txt = (nodes[idx].innerText || "").trim();
+				if (txt) { latest = txt; break; }
 			}
 			return JSON.stringify({ generating: !!stopBtn, text: latest });
 		})()`)
@@ -1403,14 +1500,17 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 
 	if m.FindObscura() != "" {
 		if _, statErr := os.Stat(cookiesFile); statErr == nil {
-			if reply, oErr := m.runPromptOnEngine(runCtx, true, acc, profileDir, cookiesFile, fullPrompt, projectPath); oErr == nil {
+			reply, oErr := m.runPromptOnEngine(runCtx, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
+			if oErr == nil {
 				return reply, acc, nil
 			}
+			m.appendErrorLog("gemini-web-obscura", acc.Email, oErr.Error())
 		}
 	}
 
 	reply, cErr := m.runPromptOnEngine(runCtx, false, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 	if cErr != nil {
+		m.appendErrorLog("gemini-web-chrome", acc.Email, cErr.Error())
 		return "", acc, cErr
 	}
 	return reply, acc, nil
