@@ -1,0 +1,502 @@
+package updater
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	Version   = "v1.0.0"
+	RepoOwner = "vanneth-dev"
+	RepoName  = "gemini-tts-studio"
+)
+
+type ReleaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+	Size               int64  `json:"size"`
+}
+
+type githubRelease struct {
+	TagName     string         `json:"tag_name"`
+	Name        string         `json:"name"`
+	Body        string         `json:"body"`
+	HTMLURL     string         `json:"html_url"`
+	PublishedAt string         `json:"published_at"`
+	Assets      []ReleaseAsset `json:"assets"`
+}
+
+type UpdateInfo struct {
+	CurrentVersion  string `json:"currentVersion"`
+	LatestVersion   string `json:"latestVersion"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	ReleaseName     string `json:"releaseName"`
+	ReleaseNotes    string `json:"releaseNotes"`
+	ReleaseURL      string `json:"releaseUrl"`
+	PublishedAt     string `json:"publishedAt"`
+	AssetName       string `json:"assetName"`
+	AssetURL        string `json:"assetUrl"`
+	AssetSize       int64  `json:"assetSize"`
+	ChecksumURL     string `json:"checksumUrl"`
+	Platform        string `json:"platform"`
+	CheckedAt       string `json:"checkedAt"`
+	Error           string `json:"error,omitempty"`
+}
+
+type ApplyResult struct {
+	Updated        bool   `json:"updated"`
+	Previous       string `json:"previousVersion"`
+	NewVersion     string `json:"newVersion"`
+	RestartPending bool   `json:"restartPending"`
+	Message        string `json:"message"`
+}
+
+func Check(ctx context.Context) UpdateInfo {
+	info := UpdateInfo{
+		CurrentVersion: Version,
+		Platform:       runtime.GOOS + "-" + runtime.GOARCH,
+		CheckedAt:      time.Now().UTC().Format(time.RFC3339),
+	}
+
+	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", RepoOwner, RepoName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		info.Error = err.Error()
+		return info
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "Khmer-Reel-Studio-Updater/"+Version)
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		info.Error = "Unable to reach GitHub Releases: " + err.Error()
+		return info
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		info.LatestVersion = Version
+		info.ReleaseURL = fmt.Sprintf("https://github.com/%s/%s/releases", RepoOwner, RepoName)
+		return info
+	}
+	if resp.StatusCode != http.StatusOK {
+		info.Error = fmt.Sprintf("GitHub API returned HTTP %d", resp.StatusCode)
+		return info
+	}
+
+	var rel githubRelease
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		info.Error = "Failed to parse release metadata: " + err.Error()
+		return info
+	}
+
+	info.LatestVersion = strings.TrimSpace(rel.TagName)
+	info.ReleaseName = rel.Name
+	info.ReleaseNotes = rel.Body
+	info.ReleaseURL = rel.HTMLURL
+	info.PublishedAt = rel.PublishedAt
+	info.UpdateAvailable = isNewerVersion(info.LatestVersion, Version)
+
+	asset, checksumURL := matchAsset(rel.Assets)
+	if asset != nil {
+		info.AssetName = asset.Name
+		info.AssetURL = asset.BrowserDownloadURL
+		info.AssetSize = asset.Size
+	}
+	info.ChecksumURL = checksumURL
+	return info
+}
+
+func Apply(ctx context.Context) (ApplyResult, error) {
+	info := Check(ctx)
+	if info.Error != "" {
+		return ApplyResult{}, errors.New(info.Error)
+	}
+	if !info.UpdateAvailable {
+		return ApplyResult{
+			Updated:    false,
+			Previous:   Version,
+			NewVersion: info.LatestVersion,
+			Message:    "You are already on the latest version.",
+		}, nil
+	}
+	if info.AssetURL == "" {
+		return ApplyResult{}, fmt.Errorf("no downloadable package found for %s in release %s", info.Platform, info.LatestVersion)
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if resolved, rErr := filepath.EvalSymlinks(exePath); rErr == nil {
+		exePath = resolved
+	}
+
+	tmpDir, err := os.MkdirTemp("", "khmer-reel-update-*")
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	downloadPath := filepath.Join(tmpDir, info.AssetName)
+	if err := downloadFile(ctx, info.AssetURL, downloadPath); err != nil {
+		return ApplyResult{}, fmt.Errorf("download failed: %w", err)
+	}
+
+	if info.ChecksumURL != "" {
+		if err := verifyChecksum(ctx, info.ChecksumURL, info.AssetName, downloadPath); err != nil {
+			return ApplyResult{}, fmt.Errorf("checksum verification failed: %w", err)
+		}
+	}
+
+	newBinPath, err := extractOrLocateBinary(downloadPath, tmpDir)
+	if err != nil {
+		return ApplyResult{}, fmt.Errorf("extract failed: %w", err)
+	}
+
+	if err := replaceExecutable(exePath, newBinPath); err != nil {
+		return ApplyResult{}, fmt.Errorf("install failed: %w", err)
+	}
+
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		relaunchSelf(exePath)
+	}()
+
+	return ApplyResult{
+		Updated:        true,
+		Previous:       Version,
+		NewVersion:     info.LatestVersion,
+		RestartPending: true,
+		Message:        fmt.Sprintf("Updated to %s. Restarting Khmer Reel Studio...", info.LatestVersion),
+	}, nil
+}
+
+func matchAsset(assets []ReleaseAsset) (*ReleaseAsset, string) {
+	goos := runtime.GOOS
+	goarch := runtime.GOARCH
+	var checksumURL string
+	for _, a := range assets {
+		lower := strings.ToLower(a.Name)
+		if strings.Contains(lower, "checksum") || strings.HasSuffix(lower, ".sha256") {
+			checksumURL = a.BrowserDownloadURL
+		}
+	}
+
+	patterns := []string{
+		fmt.Sprintf("%s-%s", goos, goarch),
+		fmt.Sprintf("%s_%s", goos, goarch),
+	}
+	if goos == "darwin" {
+		patterns = append(patterns, "macos-"+goarch, "macos-universal", "darwin-universal")
+	}
+	if goos == "windows" {
+		patterns = append(patterns, "win-"+goarch, "windows")
+	}
+
+	for _, pat := range patterns {
+		for i := range assets {
+			lower := strings.ToLower(assets[i].Name)
+			if strings.Contains(lower, "checksum") || strings.HasSuffix(lower, ".sha256") {
+				continue
+			}
+			if strings.Contains(lower, pat) {
+				return &assets[i], checksumURL
+			}
+		}
+	}
+	return nil, checksumURL
+}
+
+func downloadFile(ctx context.Context, url string, dest string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Khmer-Reel-Studio-Updater/"+Version)
+	client := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d downloading update", resp.StatusCode)
+	}
+	f, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = io.Copy(f, resp.Body)
+	return err
+}
+
+func verifyChecksum(ctx context.Context, checksumURL, assetName, filePath string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, checksumURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Khmer-Reel-Studio-Updater/"+Version)
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	var expected string
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && strings.TrimPrefix(fields[1], "*") == assetName {
+			expected = strings.ToLower(fields[0])
+			break
+		}
+	}
+	if expected == "" {
+		return nil
+	}
+
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	actual := hex.EncodeToString(h.Sum(nil))
+	if actual != expected {
+		return fmt.Errorf("sha256 mismatch: expected %s, got %s", expected, actual)
+	}
+	return nil
+}
+
+func extractOrLocateBinary(archivePath, tmpDir string) (string, error) {
+	lower := strings.ToLower(archivePath)
+	if strings.HasSuffix(lower, ".zip") {
+		extractDir := filepath.Join(tmpDir, "unzipped")
+		if err := unzip(archivePath, extractDir); err != nil {
+			return "", err
+		}
+		return findBinaryInDir(extractDir)
+	}
+	if strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") {
+		extractDir := filepath.Join(tmpDir, "untarred")
+		if err := untarGz(archivePath, extractDir); err != nil {
+			return "", err
+		}
+		return findBinaryInDir(extractDir)
+	}
+	if err := os.Chmod(archivePath, 0o755); err != nil {
+		return "", err
+	}
+	return archivePath, nil
+}
+
+func findBinaryInDir(root string) (string, error) {
+	var best string
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		name := strings.ToLower(info.Name())
+		if runtime.GOOS == "windows" && strings.HasSuffix(name, ".exe") {
+			best = path
+			return filepath.SkipAll
+		}
+		if runtime.GOOS == "darwin" && strings.Contains(path, ".app/Contents/MacOS/") {
+			best = path
+			return filepath.SkipAll
+		}
+		if name == "khmer-reel-studio" || name == "gemini-tts-studio" || name == "khmer reel studio" {
+			best = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if best == "" {
+		return "", errors.New("could not locate application binary inside update archive")
+	}
+	_ = os.Chmod(best, 0o755)
+	return best, nil
+}
+
+func replaceExecutable(currentPath, newBinPath string) error {
+	dir := filepath.Dir(currentPath)
+	stagedPath := filepath.Join(dir, ".update-new-"+filepath.Base(currentPath))
+	if err := copyFile(newBinPath, stagedPath, 0o755); err != nil {
+		return err
+	}
+	backupPath := currentPath + ".old"
+	_ = os.Remove(backupPath)
+	if err := os.Rename(currentPath, backupPath); err != nil {
+		_ = os.Remove(stagedPath)
+		return err
+	}
+	if err := os.Rename(stagedPath, currentPath); err != nil {
+		_ = os.Rename(backupPath, currentPath)
+		return err
+	}
+	return nil
+}
+
+func relaunchSelf(exePath string) {
+	if runtime.GOOS == "darwin" && strings.Contains(exePath, ".app/Contents/MacOS/") {
+		idx := strings.Index(exePath, ".app/Contents/MacOS/")
+		appBundle := exePath[:idx+4]
+		_ = exec.Command("open", "-n", appBundle).Start()
+		os.Exit(0)
+	}
+	cmd := exec.Command(exePath, os.Args[1:]...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	_ = cmd.Start()
+	os.Exit(0)
+}
+
+func copyFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
+}
+
+func unzip(src, dest string) error {
+	r, err := zip.OpenReader(src)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	cleanDest := filepath.Clean(dest) + string(os.PathSeparator)
+	for _, f := range r.File {
+		target := filepath.Join(dest, f.Name)
+		if !strings.HasPrefix(filepath.Clean(target), cleanDest) {
+			continue
+		}
+		if f.FileInfo().IsDir() {
+			_ = os.MkdirAll(target, 0o755)
+			continue
+		}
+		_ = os.MkdirAll(filepath.Dir(target), 0o755)
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, f.Mode())
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, rc)
+		out.Close()
+		rc.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+	}
+	return nil
+}
+
+func untarGz(src, dest string) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	cleanDest := filepath.Clean(dest) + string(os.PathSeparator)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dest, hdr.Name)
+		if !strings.HasPrefix(filepath.Clean(target), cleanDest) {
+			continue
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			_ = os.MkdirAll(target, 0o755)
+			continue
+		}
+		if hdr.Typeflag == tar.TypeReg {
+			_ = os.MkdirAll(filepath.Dir(target), 0o755)
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode))
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(out, tr)
+			out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+		}
+	}
+	return nil
+}
+
+func isNewerVersion(latest, current string) bool {
+	l := parseSemver(latest)
+	c := parseSemver(current)
+	for i := 0; i < 3; i++ {
+		if l[i] != c[i] {
+			return l[i] > c[i]
+		}
+	}
+	return false
+}
+
+func parseSemver(raw string) [3]int {
+	s := strings.TrimSpace(strings.TrimPrefix(raw, "v"))
+	if idx := strings.IndexAny(s, "-+"); idx >= 0 {
+		s = s[:idx]
+	}
+	parts := strings.Split(s, ".")
+	var out [3]int
+	for i := 0; i < 3 && i < len(parts); i++ {
+		v, _ := strconv.Atoi(parts[i])
+		out[i] = v
+	}
+	return out
+}

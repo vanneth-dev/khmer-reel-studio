@@ -13,6 +13,7 @@ import (
 	"gemini-tts-studio/go/internal/db"
 	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/httpjson"
+	"gemini-tts-studio/go/internal/updater"
 )
 
 type settingSpec struct {
@@ -58,6 +59,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings", h.handleGet)
 	mux.HandleFunc("PUT /api/settings", h.handleUpdate)
 	mux.HandleFunc("POST /api/settings/autostart", h.handleAutoStart)
+	mux.HandleFunc("GET /api/settings/update", h.handleCheckUpdate)
+	mux.HandleFunc("POST /api/settings/update/apply", h.handleApplyUpdate)
 }
 
 func (h *Handler) ApplyToEnv() {
@@ -167,6 +170,7 @@ func (h *Handler) buildSnapshot() map[string]any {
 
 	return map[string]any{
 		"ok":            true,
+		"appVersion":    updater.Version,
 		"values":        values,
 		"secretsSet":    secretsSet,
 		"maskedSecrets": maskedSecrets,
@@ -261,4 +265,28 @@ func (h *Handler) handleAutoStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpjson.Write(w, http.StatusOK, h.buildSnapshot())
+}
+
+func (h *Handler) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
+	info := updater.Check(r.Context())
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":     info.Error == "",
+		"update": info,
+		"error":  info.Error,
+	})
+}
+
+func (h *Handler) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
+	res, err := updater.Apply(r.Context())
+	if err != nil {
+		httpjson.Write(w, http.StatusInternalServerError, map[string]any{
+			"ok":    false,
+			"error": err.Error(),
+		})
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
 }

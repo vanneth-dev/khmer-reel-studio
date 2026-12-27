@@ -97,6 +97,46 @@ func (s *Server) Handler(webFS fs.FS) (http.Handler, error) {
 	return withLocalCORS(s.activity.WithLogging(mux)), nil
 }
 
+func StartBackground(webFS fs.FS) (*http.Server, http.Handler, string, error) {
+	cfg := config.Load()
+	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {
+		return nil, nil, "", err
+	}
+
+	srv := New(cfg)
+	handler, err := srv.Handler(webFS)
+	if err != nil {
+		return nil, nil, "", err
+	}
+
+	addr := cfg.Host + ":" + cfg.Port
+	httpSrv := &http.Server{
+		Addr:    addr,
+		Handler: handler,
+	}
+
+	var agentNames []string
+	for _, a := range cfg.LocalAgents {
+		agentNames = append(agentNames, a.ID)
+	}
+	log.Printf(
+		"Gemini TTS Studio listening on http://%s (audio: %s, videos: %s, keys: %d, localAgents: [%s])",
+		addr,
+		cfg.OutputDir,
+		cfg.VideoOutputDir,
+		len(cfg.APIKeys),
+		strings.Join(agentNames, ", "),
+	)
+
+	go func() {
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Printf("http server notice (%s): %v", addr, err)
+		}
+	}()
+
+	return httpSrv, handler, "http://" + addr, nil
+}
+
 func Run(webFS fs.FS) {
 	cfg := config.Load()
 	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {

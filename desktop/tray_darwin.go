@@ -1,0 +1,83 @@
+//go:build darwin
+
+package main
+
+/*
+#cgo LDFLAGS: -framework Cocoa
+#include <stdlib.h>
+
+extern void krsInitMenuBar(int autoStartEnabled, const char *versionCStr);
+*/
+import "C"
+import (
+	"sync"
+	"unsafe"
+
+	"gemini-tts-studio/go/pkg/studioapp"
+)
+
+var (
+	darwinTrayMu        sync.Mutex
+	darwinTrayApp       *DesktopApp
+	darwinOnShow        func()
+	darwinOnCheckUpdate func()
+	darwinOnQuit        func()
+)
+
+//export krsTrayAction
+func krsTrayAction(actionID C.int) {
+	darwinTrayMu.Lock()
+	app := darwinTrayApp
+	onShow := darwinOnShow
+	onCheck := darwinOnCheckUpdate
+	onQuit := darwinOnQuit
+	darwinTrayMu.Unlock()
+
+	if app == nil {
+		return
+	}
+
+	switch int(actionID) {
+	case 1:
+		if onShow != nil {
+			go onShow()
+		}
+	case 2:
+		go openExternalURL(app.studioURL)
+	case 3:
+		go openExternalURL(app.studioURL + "/docs")
+	case 4:
+		go func() {
+			if studioapp.AutoStartEnabled(app.studioRoot) {
+				_ = studioapp.DisableAutoStart(app.studioRoot)
+			} else {
+				_ = studioapp.EnableAutoStart(app.studioRoot)
+			}
+		}()
+	case 5:
+		if onCheck != nil {
+			go onCheck()
+		}
+	case 6:
+		if onQuit != nil {
+			go onQuit()
+		}
+	}
+}
+
+func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {
+	darwinTrayMu.Lock()
+	darwinTrayApp = a
+	darwinOnShow = onShow
+	darwinOnCheckUpdate = onCheckUpdate
+	darwinOnQuit = onQuit
+	darwinTrayMu.Unlock()
+
+	enabled := 0
+	if studioapp.AutoStartEnabled(a.studioRoot) {
+		enabled = 1
+	}
+	verC := C.CString(studioapp.AppVersion())
+	defer C.free(unsafe.Pointer(verC))
+	C.krsInitMenuBar(C.int(enabled), verC)
+}

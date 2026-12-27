@@ -24,11 +24,46 @@ export interface AppSettingsReadiness {
 
 export interface AppSettingsResponse {
   ok: boolean;
+  appVersion?: string;
   values: Record<string, string>;
   secretsSet: Record<string, boolean>;
   maskedSecrets: Record<string, string>;
   autostart?: AutoStartStatus;
   readiness: AppSettingsReadiness;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseUrl?: string;
+  publishedAt?: string;
+  assetName?: string;
+  assetUrl?: string;
+  assetSize?: number;
+  platform: string;
+  checkedAt: string;
+  error?: string;
+}
+
+export interface CheckUpdateResponse {
+  ok: boolean;
+  update: UpdateInfo;
+  error?: string;
+}
+
+export interface ApplyUpdateResponse {
+  ok: boolean;
+  result?: {
+    updated: boolean;
+    previousVersion: string;
+    newVersion: string;
+    restartPending: boolean;
+    message: string;
+  };
+  error?: string;
 }
 
 export async function getAppSettings(): Promise<AppSettingsResponse> {
@@ -48,5 +83,15 @@ export async function setAppAutoStart(enabled: boolean): Promise<AppSettingsResp
   const { data } = await publicApi.post<AppSettingsResponse>("/settings/autostart", {
     enabled,
   });
+  return data;
+}
+
+export async function checkAppUpdate(): Promise<CheckUpdateResponse> {
+  const { data } = await publicApi.get<CheckUpdateResponse>("/settings/update");
+  return data;
+}
+
+export async function applyAppUpdate(): Promise<ApplyUpdateResponse> {
+  const { data } = await publicApi.post<ApplyUpdateResponse>("/settings/update/apply");
   return data;
 }

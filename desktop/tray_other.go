@@ -1,0 +1,57 @@
+//go:build !darwin
+
+package main
+
+import (
+	"fyne.io/systray"
+	"gemini-tts-studio/go/pkg/studioapp"
+)
+
+func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {
+	systray.Register(func() {
+		systray.SetIcon(buildTrayIconPNG())
+		systray.SetTooltip("Khmer Reel Studio — Running in Background")
+
+		mOpen := systray.AddMenuItem("Open Khmer Reel Studio", "Show the desktop studio window")
+		mBrowser := systray.AddMenuItem("Open in Web Browser", "Open the local web portal in your browser")
+		mDocs := systray.AddMenuItem("Open Quick-Start Guide", "Open the built-in setup documentation")
+		systray.AddSeparator()
+
+		mAutoStart := systray.AddMenuItemCheckbox(
+			"Auto-Start on Login",
+			"Start Khmer Reel Studio automatically when your computer boots",
+			studioapp.AutoStartEnabled(a.studioRoot),
+		)
+		mUpdate := systray.AddMenuItem("Check for Updates ("+studioapp.AppVersion()+")", "Check for a newer version")
+		systray.AddSeparator()
+		mQuit := systray.AddMenuItem("Quit Khmer Reel Studio", "Stop background server and exit")
+
+		go func() {
+			for {
+				select {
+				case <-mOpen.ClickedCh:
+					onShow()
+				case <-mBrowser.ClickedCh:
+					openExternalURL(a.studioURL)
+				case <-mDocs.ClickedCh:
+					openExternalURL(a.studioURL + "/docs")
+				case <-mAutoStart.ClickedCh:
+					if mAutoStart.Checked() {
+						if err := studioapp.DisableAutoStart(a.studioRoot); err == nil {
+							mAutoStart.Uncheck()
+						}
+					} else {
+						if err := studioapp.EnableAutoStart(a.studioRoot); err == nil {
+							mAutoStart.Check()
+						}
+					}
+				case <-mUpdate.ClickedCh:
+					go onCheckUpdate()
+				case <-mQuit.ClickedCh:
+					onQuit()
+					return
+				}
+			}
+		}()
+	}, func() {})
+}

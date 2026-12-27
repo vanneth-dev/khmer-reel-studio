@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Khmer Reel Studio",
+  "outputfilename": "Khmer Reel Studio",
+  "author": {
+    "name": "Khmer Reel Studio",
+    "email": "studio@khmerreel.local"
+  },
+  "info": {
+    "companyName": "Khmer Reel Studio",
+    "productName": "Khmer Reel Studio",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 Khmer Reel Studio",
+    "comments": "Local AI Video, Voice TTS & Publishing Studio"
+  }
+}

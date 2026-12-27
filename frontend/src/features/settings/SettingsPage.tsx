@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   Lock,
@@ -15,10 +16,13 @@ import {
 } from "lucide-react";
 import { extractErrorMessage } from "../../shared/types/studio";
 import {
+  applyAppUpdate,
+  checkAppUpdate,
   getAppSettings,
   saveAppSettings,
   setAppAutoStart,
   type AppSettingsResponse,
+  type UpdateInfo,
 } from "./api";
 
 const VOICE_OPTIONS = [
@@ -48,6 +52,9 @@ export const SettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [togglingAutoStart, setTogglingAutoStart] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
@@ -128,6 +135,45 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await checkAppUpdate();
+      setUpdateInfo(res.update);
+      if (res.error) {
+        setError(res.error);
+      } else if (res.update.updateAvailable) {
+        setNotice(`Update ${res.update.latestVersion} is ready to install!`);
+      } else {
+        setNotice(`You are up to date (${res.update.currentVersion}).`);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    setApplyingUpdate(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await applyAppUpdate();
+      if (!res.ok) {
+        setError(res.error || "Update failed.");
+      } else if (res.result) {
+        setNotice(res.result.message);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setApplyingUpdate(false);
+    }
+  };
+
   const readiness = data?.readiness;
   const autostart = data?.autostart;
   const platformName =
@@ -178,43 +224,85 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      <div className="studio-card p-3.5 border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)]/60 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-[var(--studio-indigo-ink)] flex items-center gap-1.5">
-            <Power className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-            1-Click Auto-Start on Login ({platformName})
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="studio-card p-3.5 border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)]/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-[var(--studio-indigo-ink)] flex items-center gap-1.5">
+              <Power className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+              1-Click Auto-Start on Login ({platformName})
+            </div>
+            <p className="text-[11px] text-[var(--studio-secondary)]">
+              Starts Khmer Reel Studio automatically when you turn on your computer — macOS, Windows, and Linux.
+            </p>
           </div>
-          <p className="text-[11px] text-[var(--studio-secondary)]">
-            Starts Khmer Reel Studio automatically when you turn on your computer — works natively on macOS, Windows, and Linux with zero setup.
-          </p>
+
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  autostart?.enabled ? "bg-[#16A34A]" : "bg-[#64748B]"
+                }`}
+              />
+              {autostart?.enabled ? "Enabled" : "Off"}
+            </span>
+            <button
+              type="button"
+              disabled={togglingAutoStart || !autostart?.supported}
+              onClick={() => void handleToggleAutoStart()}
+              className={`h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] transition-colors disabled:opacity-50 ${
+                autostart?.enabled
+                  ? "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                  : "bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white"
+              }`}
+            >
+              <Power className="h-3.5 w-3.5" />
+              {togglingAutoStart
+                ? "Updating..."
+                : autostart?.enabled
+                  ? "Turn Off Auto-Start"
+                  : "Enable Auto-Start"}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)]">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                autostart?.enabled ? "bg-[#16A34A]" : "bg-[#64748B]"
-              }`}
-            />
-            {autostart?.enabled ? "Enabled" : "Off"}
-          </span>
-          <button
-            type="button"
-            disabled={togglingAutoStart || !autostart?.supported}
-            onClick={() => void handleToggleAutoStart()}
-            className={`h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] transition-colors disabled:opacity-50 ${
-              autostart?.enabled
-                ? "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
-                : "bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white"
-            }`}
-          >
-            <Power className="h-3.5 w-3.5" />
-            {togglingAutoStart
-              ? "Updating..."
-              : autostart?.enabled
-                ? "Turn Off Auto-Start"
-                : "Enable Auto-Start"}
-          </button>
+        <div className="studio-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-[var(--studio-ink)] flex items-center gap-1.5">
+              <Download className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+              Desktop Auto-Update
+              <span className="text-[11px] font-mono font-normal text-[var(--studio-muted)]">
+                ({data?.appVersion || "v1.0.0"})
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--studio-secondary)]">
+              {updateInfo?.updateAvailable
+                ? `New version ${updateInfo.latestVersion} available — install and restart in 1 click.`
+                : "Checks GitHub Releases and updates your desktop app with SHA-256 verification."}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={checkingUpdate || applyingUpdate}
+              onClick={() => void handleCheckUpdate()}
+              className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+              {checkingUpdate ? "Checking..." : "Check Updates"}
+            </button>
+            {updateInfo?.updateAvailable && (
+              <button
+                type="button"
+                disabled={applyingUpdate}
+                onClick={() => void handleApplyUpdate()}
+                className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {applyingUpdate ? "Updating..." : `Install ${updateInfo.latestVersion}`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

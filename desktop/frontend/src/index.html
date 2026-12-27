@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Khmer Reel Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: #F8FAFC;
+      color: #0F172A;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      width: 380px;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 3px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+    }
+    .logo {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 14px;
+      background: #4F46E5;
+      color: #FFFFFF;
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    p { font-size: 12px; color: #64748B; margin-top: 6px; }
+    .status {
+      margin-top: 18px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #3730A3;
+      background: #EEF2FF;
+      border: 1px solid #C7D2FE;
+      border-radius: 3px;
+      padding: 6px 12px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #4F46E5;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.1); }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">KR</div>
+    <h1>Khmer Reel Studio</h1>
+    <p>Local AI Video, Voice TTS &amp; Publishing Portal</p>
+    <div class="status">
+      <span class="dot"></span>
+      <span id="msg">Starting local studio engine...</span>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var target = "http:" + "//" + "localhost:8787";
+      var attempts = 0;
+      function check() {
+        attempts++;
+        fetch(target + "/api/settings", { cache: "no-store" })
+          .then(function (r) {
+            if (r.ok) {
+              document.getElementById("msg").textContent = "Opening Studio...";
+              window.location.replace(target);
+              return;
+            }
+            retry();
+          })
+          .catch(retry);
+      }
+      function retry() {
+        if (attempts > 40) {
+          document.getElementById("msg").textContent = "Server taking longer than expected — retrying...";
+        }
+        setTimeout(check, 250);
+      }
+      check();
+    })();
+  </script>
+</body>
+</html>
