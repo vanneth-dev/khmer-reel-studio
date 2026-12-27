@@ -40,6 +40,8 @@ import {
 } from "./api";
 
 const CHROME_BREW_CMD = "brew install --cask google-chrome";
+const CHROME_EXT_PATH =
+  "/Users/vannethtak/Development/gemini-tts-studio/chrome-extension";
 const OBSCURA_INSTALL_CMD =
   "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/epicsagas/obscura-plugin/releases/latest/download/obscura-plugin-installer.sh | sh";
 
@@ -125,6 +127,9 @@ export const GeminiAuthPage: React.FC = () => {
   const [cookieModalId, setCookieModalId] = useState<string | null>(null);
   const [cookieInput, setCookieInput] = useState("");
   const [importingCookies, setImportingCookies] = useState(false);
+  const [bridgeReady, setBridgeReady] = useState(false);
+  const [syncingBridgeId, setSyncingBridgeId] = useState<string | null>(null);
+  const [showManualPaste, setShowManualPaste] = useState(false);
 
   const [assistPrompt, setAssistPrompt] = useState("");
   const [assistAccountId, setAssistAccountId] = useState("");
@@ -152,6 +157,42 @@ export const GeminiAuthPage: React.FC = () => {
 
   useEffect(() => {
     void loadStatus();
+  }, [loadStatus]);
+
+  useEffect(() => {
+    if (document.documentElement.dataset.krsChromeBridge === "1") {
+      setBridgeReady(true);
+    }
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window || !event.data || typeof event.data !== "object") {
+        return;
+      }
+      const payload = event.data as {
+        type?: string;
+        ok?: boolean;
+        count?: number;
+        error?: string;
+      };
+      if (payload.type === "KRS_BRIDGE_READY") {
+        setBridgeReady(true);
+      } else if (payload.type === "KRS_SYNC_GEMINI_RESULT") {
+        setSyncingBridgeId(null);
+        if (payload.ok) {
+          setCookieModalId(null);
+          setCookieInput("");
+          setError(null);
+          setNotice(
+            `Chrome session auto-connected (${payload.count ?? 0} cookies synced) and verified healthy.`,
+          );
+          void loadStatus();
+        } else {
+          setError(payload.error || "Could not auto-sync Chrome session.");
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: "KRS_BRIDGE_PING" }, window.location.origin);
+    return () => window.removeEventListener("message", onMessage);
   }, [loadStatus]);
 
   useEffect(() => {
@@ -385,6 +426,26 @@ export const GeminiAuthPage: React.FC = () => {
     } finally {
       setImportingCookies(false);
     }
+  };
+
+  const handleAutoConnectChrome = (acc: GeminiAuthAccount) => {
+    setError(null);
+    setNotice(null);
+    if (bridgeReady) {
+      setSyncingBridgeId(acc.id);
+      window.postMessage(
+        {
+          type: "KRS_SYNC_GEMINI_COOKIES",
+          accountId: acc.id,
+          apiBase: window.location.origin,
+        },
+        window.location.origin,
+      );
+      return;
+    }
+    setShowManualPaste(false);
+    setCookieModalId(cookieModalId === acc.id ? null : acc.id);
+    setCookieInput("");
   };
 
   const handleAskAssist = async (e: React.FormEvent) => {
@@ -866,19 +927,22 @@ export const GeminiAuthPage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setCookieModalId(cookieModalId === acc.id ? null : acc.id);
-                        setCookieInput("");
-                      }}
-                      disabled={isBusy}
-                      className={`h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] disabled:opacity-50 ${
+                      onClick={() => handleAutoConnectChrome(acc)}
+                      disabled={isBusy || syncingBridgeId === acc.id}
+                      className={`h-7 inline-flex items-center gap-1.5 px-2.5 text-xs font-medium rounded-[3px] disabled:opacity-50 ${
                         status?.inDocker
                           ? "bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white"
                           : "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
                       }`}
                     >
-                      <KeyRound className="h-3 w-3" />
-                      Connect Chrome Session
+                      {bridgeReady ? (
+                        <span className="h-2 w-2 rounded-full bg-[#4ADE80] shrink-0" />
+                      ) : (
+                        <KeyRound className="h-3 w-3" />
+                      )}
+                      {syncingBridgeId === acc.id
+                        ? "Auto-Syncing..."
+                        : "Auto-Connect Chrome"}
                     </button>
 
                     <button
@@ -959,13 +1023,10 @@ export const GeminiAuthPage: React.FC = () => {
                 </div>
 
                 {cookieModalId === acc.id && (
-                  <form
-                    onSubmit={(e) => handleImportCookies(e, acc.id)}
-                    className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-indigo-border)] space-y-2"
-                  >
+                  <div className="p-3 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-indigo-border)] space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--studio-ink)]">
-                        Connect Your Already-Signed-In Chrome Session
+                        1-Time Setup: Enable 1-Click Chrome Auto-Sync (Zero Copy-Paste)
                       </span>
                       <button
                         type="button"
@@ -978,52 +1039,68 @@ export const GeminiAuthPage: React.FC = () => {
                         <X className="h-3 w-3" />
                       </button>
                     </div>
-                    <ol className="text-[11px] text-[var(--studio-secondary)] list-decimal list-inside space-y-0.5">
+                    <ol className="text-[11px] text-[var(--studio-secondary)] list-decimal list-inside space-y-1">
                       <li>
-                        Open{" "}
-                        <a
-                          href="https://gemini.google.com/app"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[var(--studio-primary)] underline"
-                        >
-                          gemini.google.com/app
-                        </a>{" "}
-                        in your Chrome browser (where you are already signed in).
+                        Open <code className="font-mono text-[var(--studio-ink)]">chrome://extensions</code> in Chrome and toggle <strong>Developer mode</strong> ON.
                       </li>
                       <li>
-                        Open DevTools (Cmd+Option+I) → Network tab → click any request → copy the{" "}
-                        <code className="font-mono">Cookie</code> request header (or paste Cookie-Editor JSON).
+                        Click <strong>Load unpacked</strong> and select this folder inside your project:
                       </li>
                     </ol>
-                    <textarea
-                      rows={3}
-                      value={cookieInput}
-                      onChange={(e) => setCookieInput(e.target.value)}
-                      placeholder="Paste Cookie header (e.g. __Secure-1PSID=...; __Secure-1PSIDTS=...) or Cookie-Editor JSON array"
-                      className="w-full p-2 text-[11px] font-mono rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
-                    />
-                    <div className="flex justify-end gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <code className="flex-1 px-2 py-1 rounded-[3px] bg-[#0F172A] text-[#E2E8F0] text-[11px] font-mono overflow-x-auto whitespace-nowrap">
+                        {CHROME_EXT_PATH}
+                      </code>
                       <button
                         type="button"
-                        onClick={() => {
-                          setCookieModalId(null);
-                          setCookieInput("");
-                        }}
-                        className="h-7 px-2.5 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)]"
+                        onClick={() => handleCopy("ext-path", CHROME_EXT_PATH)}
+                        className="h-7 inline-flex items-center gap-1 px-2 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] shrink-0"
                       >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={importingCookies || !cookieInput.trim()}
-                        className="h-7 inline-flex items-center gap-1 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
-                      >
-                        <KeyRound className="h-3 w-3" />
-                        {importingCookies ? "Connecting..." : "Save & Verify Session"}
+                        {copiedKey === "ext-path" ? (
+                          <Check className="h-3 w-3 text-[#16A34A]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedKey === "ext-path" ? "Copied" : "Copy Path"}
                       </button>
                     </div>
-                  </form>
+                    <p className="text-[11px] text-[var(--studio-muted)]">
+                      Refresh this tab once loaded — then clicking <strong>Auto-Connect Chrome</strong> automatically reads your signed-in Gemini session and saves it in 1 click forever.
+                    </p>
+                    <div className="pt-1 border-t border-[var(--studio-border)]">
+                      <button
+                        type="button"
+                        onClick={() => setShowManualPaste((v) => !v)}
+                        className="text-[11px] font-medium text-[var(--studio-primary)] hover:underline"
+                      >
+                        {showManualPaste ? "Hide manual cookie paste" : "Or paste cookies manually"}
+                      </button>
+                    </div>
+                    {showManualPaste && (
+                      <form
+                        onSubmit={(e) => handleImportCookies(e, acc.id)}
+                        className="space-y-2 pt-1"
+                      >
+                        <textarea
+                          rows={3}
+                          value={cookieInput}
+                          onChange={(e) => setCookieInput(e.target.value)}
+                          placeholder="Paste Cookie header or Cookie-Editor JSON array"
+                          className="w-full p-2 text-[11px] font-mono rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="submit"
+                            disabled={importingCookies || !cookieInput.trim()}
+                            className="h-7 inline-flex items-center gap-1 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            {importingCookies ? "Connecting..." : "Save & Verify Session"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
                 )}
 
                 {acc.lastError && (

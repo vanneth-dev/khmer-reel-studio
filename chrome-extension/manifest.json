@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Khmer Reel Studio — Gemini Chrome Bridge",
+  "version": "1.0.0",
+  "description": "Automatically syncs your signed-in Gemini Chrome session to Khmer Reel Studio with one click (no DevTools or copy-paste).",
+  "permissions": ["cookies"],
+  "host_permissions": [
+    "https://*.google.com/*",
+    "https://gemini.google.com/*",
+    "http://localhost:8788/*",
+    "http://localhost:8787/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:8788/*",
+        "http://localhost:8787/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Sync Gemini Session to Studio",
+    "default_popup": "popup.html"
+  }
+}

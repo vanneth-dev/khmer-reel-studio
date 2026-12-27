@@ -11,7 +11,8 @@ export type DashboardSection =
   | "research"
   | "analytics"
   | "logs"
-  | "memory";
+  | "memory"
+  | "settings";
 
 export interface ModelOption {
   id: string;

@@ -17,6 +17,7 @@ import {
   RefreshCw,
   ScrollText,
   Send,
+  Settings,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -64,7 +65,15 @@ const SECONDARY_TOOLS_NAV: NavItem[] = [
   { id: "logs", to: "/logs", label: "Logs & Activity", icon: ScrollText, iconColor: "text-[#475569]" },
 ];
 
-const ALL_NAV_ITEMS = [...CORE_MMO_NAV, ...SECONDARY_TOOLS_NAV];
+const FOOTER_SETTINGS_NAV: NavItem = {
+  id: "settings",
+  to: "/settings",
+  label: "Settings & Setup",
+  icon: Settings,
+  iconColor: "text-[#4F46E5]",
+};
+
+const ALL_NAV_ITEMS = [...CORE_MMO_NAV, ...SECONDARY_TOOLS_NAV, FOOTER_SETTINGS_NAV];
 
 function usePhnomPenhClock(): string {
   const format = () =>
@@ -262,7 +271,8 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         </div>
       </nav>
 
-      <div className="p-2.5 border-t border-[var(--studio-border)]">
+      <div className="p-2.5 border-t border-[var(--studio-border)] space-y-1.5">
+        {renderNavItem(FOOTER_SETTINGS_NAV)}
         <button
           type="button"
           onClick={onRefresh}

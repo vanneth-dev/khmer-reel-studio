@@ -1,0 +1,422 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  RefreshCw,
+  Save,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { extractErrorMessage } from "../../shared/types/studio";
+import {
+  getAppSettings,
+  saveAppSettings,
+  type AppSettingsResponse,
+} from "./api";
+
+const VOICE_OPTIONS = [
+  { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free)" },
+  { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free)" },
+  { id: "Charon", label: "Charon (Deep Warm Male)" },
+  { id: "Kore", label: "Kore (Bright Clear Female)" },
+];
+
+const STYLE_OPTIONS = [
+  { id: "edge-clean-khmer", label: "Clean Natural Khmer (No API Key)" },
+  { id: "charon-first-take", label: "Phnom Penh Brother (Charon)" },
+  { id: "khmer-phnom-penh-charon-funny", label: "Khmer Comedy Bro" },
+  { id: "english-tutorial", label: "English Tech Tutorial" },
+];
+
+const TIMEZONE_OPTIONS = [
+  { id: "Asia/Phnom_Penh", label: "Cambodia — Phnom Penh (UTC+7)" },
+  { id: "Asia/Bangkok", label: "Thailand — Bangkok (UTC+7)" },
+  { id: "Asia/Singapore", label: "Singapore (UTC+8)" },
+  { id: "UTC", label: "UTC (Universal Time)" },
+];
+
+export const SettingsPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [data, setData] = useState<AppSettingsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showSecrets, setShowSecrets] = useState(false);
+  const [form, setForm] = useState<Record<string, string>>({});
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const res = await getAppSettings();
+      setData(res);
+      setForm(res.values || {});
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const setField = (key: string, value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await saveAppSettings({ values: form });
+      setData(res);
+      setForm(res.values || {});
+      setNotice(
+        "Settings saved locally to SQLite (secrets encrypted with AES-256-GCM). Changes are active immediately.",
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearSecret = async (key: string, label: string) => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await saveAppSettings({ clear: [key] });
+      setData(res);
+      setForm(res.values || {});
+      setNotice(`Cleared ${label} from local encrypted storage.`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const readiness = data?.readiness;
+
+  return (
+    <div
+      className="space-y-4"
+      style={{ fontFamily: "'Kantumruy Pro', 'Inter', sans-serif" }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-[var(--studio-ink)] flex items-center gap-2">
+            <Settings className="h-4 w-4 text-[var(--studio-primary)]" />
+            Studio Settings & Easy Setup
+          </h2>
+          <p className="text-xs text-[var(--studio-muted)] mt-0.5">
+            Configure everything visually — no .env files or terminal commands needed. All settings stay private on your computer.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void loadSettings()}
+          disabled={loading}
+          className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          Re-Check System
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-2.5 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)]">
+          {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="p-2.5 rounded-[3px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-xs text-[var(--studio-indigo-ink)]">
+          {notice}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="studio-card p-3 space-y-1">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+            Local Storage Security
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+            <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
+            AES-256-GCM Encrypted
+          </div>
+          <div className="text-[11px] text-[var(--studio-muted)]">
+            Stored in studio/studio.db on your PC only
+          </div>
+        </div>
+
+        <div className="studio-card p-3 space-y-1">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+            AI Browser Engine
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                readiness?.obscuraReady || readiness?.browserReady
+                  ? "bg-[#16A34A]"
+                  : "bg-[#D97706]"
+              }`}
+            />
+            {readiness?.obscuraReady
+              ? "Obscura Fast Engine Ready"
+              : readiness?.browserReady
+                ? "Chrome / Chromium Ready"
+                : "Not Detected Yet"}
+          </div>
+          <div className="text-[11px] text-[var(--studio-muted)] truncate">
+            {readiness?.obscuraReady
+              ? readiness.obscuraPath
+              : readiness?.browserPath || "Install Chrome or run Start launcher"}
+          </div>
+        </div>
+
+        <div className="studio-card p-3 space-y-1">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+            Gemini Account
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  readiness?.geminiReady ? "bg-[#16A34A]" : "bg-[#64748B]"
+                }`}
+              />
+              {readiness?.geminiReady
+                ? `${readiness.geminiHealthyCount} Connected`
+                : "Not Connected"}
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate("/gemini-auth")}
+              className="text-[11px] font-medium text-[var(--studio-primary)] hover:underline"
+            >
+              Manage →
+            </button>
+          </div>
+          <div className="text-[11px] text-[var(--studio-muted)]">
+            Uses your Gemini Pro account (no API billing)
+          </div>
+        </div>
+
+        <div className="studio-card p-3 space-y-1">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+            Video Render Engine
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                readiness?.ffmpegReady ? "bg-[#16A34A]" : "bg-[#DC2626]"
+              }`}
+            />
+            {readiness?.ffmpegReady ? "FFmpeg Ready" : "FFmpeg Missing"}
+          </div>
+          <div className="text-[11px] text-[var(--studio-muted)]">
+            {readiness?.inDocker
+              ? "Running in Docker mode"
+              : "Running natively on your computer"}
+          </div>
+        </div>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-4">
+        <div className="studio-card p-4 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)] border-b border-[var(--studio-border)] pb-2">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+            1. Studio Preferences (No Coding Needed)
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs font-medium text-[var(--studio-secondary)]">
+                Studio Name
+              </span>
+              <input
+                type="text"
+                value={form.studio_name ?? "Khmer Reel Studio"}
+                onChange={(e) => setField("studio_name", e.target.value)}
+                className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-[var(--studio-secondary)]">
+                Local Timezone
+              </span>
+              <select
+                value={form.timezone ?? "Asia/Phnom_Penh"}
+                onChange={(e) => setField("timezone", e.target.value)}
+                className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+              >
+                {TIMEZONE_OPTIONS.map((tz) => (
+                  <option key={tz.id} value={tz.id}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-[var(--studio-secondary)]">
+                Default Voice
+              </span>
+              <select
+                value={form.default_voice ?? "km-KH-PisethNeural"}
+                onChange={(e) => setField("default_voice", e.target.value)}
+                className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+              >
+                {VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-[var(--studio-secondary)]">
+                Default Speaking Style
+              </span>
+              <select
+                value={form.default_style ?? "edge-clean-khmer"}
+                onChange={(e) => setField("default_style", e.target.value)}
+                className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+              >
+                {STYLE_OPTIONS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div className="studio-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+              <Lock className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+              2. Optional Publishing & API Keys (Encrypted Locally on Your PC)
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSecrets((v) => !v)}
+              className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)]"
+            >
+              {showSecrets ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+              {showSecrets ? "Hide Input" : "Show Input"}
+            </button>
+          </div>
+
+          <p className="text-[11px] text-[var(--studio-muted)]">
+            You can leave all of these blank if you use Gemini Web Session Auth + Free Khmer Neural Voice. Fill them only if you want auto-posting to Facebook Reels or YouTube Shorts.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[
+              {
+                key: "facebook_page_id",
+                label: "Facebook Page ID",
+                secret: false,
+                placeholder: "Optional — e.g. 123456789012345",
+              },
+              {
+                key: "facebook_page_token",
+                label: "Facebook Page Access Token",
+                secret: true,
+                placeholder: "Leave blank to keep existing token",
+              },
+              {
+                key: "youtube_client_id",
+                label: "YouTube OAuth Client ID",
+                secret: false,
+                placeholder: "Optional — for auto-uploading Shorts",
+              },
+              {
+                key: "youtube_client_secret",
+                label: "YouTube OAuth Client Secret",
+                secret: true,
+                placeholder: "Leave blank to keep existing secret",
+              },
+              {
+                key: "youtube_refresh_token",
+                label: "YouTube Refresh Token",
+                secret: true,
+                placeholder: "Leave blank to keep existing token",
+              },
+              {
+                key: "gemini_api_key",
+                label: "Gemini API Key (Optional Backup)",
+                secret: true,
+                placeholder: "Not needed when using Gemini Web Auth",
+              },
+            ].map((field) => {
+              const isSet = field.secret && Boolean(data?.secretsSet?.[field.key]);
+              const masked = field.secret ? data?.maskedSecrets?.[field.key] : "";
+              return (
+                <div key={field.key} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[var(--studio-secondary)]">
+                      {field.label}
+                    </span>
+                    {isSet && (
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-[#15803D]">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Saved ({masked})
+                        <button
+                          type="button"
+                          onClick={() => void handleClearSecret(field.key, field.label)}
+                          className="text-[var(--studio-danger-ink)] hover:underline ml-1"
+                          title="Clear saved secret"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type={field.secret && !showSecrets ? "password" : "text"}
+                    value={form[field.key] ?? ""}
+                    onChange={(e) => setField(field.key, e.target.value)}
+                    placeholder={field.placeholder}
+                    className="w-full h-8 px-2.5 text-xs font-mono rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-muted)]">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#16A34A]" />
+            No Docker or .env editing needed — double-click Start Khmer Reel Studio to run natively.
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="h-8 inline-flex items-center gap-1.5 px-4 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {saving ? "Saving..." : "Save Settings"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

@@ -4,6 +4,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 func (s *Server) registerRoutes(mux *http.ServeMux, webRoot fs.FS) {
@@ -11,12 +14,39 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webRoot fs.FS) {
 	s.memory.Register(mux)
 	s.video.Register(mux)
 	s.geminiAuth.Register(mux)
+	s.settings.Register(mux)
 	s.facebook.Register(mux)
 	s.youtube.Register(mux)
 	s.activity.Register(mux)
 	s.hub.Register(mux)
 	s.projects.Register(mux)
+
+	distDir := filepath.Join(s.cfg.StudioRoot, "frontend", "dist")
+	if info, err := os.Stat(filepath.Join(distDir, "index.html")); err == nil && !info.IsDir() {
+		mux.Handle("GET /", spaFileHandler(distDir))
+		return
+	}
 	mux.Handle("GET /", http.FileServer(http.FS(webRoot)))
+}
+
+func spaFileHandler(distDir string) http.Handler {
+	fileServer := http.FileServer(http.Dir(distDir))
+	indexPath := filepath.Join(distDir, "index.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+		if cleanPath != "." && cleanPath != "" {
+			candidate := filepath.Join(distDir, cleanPath)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.ServeFile(w, r, indexPath)
+	})
 }
 
 func withLocalCORS(next http.Handler) http.Handler {

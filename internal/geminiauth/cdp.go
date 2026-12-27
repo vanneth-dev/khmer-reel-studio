@@ -88,17 +88,24 @@ func FindObscuraBinary(studioRoot string) string {
 			return v
 		}
 	}
-	if p, err := exec.LookPath("obscura"); err == nil {
-		return p
+	for _, binName := range []string{"obscura", "obscura-plugin"} {
+		if p, err := exec.LookPath(binName); err == nil {
+			return p
+		}
 	}
 	home, _ := os.UserHomeDir()
 	candidates := []string{
+		filepath.Join(home, ".cargo", "bin", "obscura"),
+		filepath.Join(home, ".cargo", "bin", "obscura-plugin"),
 		filepath.Join(studioRoot, "bin", "obscura"),
+		filepath.Join(studioRoot, "bin", "obscura-plugin"),
 		filepath.Join(studioRoot, "studio", "bin", "obscura"),
 		filepath.Join(home, ".local", "bin", "obscura"),
-		filepath.Join(home, ".cargo", "bin", "obscura"),
+		filepath.Join(home, ".local", "bin", "obscura-plugin"),
 		"/opt/homebrew/bin/obscura",
+		"/opt/homebrew/bin/obscura-plugin",
 		"/usr/local/bin/obscura",
+		"/usr/local/bin/obscura-plugin",
 		filepath.Join(home, ".gemini", "config", "plugins", "obscura-plugin", "bin", "obscura"),
 		filepath.Join(home, ".gemini", "config", "plugins", "obscura-plugin", "obscura"),
 	}
@@ -114,7 +121,7 @@ func FindObscuraBinary(studioRoot string) string {
 			if walkErr != nil || found != "" {
 				return nil
 			}
-			if !d.IsDir() && d.Name() == "obscura" && isExecutableFile(path) {
+			if !d.IsDir() && (d.Name() == "obscura" || d.Name() == "obscura-plugin") && isExecutableFile(path) {
 				found = path
 				return filepath.SkipAll
 			}

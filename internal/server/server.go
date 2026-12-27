@@ -18,6 +18,7 @@ import (
 	"gemini-tts-studio/go/internal/hub"
 	"gemini-tts-studio/go/internal/memory"
 	"gemini-tts-studio/go/internal/projects"
+	"gemini-tts-studio/go/internal/settings"
 	"gemini-tts-studio/go/internal/tts"
 	"gemini-tts-studio/go/internal/video"
 	"gemini-tts-studio/go/internal/youtube"
@@ -30,6 +31,7 @@ type Server struct {
 	tts        *tts.Handler
 	video      *video.Handler
 	geminiAuth *geminiauth.Handler
+	settings   *settings.Handler
 	facebook   *facebook.Handler
 	youtube    *youtube.Handler
 	hub        *hub.Handler
@@ -42,6 +44,7 @@ func New(cfg config.AppConfig) *Server {
 	socialDB.InitResearchSchema()
 	socialDB.InitActivitySchema()
 	socialDB.InitGeminiAuthSchema()
+	socialDB.InitSettingsSchema()
 
 	cipher := crypto.NewTokenCipher(cfg.StudioRoot)
 	memStore := memory.NewStore(cfg.MemoryPath)
@@ -50,6 +53,9 @@ func New(cfg config.AppConfig) *Server {
 	geminiAuthMgr := geminiauth.NewManager(cfg, socialDB, httpClient)
 	geminiAuthMgr.StartKeepAliveWorker()
 	geminiAuthHandler := geminiauth.NewHandler(geminiAuthMgr)
+
+	settingsHandler := settings.NewHandler(cfg, socialDB, cipher, geminiAuthMgr)
+	settingsHandler.ApplyToEnv()
 
 	projHandler := projects.NewHandler(filepath.Join("studio", "projects"))
 	activityHandler := activity.NewHandler(cfg, socialDB)
@@ -71,6 +77,7 @@ func New(cfg config.AppConfig) *Server {
 		tts:        ttsHandler,
 		video:      videoHandler,
 		geminiAuth: geminiAuthHandler,
+		settings:   settingsHandler,
 		facebook:   fbHandler,
 		youtube:    ytHandler,
 		hub:        hubHandler,
