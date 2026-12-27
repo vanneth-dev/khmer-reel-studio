@@ -14,6 +14,7 @@ import { VideoStudioPage } from "./features/video";
 import { ProjectsPage, listStudioProjects } from "./features/projects";
 import { PublishPage } from "./features/publish";
 import { MemoryPage, getStudioMemory } from "./features/memory";
+import { GeminiAuthPage } from "./features/geminiauth/GeminiAuthPage";
 import {
   AccountsPage,
   AIResearchPage,
@@ -112,6 +113,7 @@ export const App: React.FC = () => {
             />
           }
         />
+        <Route path="/gemini-auth" element={<GeminiAuthPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/calendar" element={<CalendarPage projects={projects} />} />
         <Route path="/automation" element={<AutomationPage />} />

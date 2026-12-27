@@ -7,6 +7,7 @@ import {
   Film,
   Play,
   Search,
+  ShieldCheck,
   Sparkles,
   Square,
 } from "lucide-react";
@@ -28,6 +29,10 @@ import {
   getVideoJob,
   startVideoJob,
 } from "../services/videoService";
+import {
+  getGeminiAuthStatus,
+  type GeminiAuthStatus,
+} from "../../geminiauth/api";
 import { getStyleIcon, StyleThumbnail } from "./StyleVisualBadge";
 
 const FORMAT_OPTIONS: SelectOption[] = [
@@ -138,11 +143,24 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedAuto, setCopiedAuto] = useState(false);
   const [copiedGuided, setCopiedGuided] = useState(false);
+  const [geminiAuth, setGeminiAuth] = useState<GeminiAuthStatus | null>(null);
+  const [useWebAuth, setUseWebAuth] = useState(true);
+  const [geminiAccountId, setGeminiAccountId] = useState("");
+
+  useEffect(() => {
+    void getGeminiAuthStatus()
+      .then((res) => setGeminiAuth(res))
+      .catch(() => null);
+  }, []);
 
   const selectedStyle =
     VIDEO_STYLES.find((s) => s.id === selectedStyleId) ?? VIDEO_STYLES[0];
 
   const hasLocalAgents = (config?.localAgents?.length ?? 0) > 0;
+  const hasHealthyWebAuth =
+    ((geminiAuth?.obscuraInstalled ?? false) || (geminiAuth?.browserInstalled ?? false)) &&
+    (geminiAuth?.healthyCount ?? 0) > 0;
+  const canRunJob = useWebAuth ? hasHealthyWebAuth : hasLocalAgents;
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
@@ -274,8 +292,10 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
         theme: "clean",
         voice,
         model,
-        agent: config?.defaultLocalAgent ?? "",
+        agent: useWebAuth ? "gemini" : (config?.defaultLocalAgent ?? ""),
         projectName: projectName.trim(),
+        useWebAuth,
+        geminiAccountId: useWebAuth ? geminiAccountId : "",
       });
       setJob(created);
     } catch (err) {
@@ -701,6 +721,46 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           </div>
         </div>
 
+        <div className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={useWebAuth}
+                onChange={(e) => setUseWebAuth(e.target.checked)}
+                className="rounded-[2px]"
+              />
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+              Gemini Web Session (No CLI · No API Key)
+            </label>
+
+            {useWebAuth && (
+              <select
+                value={geminiAccountId}
+                onChange={(e) => setGeminiAccountId(e.target.value)}
+                className="h-7 px-2 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white text-[var(--studio-ink)]"
+              >
+                <option value="">
+                  Auto (Primary + Healthy Failover · {geminiAuth?.healthyCount ?? 0}/{geminiAuth?.totalCount ?? 0})
+                </option>
+                {(geminiAuth?.accounts ?? []).map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.label}{acc.email ? ` (${acc.email})` : ""} — {acc.status}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate("/gemini-auth")}
+            className="text-xs font-medium text-[var(--studio-primary)] hover:underline"
+          >
+            Manage Gemini Auth Accounts →
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-center justify-end gap-2">
           {job?.status === "running" && (
             <button
@@ -713,16 +773,24 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           )}
           <button
             type="submit"
-            disabled={busy || !hasLocalAgents}
+            disabled={busy || !canRunJob}
             title={
-              hasLocalAgents
-                ? "Run via local studio agent"
-                : "No local agent registered on :8787 — copy AUTO MODE prompt instead"
+              canRunJob
+                ? useWebAuth
+                  ? "Run via Gemini Pro Web OAuth (No API Key)"
+                  : "Run via local studio agent"
+                : useWebAuth
+                  ? "Sign in with a Gemini Google account on /gemini-auth first"
+                  : "No local agent registered on :8787 — copy AUTO MODE prompt instead"
             }
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] text-white hover:bg-[var(--studio-primary-hover)] disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
-            {busy ? "Starting..." : "Run Auto Video Job"}
+            {busy
+              ? "Starting..."
+              : useWebAuth
+                ? "Run Video (Gemini Web Auth)"
+                : "Run Auto Video Job"}
           </button>
         </div>
       </form>

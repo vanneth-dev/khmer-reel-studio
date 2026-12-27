@@ -5,11 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"gemini-tts-studio/go/internal/config"
 	"gemini-tts-studio/go/internal/memory"
 	"gemini-tts-studio/go/internal/tts"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,23 +22,25 @@ import (
 )
 
 type VideoGenRequest struct {
-	VoiceStyle     string `json:"voiceStyle"`
-	Topic          string `json:"topic"`
-	Script         string `json:"script"`
-	SourceBaseName string `json:"sourceBaseName"`
-	Format         string `json:"format"`   // "9:16" | "16:9"
-	Duration       string `json:"duration"` // "45-60s" | "75-90s" | "2-3min" | "original"
-	VisualStyle    string `json:"visualStyle"`
-	Theme          string `json:"theme"`
-	Voice          string `json:"voice"`
-	Model          string `json:"model"`
-	Agent          string `json:"agent"`
-	ProjectName    string `json:"projectName"`
+	VoiceStyle      string `json:"voiceStyle"`
+	Topic           string `json:"topic"`
+	Script          string `json:"script"`
+	SourceBaseName  string `json:"sourceBaseName"`
+	Format          string `json:"format"`
+	Duration        string `json:"duration"`
+	VisualStyle     string `json:"visualStyle"`
+	Theme           string `json:"theme"`
+	Voice           string `json:"voice"`
+	Model           string `json:"model"`
+	Agent           string `json:"agent"`
+	ProjectName     string `json:"projectName"`
+	UseWebAuth      bool   `json:"useWebAuth"`
+	GeminiAccountID string `json:"geminiAccountId"`
 }
 
 type VideoJob struct {
 	ID         string `json:"id"`
-	Status     string `json:"status"` // "running" | "done" | "error" | "canceled"
+	Status     string `json:"status"`
 	Agent      string `json:"agent"`
 	ProjectDir string `json:"projectDir"`
 	VideoFile  string `json:"videoFile,omitempty"`
@@ -115,20 +120,45 @@ func newJobID() string {
 }
 
 func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
-	queue, err := memory.ResolveLocalAgentQueue(h.cfg, req.Agent)
-	if err != nil {
-		return nil, err
-	}
-	// Prefer an agent capable of full workspace execution (agy, codex, claude)
+	useWeb := req.UseWebAuth || strings.TrimSpace(req.GeminiAccountID) != "" || req.Agent == "gemini"
 	var chosen config.LocalAgent
-	for _, a := range queue {
-		if a.ID == "agy" || a.ID == "codex" || a.ID == "claude" {
-			chosen = a
-			break
+	var webAccountID string
+	var webAccountLabel string
+
+	if useWeb {
+		if h.geminiAuth == nil {
+			return nil, fmt.Errorf("Gemini Web Session manager is not initialized")
 		}
-	}
-	if chosen.ID == "" {
-		return nil, fmt.Errorf("no local coding agent (agy, codex, or claude) installed for full video generation")
+		if h.geminiAuth.FindObscura() == "" && h.geminiAuth.FindBrowser() == "" {
+			return nil, fmt.Errorf("no Obscura or Chrome/Chromium browser found — install Obscura or Google Chrome")
+		}
+		acc, err := h.geminiAuth.ResolveHealthyAccount(req.GeminiAccountID)
+		if err != nil {
+			return nil, err
+		}
+		webAccountID = acc.ID
+		webAccountLabel = acc.Label
+		if acc.Email != "" {
+			webAccountLabel = fmt.Sprintf("%s (%s)", acc.Label, acc.Email)
+		}
+		chosen = config.LocalAgent{
+			ID:    "gemini-web",
+			Label: "Gemini Web Session",
+		}
+	} else {
+		queue, err := memory.ResolveLocalAgentQueue(h.cfg, req.Agent)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range queue {
+			if a.ID == "agy" || a.ID == "codex" || a.ID == "claude" {
+				chosen = a
+				break
+			}
+		}
+		if chosen.ID == "" {
+			return nil, fmt.Errorf("no local coding agent (agy, codex, or claude) installed — or enable Gemini Web Session")
+		}
 	}
 
 	parent, slug := resolveProjectParentAndSlug(h.cfg.VideoOutputDir, req)
@@ -137,7 +167,6 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 		return nil, fmt.Errorf("failed to create project folder: %w", err)
 	}
 
-	// Stage existing voiceover.mp3 + captions.srt cleanly into public/audio/ & assets/
 	audioDir := filepath.Join(projectDir, "public", "audio")
 	assetsDir := filepath.Join(projectDir, "assets")
 	outputDir := filepath.Join(projectDir, "output")
@@ -165,8 +194,10 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 		_ = os.WriteFile(filepath.Join(assetsDir, "script.txt"), []byte(strings.TrimSpace(req.Script)+"\n"), 0o644)
 	}
 
-	prompt := buildFullVideoPrompt(req, projectDir, hasVoiceover)
-	prompt += fmt.Sprintf("Studio root: %q. Use skills/khmer-video and .video-template under that root.\n", h.cfg.StudioRoot)
+	startMsg := fmt.Sprintf("Starting full video generation via local agent [%s] in %s...\n", chosen.ID, projectDir)
+	if useWeb {
+		startMsg = fmt.Sprintf("Starting direct Gemini Web Session job [%s] (No CLI · No API Key) in %s...\n", webAccountLabel, projectDir)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	job := &VideoJob{
@@ -174,7 +205,7 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 		Status:     "running",
 		Agent:      chosen.ID,
 		ProjectDir: projectDir,
-		Log:        fmt.Sprintf("Starting full video generation via local agent [%s] in %s...\n", chosen.ID, projectDir),
+		Log:        startMsg,
 		StartedAt:  time.Now().Format("15:04:05"),
 		cancel:     cancel,
 	}
@@ -183,11 +214,227 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 	h.jobs.jobs[job.ID] = job
 	h.jobs.mu.Unlock()
 
-	go h.runVideoJobProcess(ctx, job, chosen, projectDir, prompt)
+	if useWeb {
+		go h.runGeminiWebVideoJob(ctx, job, req, webAccountID, projectDir, slug, hasVoiceover)
+	} else {
+		prompt := buildFullVideoPrompt(req, projectDir, hasVoiceover)
+		prompt += fmt.Sprintf("Studio root: %q. Use skills/khmer-video and .video-template under that root.\n", h.cfg.StudioRoot)
+		go h.runVideoJobProcess(ctx, job, chosen, projectDir, prompt)
+	}
 
 	cp := *job
 	cp.cancel = nil
 	return &cp, nil
+}
+
+type geminiVideoPackage struct {
+	Title  string `json:"title"`
+	Script string `json:"script"`
+	Scenes []struct {
+		Heading      string  `json:"heading"`
+		Caption      string  `json:"caption"`
+		VisualPrompt string  `json:"visualPrompt"`
+		DurationSec  float64 `json:"durationSec"`
+	} `json:"scenes"`
+	Post string `json:"post"`
+}
+
+func extractJSONObject(raw string) string {
+	start := strings.Index(raw, "{")
+	end := strings.LastIndex(raw, "}")
+	if start >= 0 && end > start {
+		return raw[start : end+1]
+	}
+	return ""
+}
+
+func (h *Handler) appendJobLog(jobID, line string) {
+	h.jobs.mu.Lock()
+	defer h.jobs.mu.Unlock()
+	if j, ok := h.jobs.jobs[jobID]; ok {
+		j.Log += fmt.Sprintf("[%s] %s\n", time.Now().Format("15:04:05"), line)
+	}
+}
+
+func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req VideoGenRequest, accountID, projectDir, slug string, hasVoiceover bool) {
+	defer func() {
+		if job.cancel != nil {
+			job.cancel()
+		}
+	}()
+
+	format := req.Format
+	if format == "" {
+		format = "9:16"
+	}
+	dur := req.Duration
+	if dur == "" {
+		dur = "45-60s"
+	}
+	style := req.VisualStyle
+	if style == "" {
+		style = "Khmer Reel"
+	}
+
+	var promptBuilder strings.Builder
+	promptBuilder.WriteString("You are a Khmer video director. Return ONLY valid JSON (no markdown fences, no commentary) with this exact schema:\n")
+	promptBuilder.WriteString(`{"title":"Khmer title","script":"Clean spoken Khmer narration script with zero stage directions or brackets","scenes":[{"heading":"Scene title","caption":"Short Khmer subtitle line","visualPrompt":"Detailed visual scene prompt","durationSec":6}],"post":"Ready-to-publish Khmer social media caption with hashtags"}` + "\n\n")
+	promptBuilder.WriteString(fmt.Sprintf("Topic: %s\nStyle: %s\nFormat: %s\nTarget Duration: %s\n", req.Topic, style, format, dur))
+	if strings.TrimSpace(req.Script) != "" {
+		promptBuilder.WriteString("Use and polish this draft script:\n" + strings.TrimSpace(req.Script) + "\n")
+	}
+
+	h.appendJobLog(job.ID, "Sending video brief directly to your Gemini Pro web session...")
+	reply, usedAcc, err := h.geminiAuth.AskGeminiWeb(ctx, accountID, promptBuilder.String())
+	if err != nil {
+		h.finishVideoJob(job.ID, "error", "", "Gemini Web Session failed: "+err.Error())
+		return
+	}
+	accTag := usedAcc.Label
+	if usedAcc.Email != "" {
+		accTag = usedAcc.Email
+	}
+	h.appendJobLog(job.ID, fmt.Sprintf("Received response from Gemini Pro web session (%s) — %d chars.", accTag, len(reply)))
+
+	var pkg geminiVideoPackage
+	if jsonBlock := extractJSONObject(reply); jsonBlock != "" {
+		_ = json.Unmarshal([]byte(jsonBlock), &pkg)
+	}
+	if strings.TrimSpace(pkg.Script) == "" {
+		if strings.TrimSpace(req.Script) != "" {
+			pkg.Script = strings.TrimSpace(req.Script)
+		} else {
+			pkg.Script = strings.TrimSpace(reply)
+		}
+	}
+	if strings.TrimSpace(pkg.Title) == "" {
+		pkg.Title = strings.TrimSpace(req.Topic)
+	}
+	if strings.TrimSpace(pkg.Post) == "" {
+		pkg.Post = pkg.Title + "\n\n#KhmerReel #KhmerTech"
+	}
+
+	assetsDir := filepath.Join(projectDir, "assets")
+	outputDir := filepath.Join(projectDir, "output")
+	audioDir := filepath.Join(projectDir, "public", "audio")
+
+	_ = os.WriteFile(filepath.Join(assetsDir, "script.txt"), []byte(strings.TrimSpace(pkg.Script)+"\n"), 0o644)
+	if sbBytes, mErr := json.MarshalIndent(pkg, "", "  "); mErr == nil {
+		_ = os.WriteFile(filepath.Join(assetsDir, "storyboard.json"), sbBytes, 0o644)
+	}
+	_ = os.WriteFile(filepath.Join(outputDir, "post.txt"), []byte(strings.TrimSpace(pkg.Post)+"\n"), 0o644)
+	h.appendJobLog(job.ID, "Saved assets/script.txt, assets/storyboard.json, and output/post.txt.")
+
+	voiceoverPath := filepath.Join(audioDir, "voiceover.mp3")
+	srtPath := filepath.Join(outputDir, "captions.srt")
+
+	if !hasVoiceover {
+		h.appendJobLog(job.ID, "Generating zero-API-key Khmer voiceover via local edge-neural-khmer TTS...")
+		ttsURL := &url.URL{
+			Scheme: "http",
+			Host:   "127.0.0.1:" + h.cfg.Port,
+			Path:   "/api/generate",
+		}
+		ttsBody, _ := json.Marshal(map[string]any{
+			"text":      pkg.Script,
+			"model":     "edge-neural-khmer",
+			"voice":     "km-KH-PisethNeural",
+			"speed":     1.0,
+			"enableSfx": false,
+			"baseName":  slug,
+		})
+		httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ttsURL.String(), bytes.NewReader(ttsBody))
+		httpReq.Header.Set("Content-Type", "application/json")
+		resp, ttsErr := (&http.Client{Timeout: 3 * time.Minute}).Do(httpReq)
+		if ttsErr != nil {
+			h.appendJobLog(job.ID, "TTS request warning: "+ttsErr.Error())
+		} else {
+			rawTTS, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+			resp.Body.Close()
+			var ttsRes struct {
+				BaseName string `json:"baseName"`
+				Mp3File  string `json:"mp3File"`
+				SrtFile  string `json:"srtFile"`
+				Error    string `json:"error"`
+			}
+			if json.Unmarshal(rawTTS, &ttsRes) == nil && ttsRes.Error == "" {
+				base := tts.SanitizeBaseName(ttsRes.BaseName)
+				if base == "" {
+					base = slug
+				}
+				mp3Src := filepath.Join(h.cfg.OutputDir, base, base+".mp3")
+				if _, sErr := os.Stat(mp3Src); sErr != nil {
+					mp3Src = filepath.Join(h.cfg.OutputDir, base+".mp3")
+				}
+				if copyFileSimple(mp3Src, voiceoverPath) == nil {
+					hasVoiceover = true
+					h.appendJobLog(job.ID, "Voiceover staged at public/audio/voiceover.mp3.")
+				}
+				srtSrc := filepath.Join(h.cfg.OutputDir, base, base+".srt")
+				if _, sErr := os.Stat(srtSrc); sErr != nil {
+					srtSrc = filepath.Join(h.cfg.OutputDir, base+".srt")
+				}
+				if copyFileSimple(srtSrc, srtPath) == nil {
+					_ = copyFileSimple(srtSrc, filepath.Join(assetsDir, "captions.srt"))
+					h.appendJobLog(job.ID, "Subtitles staged at output/captions.srt.")
+				}
+			} else if ttsRes.Error != "" {
+				h.appendJobLog(job.ID, "TTS returned warning: "+ttsRes.Error)
+			}
+		}
+	}
+
+	mp4File := filepath.Join(outputDir, slug+".mp4")
+	thumbFile := filepath.Join(outputDir, "thumbnail.png")
+	ffmpegPath, ffErr := exec.LookPath("ffmpeg")
+	if ffErr == nil && hasVoiceover {
+		size := "1080x1920"
+		if format == "16:9" {
+			size = "1920x1080"
+		}
+		h.appendJobLog(job.ID, fmt.Sprintf("Rendering %s video via FFmpeg (%s)...", format, size))
+		ffArgs := []string{
+			"-y",
+			"-f", "lavfi",
+			"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+			"-i", voiceoverPath,
+		}
+		if _, sErr := os.Stat(srtPath); sErr == nil {
+			escapedSRT := strings.ReplaceAll(srtPath, "\\", "\\\\")
+			escapedSRT = strings.ReplaceAll(escapedSRT, ":", "\\:")
+			escapedSRT = strings.ReplaceAll(escapedSRT, "'", "\\'")
+			ffArgs = append(ffArgs,
+				"-vf", fmt.Sprintf("subtitles='%s':force_style='FontName=Kantumruy Pro,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=2,MarginV=80'", escapedSRT),
+			)
+		}
+		ffArgs = append(ffArgs,
+			"-c:v", "libx264",
+			"-preset", "fast",
+			"-pix_fmt", "yuv420p",
+			"-c:a", "aac",
+			"-b:a", "192k",
+			"-shortest",
+			mp4File,
+		)
+		ffCmd := exec.CommandContext(ctx, ffmpegPath, ffArgs...)
+		ffOut, runErr := ffCmd.CombinedOutput()
+		if runErr != nil {
+			h.appendJobLog(job.ID, "FFmpeg render warning: "+string(ffOut))
+			mp4File = ""
+		} else {
+			h.appendJobLog(job.ID, "Rendered video at "+mp4File)
+			_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-i", mp4File, "-frames:v", "1", thumbFile).Run()
+		}
+	} else if !hasVoiceover {
+		h.appendJobLog(job.ID, "Script, storyboard, and post.txt are ready (no audio file staged for MP4 render).")
+		mp4File = ""
+	} else {
+		h.appendJobLog(job.ID, "ffmpeg not found on PATH — script, storyboard, audio, and post.txt saved.")
+		mp4File = ""
+	}
+
+	h.appendJobLog(job.ID, "Direct Gemini Web Session job completed.")
+	h.finishVideoJob(job.ID, "done", mp4File, "")
 }
 
 func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent config.LocalAgent, projectDir, prompt string) {
@@ -250,7 +497,6 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 		return
 	}
 
-	// Find generated .mp4 in output/ first, then projectDir root
 	mp4File := ""
 	var newestMod int64
 	for _, scanDir := range []string{filepath.Join(projectDir, "output"), projectDir} {

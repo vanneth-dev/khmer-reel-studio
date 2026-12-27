@@ -1,0 +1,531 @@
+package geminiauth
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+type cdpTarget struct {
+	ID                   string `json:"id"`
+	Type                 string `json:"type"`
+	Title                string `json:"title"`
+	URL                  string `json:"url"`
+	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+}
+
+type cdpCookie struct {
+	Name     string  `json:"name"`
+	Value    string  `json:"value"`
+	Domain   string  `json:"domain"`
+	Path     string  `json:"path"`
+	Expires  float64 `json:"expires"`
+	Secure   bool    `json:"secure"`
+	HTTPOnly bool    `json:"httpOnly,omitempty"`
+	SameSite string  `json:"sameSite,omitempty"`
+}
+
+type cdpClient struct {
+	conn   net.Conn
+	reader *bufio.Reader
+	mu     sync.Mutex
+	nextID int
+}
+
+func isExecutableFile(p string) bool {
+	info, err := os.Stat(p)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	return info.Mode()&0o111 != 0
+}
+
+func FindObscuraBinary(studioRoot string) string {
+	for _, envKey := range []string{"OBSCURA_BIN", "OBSCURA_PATH"} {
+		if v := strings.TrimSpace(os.Getenv(envKey)); v != "" && isExecutableFile(v) {
+			return v
+		}
+	}
+	if p, err := exec.LookPath("obscura"); err == nil {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	candidates := []string{
+		filepath.Join(studioRoot, "bin", "obscura"),
+		filepath.Join(studioRoot, "studio", "bin", "obscura"),
+		filepath.Join(home, ".local", "bin", "obscura"),
+		filepath.Join(home, ".cargo", "bin", "obscura"),
+		"/opt/homebrew/bin/obscura",
+		"/usr/local/bin/obscura",
+		filepath.Join(home, ".gemini", "config", "plugins", "obscura-plugin", "bin", "obscura"),
+		filepath.Join(home, ".gemini", "config", "plugins", "obscura-plugin", "obscura"),
+	}
+	for _, p := range candidates {
+		if isExecutableFile(p) {
+			return p
+		}
+	}
+	pluginRoot := filepath.Join(home, ".gemini", "config", "plugins", "obscura-plugin")
+	if info, err := os.Stat(pluginRoot); err == nil && info.IsDir() {
+		var found string
+		_ = filepath.WalkDir(pluginRoot, func(path string, d os.DirEntry, walkErr error) error {
+			if walkErr != nil || found != "" {
+				return nil
+			}
+			if !d.IsDir() && d.Name() == "obscura" && isExecutableFile(path) {
+				found = path
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if found != "" {
+			return found
+		}
+	}
+	return ""
+}
+
+func FindBrowserBinary() string {
+	if custom := strings.TrimSpace(os.Getenv("GEMINI_BROWSER_PATH")); custom != "" {
+		if isExecutableFile(custom) {
+			return custom
+		}
+	}
+	candidates := []string{
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		"/Applications/Arc.app/Contents/MacOS/Arc",
+	}
+	for _, p := range candidates {
+		if isExecutableFile(p) {
+			return p
+		}
+	}
+	for _, bin := range []string{"google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"} {
+		if p, err := exec.LookPath(bin); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func SaveCookiesFile(path string, cookies []cdpCookie) error {
+	var filtered []cdpCookie
+	for _, c := range cookies {
+		if strings.Contains(c.Domain, "google.com") || strings.Contains(c.Domain, "gstatic.com") {
+			filtered = append(filtered, c)
+		}
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+	raw, err := json.MarshalIndent(filtered, "", "  ")
+	if err != nil {
+		return err
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	return os.WriteFile(path, raw, 0o600)
+}
+
+func LoadCookiesFile(path string) ([]cdpCookie, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cookies []cdpCookie
+	if err := json.Unmarshal(raw, &cookies); err != nil {
+		return nil, err
+	}
+	return cookies, nil
+}
+
+func allocateFreePort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer ln.Close()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return 0, fmt.Errorf("failed to resolve free TCP port")
+	}
+	return addr.Port, nil
+}
+
+func fetchCDPTargets(ctx context.Context, port int) ([]cdpTarget, error) {
+	u := &url.URL{
+		Scheme: "http",
+		Host:   fmt.Sprintf("127.0.0.1:%d", port),
+		Path:   "/json/list",
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	if err != nil {
+		return nil, err
+	}
+	var targets []cdpTarget
+	if err := json.Unmarshal(body, &targets); err != nil {
+		return nil, err
+	}
+	return targets, nil
+}
+
+func fetchCDPVersionWS(ctx context.Context, port int) string {
+	u := &url.URL{
+		Scheme: "http",
+		Host:   fmt.Sprintf("127.0.0.1:%d", port),
+		Path:   "/json/version",
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	var v struct {
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	if json.Unmarshal(body, &v) == nil {
+		return strings.TrimSpace(v.WebSocketDebuggerURL)
+	}
+	return ""
+}
+
+func waitForPageTarget(ctx context.Context, port int) (*cdpTarget, error) {
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		targets, err := fetchCDPTargets(ctx, port)
+		if err == nil {
+			for i := range targets {
+				if targets[i].Type == "page" && targets[i].WebSocketDebuggerURL != "" {
+					return &targets[i], nil
+				}
+			}
+			for i := range targets {
+				if targets[i].WebSocketDebuggerURL != "" {
+					return &targets[i], nil
+				}
+			}
+		}
+		if ws := fetchCDPVersionWS(ctx, port); ws != "" {
+			return &cdpTarget{Type: "page", WebSocketDebuggerURL: ws}, nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("timed out waiting for browser DevTools target on port %d", port)
+}
+
+func dialCDP(ctx context.Context, wsURL string) (*cdpClient, error) {
+	u, err := url.Parse(wsURL)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", u.Host)
+	if err != nil {
+		return nil, err
+	}
+
+	keyBytes := make([]byte, 16)
+	_, _ = rand.Read(keyBytes)
+	secKey := base64.StdEncoding.EncodeToString(keyBytes)
+
+	path := u.RequestURI()
+	if path == "" {
+		path = "/"
+	}
+	reqStr := fmt.Sprintf(
+		"GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
+		path, u.Host, secKey,
+	)
+	if _, err := conn.Write([]byte(reqStr)); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+
+	reader := bufio.NewReaderSize(conn, 256*1024)
+	statusLine, err := reader.ReadString('\n')
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if !strings.Contains(statusLine, "101") {
+		_ = conn.Close()
+		return nil, fmt.Errorf("CDP websocket upgrade failed: %s", strings.TrimSpace(statusLine))
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+	}
+
+	return &cdpClient{
+		conn:   conn,
+		reader: reader,
+		nextID: 1,
+	}, nil
+}
+
+func (c *cdpClient) Close() {
+	if c != nil && c.conn != nil {
+		_ = c.conn.Close()
+	}
+}
+
+func (c *cdpClient) writeFrame(opcode byte, payload []byte) error {
+	var header []byte
+	header = append(header, 0x80|opcode)
+	n := len(payload)
+	switch {
+	case n < 126:
+		header = append(header, 0x80|byte(n))
+	case n <= 65535:
+		header = append(header, 0x80|126)
+		ext := make([]byte, 2)
+		binary.BigEndian.PutUint16(ext, uint16(n))
+		header = append(header, ext...)
+	default:
+		header = append(header, 0x80|127)
+		ext := make([]byte, 8)
+		binary.BigEndian.PutUint64(ext, uint64(n))
+		header = append(header, ext...)
+	}
+	mask := make([]byte, 4)
+	_, _ = rand.Read(mask)
+	header = append(header, mask...)
+
+	masked := make([]byte, n)
+	for i := 0; i < n; i++ {
+		masked[i] = payload[i] ^ mask[i%4]
+	}
+	if _, err := c.conn.Write(header); err != nil {
+		return err
+	}
+	if n > 0 {
+		if _, err := c.conn.Write(masked); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *cdpClient) readMessage() ([]byte, error) {
+	var full []byte
+	for {
+		head := make([]byte, 2)
+		if _, err := io.ReadFull(c.reader, head); err != nil {
+			return nil, err
+		}
+		fin := (head[0] & 0x80) != 0
+		opcode := head[0] & 0x0F
+		masked := (head[1] & 0x80) != 0
+		length := uint64(head[1] & 0x7F)
+
+		if length == 126 {
+			ext := make([]byte, 2)
+			if _, err := io.ReadFull(c.reader, ext); err != nil {
+				return nil, err
+			}
+			length = uint64(binary.BigEndian.Uint16(ext))
+		} else if length == 127 {
+			ext := make([]byte, 8)
+			if _, err := io.ReadFull(c.reader, ext); err != nil {
+				return nil, err
+			}
+			length = binary.BigEndian.Uint64(ext)
+		}
+
+		var maskKey []byte
+		if masked {
+			maskKey = make([]byte, 4)
+			if _, err := io.ReadFull(c.reader, maskKey); err != nil {
+				return nil, err
+			}
+		}
+
+		payload := make([]byte, length)
+		if length > 0 {
+			if _, err := io.ReadFull(c.reader, payload); err != nil {
+				return nil, err
+			}
+		}
+		if masked {
+			for i := range payload {
+				payload[i] ^= maskKey[i%4]
+			}
+		}
+
+		switch opcode {
+		case 0x8:
+			return nil, io.EOF
+		case 0x9:
+			_ = c.writeFrame(0xA, payload)
+			continue
+		case 0xA:
+			continue
+		case 0x0, 0x1, 0x2:
+			full = append(full, payload...)
+			if fin {
+				return full, nil
+			}
+		}
+	}
+}
+
+func (c *cdpClient) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = c.conn.SetDeadline(deadline)
+	} else {
+		_ = c.conn.SetDeadline(time.Now().Add(30 * time.Second))
+	}
+
+	id := c.nextID
+	c.nextID++
+	reqObj := map[string]any{
+		"id":     id,
+		"method": method,
+	}
+	if params != nil {
+		reqObj["params"] = params
+	}
+	rawReq, err := json.Marshal(reqObj)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.writeFrame(0x1, rawReq); err != nil {
+		return nil, err
+	}
+
+	for {
+		msg, err := c.readMessage()
+		if err != nil {
+			return nil, err
+		}
+		var env struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(msg, &env) != nil {
+			continue
+		}
+		if env.ID != id {
+			continue
+		}
+		if env.Error != nil {
+			return nil, fmt.Errorf("CDP %s error (%d): %s", method, env.Error.Code, env.Error.Message)
+		}
+		return env.Result, nil
+	}
+}
+
+func (c *cdpClient) EvalString(ctx context.Context, expr string) (string, error) {
+	res, err := c.Call(ctx, "Runtime.evaluate", map[string]any{
+		"expression":    expr,
+		"returnByValue": true,
+		"awaitPromise":  true,
+	})
+	if err != nil {
+		return "", err
+	}
+	var parsed struct {
+		Result struct {
+			Type  string `json:"type"`
+			Value any    `json:"value"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := json.Unmarshal(res, &parsed); err != nil {
+		return "", err
+	}
+	if parsed.ExceptionDetails != nil {
+		return "", fmt.Errorf("JS exception: %s", parsed.ExceptionDetails.Text)
+	}
+	if parsed.Result.Value == nil {
+		return "", nil
+	}
+	switch v := parsed.Result.Value.(type) {
+	case string:
+		return v, nil
+	default:
+		b, _ := json.Marshal(v)
+		return string(b), nil
+	}
+}
+
+func (c *cdpClient) GetCookies(ctx context.Context) ([]cdpCookie, error) {
+	res, err := c.Call(ctx, "Network.getAllCookies", nil)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Cookies []cdpCookie `json:"cookies"`
+	}
+	if err := json.Unmarshal(res, &parsed); err != nil {
+		return nil, err
+	}
+	return parsed.Cookies, nil
+}
+
+func (c *cdpClient) SetCookies(ctx context.Context, cookies []cdpCookie) error {
+	if len(cookies) == 0 {
+		return nil
+	}
+	_, err := c.Call(ctx, "Network.setCookies", map[string]any{
+		"cookies": cookies,
+	})
+	return err
+}
+
+func (c *cdpClient) Navigate(ctx context.Context, targetURL string) error {
+	_, err := c.Call(ctx, "Page.navigate", map[string]any{
+		"url": targetURL,
+	})
+	return err
+}

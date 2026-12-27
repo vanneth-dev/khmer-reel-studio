@@ -14,6 +14,8 @@ export interface StartVideoPayload {
   model: string;
   agent: string;
   projectName: string;
+  useWebAuth?: boolean;
+  geminiAccountId?: string;
 }
 
 export async function startVideoJob(payload: StartVideoPayload): Promise<VideoJob> {

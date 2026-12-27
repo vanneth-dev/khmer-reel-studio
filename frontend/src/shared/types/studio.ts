@@ -1,6 +1,7 @@
 export type DashboardSection =
   | "overview"
   | "accounts"
+  | "gemini-auth"
   | "voice"
   | "video"
   | "projects"

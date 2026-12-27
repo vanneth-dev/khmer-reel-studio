@@ -18,6 +18,7 @@ import {
   ScrollText,
   Send,
   Share2,
+  ShieldCheck,
   Sparkles,
   Users,
   X,
@@ -54,12 +55,13 @@ const CORE_MMO_NAV: NavItem[] = [
 
 const SECONDARY_TOOLS_NAV: NavItem[] = [
   { id: "projects", to: "/projects", label: "Library", icon: FolderKanban, iconColor: "text-[#D97706]" },
-  { id: "accounts", to: "/accounts", label: "Channels", icon: Users, iconColor: "text-[#0D9488]" },
-  { id: "research", to: "/research", label: "AI Research", icon: Sparkles, iconColor: "text-[#C026D3]" },
   { id: "voice", to: "/voice", label: "Voice TTS", icon: Mic, iconColor: "text-[#E11D48]" },
+  { id: "research", to: "/research", label: "AI Research", icon: Sparkles, iconColor: "text-[#C026D3]" },
+  { id: "accounts", to: "/accounts", label: "Channels", icon: Users, iconColor: "text-[#0D9488]" },
   { id: "analytics", to: "/analytics", label: "Analytics", icon: BarChart3, iconColor: "text-[#0891B2]" },
-  { id: "logs", to: "/logs", label: "Logs & Activity", icon: ScrollText, iconColor: "text-[#475569]" },
+  { id: "gemini-auth", to: "/gemini-auth", label: "Gemini Auth", icon: ShieldCheck, iconColor: "text-[#4F46E5]" },
   { id: "memory", to: "/memory", label: "Memory Rules", icon: Brain, iconColor: "text-[#EA580C]" },
+  { id: "logs", to: "/logs", label: "Logs & Activity", icon: ScrollText, iconColor: "text-[#475569]" },
 ];
 
 const ALL_NAV_ITEMS = [...CORE_MMO_NAV, ...SECONDARY_TOOLS_NAV];

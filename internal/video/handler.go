@@ -3,6 +3,7 @@ package video
 import (
 	"encoding/json"
 	"gemini-tts-studio/go/internal/config"
+	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/httpjson"
 	"io"
 	"net/http"
@@ -10,12 +11,13 @@ import (
 )
 
 type Handler struct {
-	cfg  config.AppConfig
-	jobs *VideoJobManager
+	cfg        config.AppConfig
+	jobs       *VideoJobManager
+	geminiAuth *geminiauth.Manager
 }
 
-func NewHandler(cfg config.AppConfig, jobs *VideoJobManager) *Handler {
-	return &Handler{cfg: cfg, jobs: jobs}
+func NewHandler(cfg config.AppConfig, jobs *VideoJobManager, geminiAuth *geminiauth.Manager) *Handler {
+	return &Handler{cfg: cfg, jobs: jobs, geminiAuth: geminiAuth}
 }
 
 func (h *Handler) Jobs() *VideoJobManager {

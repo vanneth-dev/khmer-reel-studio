@@ -14,6 +14,7 @@ import (
 	"gemini-tts-studio/go/internal/crypto"
 	"gemini-tts-studio/go/internal/db"
 	"gemini-tts-studio/go/internal/facebook"
+	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/hub"
 	"gemini-tts-studio/go/internal/memory"
 	"gemini-tts-studio/go/internal/projects"
@@ -23,15 +24,16 @@ import (
 )
 
 type Server struct {
-	cfg      config.AppConfig
-	activity *activity.Handler
-	memory   *memory.Handler
-	tts      *tts.Handler
-	video    *video.Handler
-	facebook *facebook.Handler
-	youtube  *youtube.Handler
-	hub      *hub.Handler
-	projects *projects.Handler
+	cfg        config.AppConfig
+	activity   *activity.Handler
+	memory     *memory.Handler
+	tts        *tts.Handler
+	video      *video.Handler
+	geminiAuth *geminiauth.Handler
+	facebook   *facebook.Handler
+	youtube    *youtube.Handler
+	hub        *hub.Handler
+	projects   *projects.Handler
 }
 
 func New(cfg config.AppConfig) *Server {
@@ -39,16 +41,21 @@ func New(cfg config.AppConfig) *Server {
 	socialDB.InitHubSchema()
 	socialDB.InitResearchSchema()
 	socialDB.InitActivitySchema()
+	socialDB.InitGeminiAuthSchema()
 
 	cipher := crypto.NewTokenCipher(cfg.StudioRoot)
 	memStore := memory.NewStore(cfg.MemoryPath)
 	httpClient := &http.Client{Timeout: 5 * time.Minute}
 
+	geminiAuthMgr := geminiauth.NewManager(cfg, socialDB, httpClient)
+	geminiAuthMgr.StartKeepAliveWorker()
+	geminiAuthHandler := geminiauth.NewHandler(geminiAuthMgr)
+
 	projHandler := projects.NewHandler(filepath.Join("studio", "projects"))
 	activityHandler := activity.NewHandler(cfg, socialDB)
 	memoryHandler := memory.NewHandler(cfg, memStore)
 	ttsHandler := tts.NewHandler(cfg, memStore, httpClient)
-	videoHandler := video.NewHandler(cfg, video.NewJobManager())
+	videoHandler := video.NewHandler(cfg, video.NewJobManager(), geminiAuthMgr)
 	fbHandler := facebook.NewHandler(cfg, socialDB, cipher, projHandler, httpClient)
 	ytHandler := youtube.NewHandler(cfg, socialDB, cipher, projHandler, httpClient)
 	hubHandler := hub.NewHandler(cfg, socialDB, cipher, projHandler, videoHandler, fbHandler, ytHandler, httpClient)
@@ -58,15 +65,16 @@ func New(cfg config.AppConfig) *Server {
 	hubHandler.StartWorker()
 
 	return &Server{
-		cfg:      cfg,
-		activity: activityHandler,
-		memory:   memoryHandler,
-		tts:      ttsHandler,
-		video:    videoHandler,
-		facebook: fbHandler,
-		youtube:  ytHandler,
-		hub:      hubHandler,
-		projects: projHandler,
+		cfg:        cfg,
+		activity:   activityHandler,
+		memory:     memoryHandler,
+		tts:        ttsHandler,
+		video:      videoHandler,
+		geminiAuth: geminiAuthHandler,
+		facebook:   fbHandler,
+		youtube:    ytHandler,
+		hub:        hubHandler,
+		projects:   projHandler,
 	}
 }
 

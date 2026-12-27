@@ -1,0 +1,910 @@
+package geminiauth
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"gemini-tts-studio/go/internal/config"
+	"gemini-tts-studio/go/internal/db"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	keepAliveInterval = 15 * time.Minute
+	geminiAppURL      = "https://gemini.google.com/app"
+)
+
+type LoginSession struct {
+	AccountID  string `json:"accountId"`
+	Status     string `json:"status"`
+	CurrentURL string `json:"currentUrl,omitempty"`
+	Output     string `json:"output"`
+	Error      string `json:"error,omitempty"`
+	StartedAt  string `json:"startedAt"`
+	EndedAt    string `json:"endedAt,omitempty"`
+	cancel     context.CancelFunc
+}
+
+type Manager struct {
+	cfg        config.AppConfig
+	db         *db.SocialDB
+	httpClient *http.Client
+	authRoot   string
+
+	mu            sync.Mutex
+	loginSessions map[string]*LoginSession
+	profileLocks  map[string]*sync.Mutex
+	workerStarted bool
+	lastSweepAt   string
+}
+
+func NewManager(cfg config.AppConfig, socialDB *db.SocialDB, httpClient *http.Client) *Manager {
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 20 * time.Second}
+	}
+	authRoot := filepath.Join(cfg.StudioRoot, "studio", "gemini-auth")
+	_ = os.MkdirAll(authRoot, 0o700)
+	return &Manager{
+		cfg:           cfg,
+		db:            socialDB,
+		httpClient:    httpClient,
+		authRoot:      authRoot,
+		loginSessions: make(map[string]*LoginSession),
+		profileLocks:  make(map[string]*sync.Mutex),
+	}
+}
+
+func (m *Manager) lockProfile(id string) func() {
+	m.mu.Lock()
+	l, ok := m.profileLocks[id]
+	if !ok {
+		l = &sync.Mutex{}
+		m.profileLocks[id] = l
+	}
+	m.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
+func (m *Manager) FindBrowser() string {
+	return FindBrowserBinary()
+}
+
+func (m *Manager) FindObscura() string {
+	return FindObscuraBinary(m.cfg.StudioRoot)
+}
+
+func (m *Manager) cookiesPath(id string) string {
+	return filepath.Join(m.authRoot, id, "cookies.json")
+}
+
+func newAccountID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return "gem-" + hex.EncodeToString(b)
+}
+
+func (m *Manager) ListAccounts() ([]db.GeminiAuthAccount, error) {
+	return m.db.ListGeminiAuthAccounts()
+}
+
+func (m *Manager) CreateAccount(label string, autoKeepAlive bool) (*db.GeminiAuthAccount, error) {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		label = "Gemini Pro Account"
+	}
+	existing, _ := m.db.ListGeminiAuthAccounts()
+	id := newAccountID()
+	profileDir := filepath.Join(m.authRoot, id, "browser-profile")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		return nil, fmt.Errorf("failed to create browser profile dir: %w", err)
+	}
+	acc := db.GeminiAuthAccount{
+		ID:            id,
+		Label:         label,
+		ProfileDir:    profileDir,
+		IsActive:      len(existing) == 0,
+		AutoKeepAlive: autoKeepAlive,
+		Status:        "needs_login",
+	}
+	if err := m.db.UpsertGeminiAuthAccount(acc); err != nil {
+		return nil, err
+	}
+	return &acc, nil
+}
+
+func (m *Manager) UpdateAccount(id, label string, autoKeepAlive *bool) (*db.GeminiAuthAccount, error) {
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(label) != "" {
+		acc.Label = strings.TrimSpace(label)
+	}
+	if autoKeepAlive != nil {
+		acc.AutoKeepAlive = *autoKeepAlive
+	}
+	if err := m.db.UpsertGeminiAuthAccount(*acc); err != nil {
+		return nil, err
+	}
+	return acc, nil
+}
+
+func (m *Manager) SetActive(id string) error {
+	if _, err := m.db.GetGeminiAuthAccount(id); err != nil {
+		return err
+	}
+	return m.db.SetActiveGeminiAuthAccount(id)
+}
+
+func (m *Manager) DeleteAccount(id string) error {
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return err
+	}
+	m.CancelLogin(id)
+	if err := m.db.DeleteGeminiAuthAccount(id); err != nil {
+		return err
+	}
+	accountRoot := filepath.Join(m.authRoot, id)
+	if strings.HasPrefix(accountRoot, m.authRoot) {
+		_ = os.RemoveAll(accountRoot)
+	}
+	if acc.IsActive {
+		if rest, rErr := m.db.ListGeminiAuthAccounts(); rErr == nil && len(rest) > 0 {
+			_ = m.db.SetActiveGeminiAuthAccount(rest[0].ID)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) CancelLogin(id string) {
+	m.mu.Lock()
+	sess, ok := m.loginSessions[id]
+	var cancelFn context.CancelFunc
+	if ok && sess.cancel != nil {
+		cancelFn = sess.cancel
+	}
+	m.mu.Unlock()
+	if cancelFn != nil {
+		cancelFn()
+	}
+}
+
+func (m *Manager) GetLoginSession(id string) *LoginSession {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sess, ok := m.loginSessions[id]
+	if !ok {
+		return nil
+	}
+	cp := *sess
+	cp.cancel = nil
+	return &cp
+}
+
+func evaluateSessionCookies(cookies []cdpCookie) (hasAuth bool, hasRotation bool, earliestExpiry time.Time) {
+	for _, c := range cookies {
+		if !strings.Contains(c.Domain, "google.com") {
+			continue
+		}
+		if c.Name == "__Secure-1PSID" || c.Name == "SID" || c.Name == "__Secure-3PSID" {
+			if strings.TrimSpace(c.Value) != "" {
+				hasAuth = true
+				if c.Expires > 0 {
+					exp := time.Unix(int64(c.Expires), 0).UTC()
+					if earliestExpiry.IsZero() || exp.Before(earliestExpiry) {
+						earliestExpiry = exp
+					}
+				}
+			}
+		}
+		if c.Name == "__Secure-1PSIDTS" || c.Name == "__Secure-3PSIDTS" {
+			if strings.TrimSpace(c.Value) != "" {
+				hasRotation = true
+			}
+		}
+	}
+	return hasAuth, hasRotation, earliestExpiry
+}
+
+func extractPageSessionInfo(ctx context.Context, cdp *cdpClient) (pageURL string, email string, hasComposer bool) {
+	raw, err := cdp.EvalString(ctx, `(() => {
+		const url = location.href || "";
+		let email = "";
+		const els = document.querySelectorAll('[aria-label*="@"], a[aria-label*="Google Account"], img[alt*="@"], [data-email]');
+		for (const el of els) {
+			const txt = (el.getAttribute('data-email') || el.getAttribute('aria-label') || el.getAttribute('alt') || '');
+			const m = txt.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+			if (m) { email = m[0]; break; }
+		}
+		if (!email && window.WIZ_global_data) {
+			const s = JSON.stringify(window.WIZ_global_data);
+			const m = s.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+			if (m) email = m[0];
+		}
+		const hasComposer = !!(
+			document.querySelector('rich-textarea .ql-editor') ||
+			document.querySelector('rich-textarea [contenteditable="true"]') ||
+			document.querySelector('div[role="textbox"][contenteditable="true"]')
+		);
+		return JSON.stringify({ url, email, hasComposer });
+	})()`)
+	if err != nil || raw == "" {
+		return "", "", false
+	}
+	var parsed struct {
+		URL         string `json:"url"`
+		Email       string `json:"email"`
+		HasComposer bool   `json:"hasComposer"`
+	}
+	if json.Unmarshal([]byte(raw), &parsed) == nil {
+		return parsed.URL, strings.TrimSpace(parsed.Email), parsed.HasComposer
+	}
+	return "", "", false
+}
+
+func (m *Manager) ensureProfileDir(acc *db.GeminiAuthAccount) string {
+	dir := strings.TrimSpace(acc.ProfileDir)
+	if dir == "" || !strings.HasSuffix(dir, "browser-profile") {
+		dir = filepath.Join(m.authRoot, acc.ID, "browser-profile")
+		acc.ProfileDir = dir
+	}
+	_ = os.MkdirAll(dir, 0o700)
+	return dir
+}
+
+func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	port, err := allocateFreePort()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+
+	if useObscura {
+		obscuraBin := m.FindObscura()
+		if obscuraBin == "" {
+			cancel()
+			return nil, "", nil, fmt.Errorf("obscura binary not installed")
+		}
+		cookies, cErr := LoadCookiesFile(cookiesFile)
+		if cErr != nil || len(cookies) == 0 {
+			cancel()
+			return nil, "", nil, fmt.Errorf("no exported cookies.json for obscura")
+		}
+
+		cmd := exec.CommandContext(runCtx, obscuraBin,
+			"serve",
+			"--port", fmt.Sprintf("%d", port),
+			"--stealth",
+		)
+		if err := cmd.Start(); err != nil {
+			cancel()
+			return nil, "", nil, err
+		}
+		cleanup := func() {
+			cancel()
+			_ = cmd.Wait()
+		}
+
+		target, err := waitForPageTarget(runCtx, port)
+		if err != nil {
+			cleanup()
+			return nil, "", nil, err
+		}
+		cdp, err := dialCDP(runCtx, target.WebSocketDebuggerURL)
+		if err != nil {
+			cleanup()
+			return nil, "", nil, err
+		}
+		_ = cdp.SetCookies(runCtx, cookies)
+		if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
+			cdp.Close()
+			cleanup()
+			return nil, "", nil, err
+		}
+		return cdp, "obscura", func() {
+			cdp.Close()
+			cleanup()
+		}, nil
+	}
+
+	browserPath := m.FindBrowser()
+	if browserPath == "" {
+		cancel()
+		return nil, "", nil, fmt.Errorf("no Chrome/Chromium browser binary found")
+	}
+
+	cmd := exec.CommandContext(runCtx, browserPath,
+		"--headless=new",
+		"--user-data-dir="+profileDir,
+		fmt.Sprintf("--remote-debugging-port=%d", port),
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-gpu",
+		"--window-size=1280,900",
+		geminiAppURL,
+	)
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, "", nil, err
+	}
+	cleanup := func() {
+		cancel()
+		_ = cmd.Wait()
+	}
+
+	target, err := waitForPageTarget(runCtx, port)
+	if err != nil {
+		cleanup()
+		return nil, "", nil, err
+	}
+	cdp, err := dialCDP(runCtx, target.WebSocketDebuggerURL)
+	if err != nil {
+		cleanup()
+		return nil, "", nil, err
+	}
+	return cdp, "chrome-headless", func() {
+		cdp.Close()
+		cleanup()
+	}, nil
+}
+
+func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
+	browserPath := m.FindBrowser()
+	if browserPath == "" {
+		return nil, fmt.Errorf("no Chrome, Brave, Edge, or Chromium browser found — install Google Chrome or set GEMINI_BROWSER_PATH")
+	}
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	profileDir := m.ensureProfileDir(acc)
+	_ = m.db.UpsertGeminiAuthAccount(*acc)
+
+	m.CancelLogin(id)
+	port, err := allocateFreePort()
+	if err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	sess := &LoginSession{
+		AccountID: id,
+		Status:    "waiting_browser",
+		Output:    "Opened temporary Chrome window to gemini.google.com/app — sign into your Google / Gemini Pro account. Session cookies will be exported for Obscura and saved in your project folder.\n",
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+		cancel:    cancel,
+	}
+	m.mu.Lock()
+	m.loginSessions[id] = sess
+	m.mu.Unlock()
+
+	go func() {
+		unlock := m.lockProfile(id)
+		defer unlock()
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, browserPath,
+			"--user-data-dir="+profileDir,
+			fmt.Sprintf("--remote-debugging-port=%d", port),
+			"--no-first-run",
+			"--no-default-browser-check",
+			"--new-window",
+			"--window-size=1120,820",
+			geminiAppURL,
+		)
+		if err := cmd.Start(); err != nil {
+			m.finishLogin(id, "error", "", "Failed to launch browser: "+err.Error())
+			return
+		}
+
+		doneCh := make(chan error, 1)
+		go func() {
+			doneCh <- cmd.Wait()
+		}()
+
+		ticker := time.NewTicker(1500 * time.Millisecond)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-doneCh:
+				checked, cErr := m.checkAccountLocked(id)
+				if cErr == nil && checked != nil && (checked.Status == "healthy" || checked.Status == "expiring") {
+					m.finishLogin(id, "authenticated", "Browser closed — Gemini web session saved and verified healthy.", "")
+				} else {
+					m.finishLogin(id, "error", "Browser window closed before Google sign-in completed.", "Session not authenticated yet.")
+				}
+				return
+
+			case <-ticker.C:
+				targets, tErr := fetchCDPTargets(ctx, port)
+				if tErr != nil {
+					continue
+				}
+				var geminiTarget *cdpTarget
+				for i := range targets {
+					if targets[i].Type == "page" && targets[i].WebSocketDebuggerURL != "" {
+						geminiTarget = &targets[i]
+						if strings.Contains(targets[i].URL, "gemini.google.com") {
+							break
+						}
+					}
+				}
+				if geminiTarget == nil {
+					continue
+				}
+
+				m.mu.Lock()
+				if s, ok := m.loginSessions[id]; ok {
+					s.CurrentURL = geminiTarget.URL
+				}
+				m.mu.Unlock()
+
+				if strings.Contains(geminiTarget.URL, "gemini.google.com") && !strings.Contains(geminiTarget.URL, "accounts.google.com") {
+					cdp, dErr := dialCDP(ctx, geminiTarget.WebSocketDebuggerURL)
+					if dErr != nil {
+						continue
+					}
+					cookies, _ := cdp.GetCookies(ctx)
+					hasAuth, hasRot, earliestExp := evaluateSessionCookies(cookies)
+					_, email, hasComposer := extractPageSessionInfo(ctx, cdp)
+					cdp.Close()
+
+					if hasAuth && hasComposer {
+						_ = SaveCookiesFile(m.cookiesPath(id), cookies)
+						now := time.Now().UTC()
+						if cur, gErr := m.db.GetGeminiAuthAccount(id); gErr == nil {
+							if email != "" {
+								cur.Email = email
+							}
+							cur.Status = "healthy"
+							cur.HasRefreshToken = hasRot || hasAuth
+							if !earliestExp.IsZero() {
+								cur.ExpiresAt = earliestExp.Format(time.RFC3339)
+							}
+							cur.LastCheckedAt = now.Format(time.RFC3339)
+							cur.LastRefreshedAt = now.Format(time.RFC3339)
+							cur.LastError = ""
+							_ = m.db.UpsertGeminiAuthAccount(*cur)
+						}
+						time.Sleep(1200 * time.Millisecond)
+						cancel()
+						msg := "Signed in to Gemini Web! Session profile and cookies.json saved inside studio/gemini-auth."
+						if email != "" {
+							msg = fmt.Sprintf("Signed in as %s! Session profile and cookies.json saved inside studio/gemini-auth.", email)
+						}
+						m.finishLogin(id, "authenticated", msg, "")
+						return
+					}
+				}
+
+			case <-ctx.Done():
+				m.finishLogin(id, "error", "Login window timed out or was canceled.", "Timed out waiting for Google sign-in.")
+				return
+			}
+		}
+	}()
+
+	cp := *sess
+	cp.cancel = nil
+	return &cp, nil
+}
+
+func (m *Manager) finishLogin(id, status, output, errMsg string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s, ok := m.loginSessions[id]; ok {
+		s.Status = status
+		if output != "" {
+			s.Output = output
+		}
+		s.Error = errMsg
+		s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+		s.cancel = nil
+	}
+}
+
+func (m *Manager) CheckAccount(id string, autoRefresh bool) (*db.GeminiAuthAccount, error) {
+	unlock := m.lockProfile(id)
+	defer unlock()
+	return m.checkAccountLocked(id)
+}
+
+func (m *Manager) probeSession(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (pageURL, email string, hasComposer, hasAuth, hasRot bool, earliestExp time.Time, cookies []cdpCookie, engine string, err error) {
+	cdp, eng, cleanup, openErr := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+	if openErr != nil {
+		return "", "", false, false, false, time.Time{}, nil, eng, openErr
+	}
+	defer cleanup()
+
+	maxPolls := 10
+	pollDelay := 1200 * time.Millisecond
+	if useObscura {
+		maxPolls = 8
+		pollDelay = 600 * time.Millisecond
+	}
+
+	for attempt := 0; attempt < maxPolls; attempt++ {
+		time.Sleep(pollDelay)
+		pageURL, email, hasComposer = extractPageSessionInfo(ctx, cdp)
+		cookies, _ = cdp.GetCookies(ctx)
+		hasAuth, hasRot, earliestExp = evaluateSessionCookies(cookies)
+
+		if strings.Contains(pageURL, "accounts.google.com") {
+			break
+		}
+		if hasAuth && hasComposer {
+			break
+		}
+	}
+	return pageURL, email, hasComposer, hasAuth, hasRot, earliestExp, cookies, eng, nil
+}
+
+func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	acc.LastCheckedAt = now.Format(time.RFC3339)
+
+	profileDir := m.ensureProfileDir(acc)
+	cookiesFile := m.cookiesPath(id)
+	entries, _ := os.ReadDir(profileDir)
+	_, cookieStatErr := os.Stat(cookiesFile)
+	if len(entries) == 0 && cookieStatErr != nil {
+		acc.Status = "needs_login"
+		acc.HasRefreshToken = false
+		acc.ExpiresAt = ""
+		acc.LastError = "No browser session stored yet — click Login in Browser."
+		_ = m.db.UpsertGeminiAuthAccount(*acc)
+		return acc, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	var pageURL, email string
+	var hasComposer, hasAuth, hasRot bool
+	var earliestExp time.Time
+	var cookies []cdpCookie
+	var probeErr error
+
+	if m.FindObscura() != "" && cookieStatErr == nil {
+		pageURL, email, hasComposer, hasAuth, hasRot, earliestExp, cookies, _, probeErr = m.probeSession(ctx, true, profileDir, cookiesFile)
+	}
+	if probeErr != nil || !hasComposer {
+		cURL, cEmail, cComp, cAuth, cRot, cExp, cCookies, _, cErr := m.probeSession(ctx, false, profileDir, cookiesFile)
+		if cErr == nil {
+			pageURL, email, hasComposer, hasAuth, hasRot, earliestExp, cookies, probeErr = cURL, cEmail, cComp, cAuth, cRot, cExp, cCookies, nil
+		} else if probeErr == nil {
+			probeErr = cErr
+		}
+	}
+
+	if probeErr != nil {
+		acc.Status = "error"
+		acc.LastError = probeErr.Error()
+		_ = m.db.UpsertGeminiAuthAccount(*acc)
+		return acc, nil
+	}
+
+	if len(cookies) > 0 && hasAuth {
+		_ = SaveCookiesFile(cookiesFile, cookies)
+	}
+	if email != "" {
+		acc.Email = email
+	}
+	acc.HasRefreshToken = hasRot || hasAuth
+	if !earliestExp.IsZero() {
+		acc.ExpiresAt = earliestExp.Format(time.RFC3339)
+	}
+
+	if strings.Contains(pageURL, "accounts.google.com") || !hasAuth {
+		acc.Status = "expired"
+		acc.LastError = "Session expired or signed out — click Login in Browser to reconnect."
+	} else if !hasComposer {
+		acc.Status = "expiring"
+		acc.LastError = "Auth cookies found, but Gemini composer did not finish loading — try Keep Alive or Re-login."
+	} else {
+		if !earliestExp.IsZero() && time.Until(earliestExp) < 24*time.Hour {
+			acc.Status = "expiring"
+		} else {
+			acc.Status = "healthy"
+		}
+		acc.LastRefreshedAt = now.Format(time.RFC3339)
+		acc.LastError = ""
+	}
+
+	_ = m.db.UpsertGeminiAuthAccount(*acc)
+	return acc, nil
+}
+
+func (m *Manager) RefreshAccount(id string) (*db.GeminiAuthAccount, error) {
+	acc, err := m.CheckAccount(id, true)
+	if err != nil {
+		return nil, err
+	}
+	if acc.Status != "healthy" && acc.Status != "expiring" {
+		return acc, fmt.Errorf("%s", acc.LastError)
+	}
+	return acc, nil
+}
+
+func (m *Manager) CheckAll(autoRefresh bool) ([]db.GeminiAuthAccount, error) {
+	accounts, err := m.db.ListGeminiAuthAccounts()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]db.GeminiAuthAccount, 0, len(accounts))
+	for _, a := range accounts {
+		if !autoRefresh && a.Status == "needs_login" {
+			out = append(out, a)
+			continue
+		}
+		if autoRefresh && !a.AutoKeepAlive {
+			out = append(out, a)
+			continue
+		}
+		updated, cErr := m.CheckAccount(a.ID, autoRefresh)
+		if cErr == nil && updated != nil {
+			out = append(out, *updated)
+		} else {
+			out = append(out, a)
+		}
+	}
+	m.mu.Lock()
+	m.lastSweepAt = time.Now().UTC().Format(time.RFC3339)
+	m.mu.Unlock()
+	return out, nil
+}
+
+func (m *Manager) StartKeepAliveWorker() {
+	m.mu.Lock()
+	if m.workerStarted {
+		m.mu.Unlock()
+		return
+	}
+	m.workerStarted = true
+	m.mu.Unlock()
+
+	go func() {
+		time.Sleep(15 * time.Second)
+		if accounts, err := m.CheckAll(true); err == nil && len(accounts) > 0 {
+			log.Printf("Gemini Web Session keep-alive initial sweep checked %d account(s)", len(accounts))
+		}
+		ticker := time.NewTicker(keepAliveInterval)
+		defer ticker.Stop()
+		for range ticker.C {
+			if accounts, err := m.CheckAll(true); err == nil && len(accounts) > 0 {
+				log.Printf("Gemini Web Session keep-alive sweep refreshed %d account(s)", len(accounts))
+			}
+		}
+	}()
+}
+
+func (m *Manager) ResolveHealthyAccount(preferredID string) (*db.GeminiAuthAccount, error) {
+	accounts, err := m.db.ListGeminiAuthAccounts()
+	if err != nil {
+		return nil, err
+	}
+	if len(accounts) == 0 {
+		return nil, fmt.Errorf("no Gemini Web account connected yet — open Gemini Auth page and click Login in Browser")
+	}
+
+	var ordered []db.GeminiAuthAccount
+	if strings.TrimSpace(preferredID) != "" {
+		for _, a := range accounts {
+			if a.ID == preferredID {
+				ordered = append(ordered, a)
+			}
+		}
+	}
+	for _, a := range accounts {
+		if a.ID != preferredID {
+			ordered = append(ordered, a)
+		}
+	}
+
+	for _, candidate := range ordered {
+		if candidate.Status == "healthy" || candidate.Status == "expiring" {
+			cp := candidate
+			return &cp, nil
+		}
+	}
+	for _, candidate := range ordered {
+		checked, cErr := m.CheckAccount(candidate.ID, true)
+		if cErr == nil && checked != nil && (checked.Status == "healthy" || checked.Status == "expiring") {
+			return checked, nil
+		}
+	}
+	return nil, fmt.Errorf("no healthy Gemini Web session available — open Gemini Auth page and click Login in Browser")
+}
+
+func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt string) (string, error) {
+	cdp, _, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+
+	ready := false
+	maxWait := 18
+	waitStep := 1 * time.Second
+	if useObscura {
+		maxWait = 12
+		waitStep = 600 * time.Millisecond
+	}
+	for i := 0; i < maxWait; i++ {
+		time.Sleep(waitStep)
+		u, _, hasComposer := extractPageSessionInfo(ctx, cdp)
+		if strings.Contains(u, "accounts.google.com") {
+			acc.Status = "expired"
+			acc.LastError = "Session expired during request — please Login in Browser again."
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+			return "", fmt.Errorf("%s", acc.LastError)
+		}
+		if hasComposer {
+			ready = true
+			break
+		}
+	}
+	if !ready {
+		return "", fmt.Errorf("Gemini web composer did not load in time")
+	}
+
+	promptJSON, _ := json.Marshal(prompt)
+	submitJS := fmt.Sprintf(`(() => {
+		const text = %s;
+		const editor = document.querySelector('rich-textarea .ql-editor') ||
+			document.querySelector('rich-textarea [contenteditable="true"]') ||
+			document.querySelector('div[role="textbox"][contenteditable="true"]');
+		if (!editor) return "NO_EDITOR";
+		editor.focus();
+		editor.innerText = text;
+		editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
+		setTimeout(() => {
+			const sendBtn = document.querySelector('button[aria-label*="Send"], button.send-button, button[data-test-id="send-button"]');
+			if (sendBtn && !sendBtn.disabled) {
+				sendBtn.click();
+			} else {
+				editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+			}
+		}, 300);
+		return "SENT";
+	})()`, string(promptJSON))
+
+	sentRes, err := cdp.EvalString(ctx, submitJS)
+	if err != nil || sentRes != "SENT" {
+		return "", fmt.Errorf("failed to submit prompt to Gemini web (%s %v)", sentRes, err)
+	}
+
+	var lastText string
+	stableTicks := 0
+	for i := 0; i < 95; i++ {
+		time.Sleep(1500 * time.Millisecond)
+		rawState, eErr := cdp.EvalString(ctx, `(() => {
+			const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="stop"]');
+			const nodes = document.querySelectorAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content');
+			let latest = "";
+			if (nodes.length > 0) {
+				latest = (nodes[nodes.length - 1].innerText || "").trim();
+			}
+			return JSON.stringify({ generating: !!stopBtn, text: latest });
+		})()`)
+		if eErr != nil || rawState == "" {
+			continue
+		}
+		var state struct {
+			Generating bool   `json:"generating"`
+			Text       string `json:"text"`
+		}
+		if json.Unmarshal([]byte(rawState), &state) != nil {
+			continue
+		}
+		if state.Text != "" {
+			if state.Text == lastText && !state.Generating {
+				stableTicks++
+				if stableTicks >= 2 {
+					if cookies, cErr := cdp.GetCookies(ctx); cErr == nil && len(cookies) > 0 {
+						_ = SaveCookiesFile(cookiesFile, cookies)
+					}
+					now := time.Now().UTC().Format(time.RFC3339)
+					acc.Status = "healthy"
+					acc.LastCheckedAt = now
+					acc.LastRefreshedAt = now
+					acc.LastError = ""
+					_ = m.db.UpsertGeminiAuthAccount(*acc)
+					return state.Text, nil
+				}
+			} else {
+				lastText = state.Text
+				stableTicks = 0
+			}
+		}
+	}
+
+	if lastText != "" {
+		return lastText, nil
+	}
+	return "", fmt.Errorf("timed out waiting for Gemini web response")
+}
+
+func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) (string, *db.GeminiAuthAccount, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", nil, fmt.Errorf("prompt cannot be empty")
+	}
+	acc, err := m.ResolveHealthyAccount(preferredID)
+	if err != nil {
+		return "", nil, err
+	}
+
+	unlock := m.lockProfile(acc.ID)
+	defer unlock()
+
+	profileDir := m.ensureProfileDir(acc)
+	cookiesFile := m.cookiesPath(acc.ID)
+	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+
+	if m.FindObscura() != "" {
+		if _, statErr := os.Stat(cookiesFile); statErr == nil {
+			if reply, oErr := m.runPromptOnEngine(runCtx, true, acc, profileDir, cookiesFile, prompt); oErr == nil {
+				return reply, acc, nil
+			}
+		}
+	}
+
+	reply, cErr := m.runPromptOnEngine(runCtx, false, acc, profileDir, cookiesFile, prompt)
+	if cErr != nil {
+		return "", acc, cErr
+	}
+	return reply, acc, nil
+}
+
+func (m *Manager) StatusSnapshot() map[string]any {
+	accounts, _ := m.db.ListGeminiAuthAccounts()
+	browserPath := m.FindBrowser()
+	obscuraPath := m.FindObscura()
+	fastEngine := "chrome-headless"
+	if obscuraPath != "" {
+		fastEngine = "obscura"
+	}
+	healthyCount := 0
+	for _, a := range accounts {
+		if a.Status == "healthy" || a.Status == "expiring" {
+			healthyCount++
+		}
+	}
+	m.mu.Lock()
+	started := m.workerStarted
+	lastSweep := m.lastSweepAt
+	m.mu.Unlock()
+
+	return map[string]any{
+		"ok":                   true,
+		"browserInstalled":     browserPath != "",
+		"browserPath":          browserPath,
+		"obscuraInstalled":     obscuraPath != "",
+		"obscuraPath":          obscuraPath,
+		"fastEngine":           fastEngine,
+		"keepAliveRunning":     started,
+		"keepAliveIntervalMin": int(keepAliveInterval.Minutes()),
+		"lastSweepAt":          lastSweep,
+		"healthyCount":         healthyCount,
+		"totalCount":           len(accounts),
+		"accounts":             accounts,
+	}
+}

@@ -10,6 +10,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webRoot fs.FS) {
 	s.tts.Register(mux)
 	s.memory.Register(mux)
 	s.video.Register(mux)
+	s.geminiAuth.Register(mux)
 	s.facebook.Register(mux)
 	s.youtube.Register(mux)
 	s.activity.Register(mux)
