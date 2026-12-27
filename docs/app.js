@@ -13,6 +13,77 @@
     return "http://" + "127.0.0.1:8787";
   })();
 
+  var REPO_SLUG = document.body.getAttribute("data-repo") || "vanneth-dev/gemini-tts-studio";
+  var RELEASE_BASE = ["https:", "", "github.com", REPO_SLUG, "releases", "latest"].join("/");
+  var DOWNLOADS = {
+    macArm64: RELEASE_BASE + "/download/khmer-reel-studio-darwin-arm64.zip",
+    macIntel: RELEASE_BASE + "/download/khmer-reel-studio-darwin-amd64.zip",
+    win64: RELEASE_BASE + "/download/khmer-reel-studio-windows-amd64.zip",
+    linux64: RELEASE_BASE + "/download/khmer-reel-studio-linux-amd64.tar.gz",
+    allReleases: RELEASE_BASE,
+  };
+
+  var DL_ICON =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+
+  function detectDefaultOS() {
+    var p = (
+      (navigator.userAgentData && navigator.userAgentData.platform) ||
+      navigator.platform ||
+      ""
+    ).toLowerCase();
+    if (p.indexOf("win") !== -1) return "win";
+    if (p.indexOf("linux") !== -1) return "linux";
+    return "mac";
+  }
+
+  function downloadButton(href, label, primary) {
+    return (
+      '<a class="dl-btn' +
+      (primary ? " dl-btn-primary" : "") +
+      '" href="' +
+      href +
+      '" target="_blank" rel="noopener">' +
+      DL_ICON +
+      "<span>" +
+      label +
+      "</span></a>"
+    );
+  }
+
+  function overviewDownloadBox(lang) {
+    var os = detectDefaultOS();
+    var href = DOWNLOADS.macArm64;
+    var btnLabel = lang === "km" ? "ទាញយកសម្រាប់ macOS" : "Download for macOS";
+    if (os === "win") {
+      href = DOWNLOADS.win64;
+      btnLabel = lang === "km" ? "ទាញយកសម្រាប់ Windows" : "Download for Windows";
+    } else if (os === "linux") {
+      href = DOWNLOADS.linux64;
+      btnLabel = lang === "km" ? "ទាញយកសម្រាប់ Linux" : "Download for Linux";
+    }
+    var title = lang === "km" ? "កម្មវិធី Desktop Khmer Reel Studio" : "Khmer Reel Studio Desktop App";
+    var sub =
+      lang === "km"
+        ? "macOS (Apple Silicon & Intel), Windows និង Linux • ឥតគិតថ្លៃ"
+        : "macOS (Apple Silicon & Intel), Windows, and Linux";
+    var allLabel = lang === "km" ? "គ្រប់ប្រព័ន្ធ →" : "All platforms →";
+    return (
+      '<div class="download-box">' +
+      '<div class="download-box-meta"><strong>' +
+      title +
+      "</strong><span>" +
+      sub +
+      "</span></div>" +
+      '<div class="download-actions">' +
+      downloadButton(href, btnLabel, true) +
+      '<button type="button" class="dl-btn" data-nav="install">' +
+      allLabel +
+      "</button>" +
+      "</div></div>"
+    );
+  }
+
   function studioLink(path, label) {
     return (
       '<a href="' + STUDIO_ORIGIN + path + '" target="_blank" rel="noopener">' + label + "</a>"
@@ -28,6 +99,7 @@
       searchModalPlaceholder: "Search install, setup, FFmpeg, autopilot, updates...",
       searchEmpty: "No matching sections found. Try words like install, FFmpeg, Gemini, or update.",
       searchHint: "Type to search across all guides, troubleshooting steps, and release notes.",
+      downloadNav: "Download",
       openStudio: "Open Studio",
       onThisPage: "On this page",
       previous: "Previous",
@@ -49,6 +121,7 @@
       searchModalPlaceholder: "ស្វែងរកការដំឡើង, FFmpeg, Gemini, ស្វ័យប្រវត្តិ, អាប់ដេត...",
       searchEmpty: "រកមិនឃើញលទ្ធផលទេ។ សូមសាកល្បងពាក្យដូចជា ដំឡើង, FFmpeg, Gemini ឬ អាប់ដេត។",
       searchHint: "វាយពាក្យដើម្បីស្វែងរកគ្រប់ជំហាន ដំណោះស្រាយបញ្ហា និងកំណត់ចំណាំកំណែថ្មី។",
+      downloadNav: "ទាញយក",
       openStudio: "បើក Studio",
       onThisPage: "នៅលើទំព័រនេះ",
       previous: "ទំព័រមុន",
@@ -73,6 +146,7 @@
         lead: "Khmer Reel Studio is a local desktop app that turns your ideas into Khmer Reels and YouTube videos, schedules posts, and runs on autopilot — all from your own computer.",
         html: function () {
           return (
+            overviewDownloadBox("en") +
             '<div class="flow-strip">' +
             '<button type="button" class="flow-pill" data-nav="install"><span class="flow-step-num">1</span><strong>Install</strong><span>Open the desktop app on Mac, Windows, or Linux.</span></button>' +
             '<button type="button" class="flow-pill" data-nav="setup"><span class="flow-step-num">2</span><strong>Quick Setup</strong><span>Pick language, auto-install FFmpeg, and sign in to Gemini.</span></button>' +
@@ -104,6 +178,7 @@
         lead: "Khmer Reel Studio គឺជាកម្មវិធីលើកុំព្យូទ័រដែលជួយប្រែក្លាយគំនិតរបស់អ្នកទៅជាវីដេអូ Reels និង YouTube ជាភាសាខ្មែរ កំណត់ម៉ោងផុស និងដំណើរការដោយស្វ័យប្រវត្តិ។",
         html: function () {
           return (
+            overviewDownloadBox("km") +
             '<div class="flow-strip">' +
             '<button type="button" class="flow-pill" data-nav="install"><span class="flow-step-num">1</span><strong>ដំឡើង</strong><span>បើកកម្មវិធីលើ Mac, Windows ឬ Linux។</span></button>' +
             '<button type="button" class="flow-pill" data-nav="setup"><span class="flow-step-num">2</span><strong>រៀបចំរហ័ស</strong><span>ជ្រើសភាសា ដំឡើង FFmpeg និងភ្ជាប់ Gemini។</span></button>' +
@@ -146,8 +221,13 @@
             '<button type="button" class="os-tab" data-os="linux" role="tab" aria-selected="false">Linux</button>' +
             "</div>" +
             '<div class="os-panel active" data-os-panel="mac">' +
+            '<div class="download-box"><div class="download-box-meta"><strong>Download for macOS</strong><span>Native .app bundle • SHA-256 verified</span></div><div class="download-actions">' +
+            downloadButton(DOWNLOADS.macArm64, "Apple Silicon (M1–M4)", true) +
+            downloadButton(DOWNLOADS.macIntel, "Intel Mac", false) +
+            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">All releases</a>' +
+            "</div></div>" +
             '<ol class="steps-list">' +
-            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and unzip the macOS release</strong><p>Download the latest macOS release zip and double-click it to extract <code>Khmer Reel Studio.app</code>.</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and unzip the macOS release</strong><p>Click a download button above and double-click the zip file to extract <code>Khmer Reel Studio.app</code>.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>Move the app to Applications</strong><p>Drag <code>Khmer Reel Studio.app</code> into your <code>/Applications</code> folder so macOS registers the app icon properly.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>Open the app</strong><p>Double-click <strong>Khmer Reel Studio</strong> from Applications or Spotlight. If macOS shows a security prompt on first launch, right-click the app and click <strong>Open</strong>.</p></div></li>' +
             "</ol>" +
@@ -155,15 +235,23 @@
             '<div class="code-row"><div class="code-box">./scripts/reinstall-mac-app.sh</div><button type="button" class="copy-btn" data-copy="./scripts/reinstall-mac-app.sh">Copy</button></div>' +
             "</div>" +
             '<div class="os-panel" data-os-panel="win">' +
+            '<div class="download-box"><div class="download-box-meta"><strong>Download for Windows</strong><span>Windows 10/11 (64-bit) • Portable .zip</span></div><div class="download-actions">' +
+            downloadButton(DOWNLOADS.win64, "Windows (64-bit)", true) +
+            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">All releases</a>' +
+            "</div></div>" +
             '<ol class="steps-list">' +
-            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Windows zip</strong><p>Right-click the downloaded zip file and choose <strong>Extract All...</strong> into a folder such as <code>C:\\KhmerReelStudio</code>.</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Windows zip</strong><p>Click <strong>Windows (64-bit)</strong> above, right-click the zip file, and choose <strong>Extract All...</strong> into a folder such as <code>C:\\KhmerReelStudio</code>.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>Double-click Khmer Reel Studio.exe</strong><p>If Windows Defender SmartScreen appears on first run, click <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>Wait 2 seconds for auto-open</strong><p>The startup splash checks the local studio engine and opens the dashboard automatically.</p></div></li>' +
             "</ol>" +
             "</div>" +
             '<div class="os-panel" data-os-panel="linux">' +
+            '<div class="download-box"><div class="download-box-meta"><strong>Download for Linux</strong><span>Ubuntu / Debian / Arch (x64 .tar.gz)</span></div><div class="download-actions">' +
+            downloadButton(DOWNLOADS.linux64, "Linux (x64 .tar.gz)", true) +
+            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">All releases</a>' +
+            "</div></div>" +
             '<ol class="steps-list">' +
-            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Linux archive</strong><p>Extract the Linux release bundle into your home directory.</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Linux archive</strong><p>Click <strong>Linux (x64 .tar.gz)</strong> above and extract the release bundle into your home directory.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>Launch Khmer Reel Studio</strong><p>Double-click the desktop app binary or run it from your app launcher. The studio starts automatically on local port <code>8787</code>.</p></div></li>' +
             "</ol>" +
             "</div>" +
@@ -198,8 +286,13 @@
             '<button type="button" class="os-tab" data-os="linux" role="tab" aria-selected="false">Linux</button>' +
             "</div>" +
             '<div class="os-panel active" data-os-panel="mac">' +
+            '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ macOS</strong><span>កម្មវិធី .app • ផ្ទៀងផ្ទាត់ SHA-256</span></div><div class="download-actions">' +
+            downloadButton(DOWNLOADS.macArm64, "Apple Silicon (M1–M4)", true) +
+            downloadButton(DOWNLOADS.macIntel, "Intel Mac", false) +
+            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
+            "</div></div>" +
             '<ol class="steps-list">' +
-            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ macOS</strong><p>ទាញយកឯកសារ zip សម្រាប់ macOS ហើយចុចពីរដងដើម្បីទទួលបាន <code>Khmer Reel Studio.app</code>។</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ macOS</strong><p>ចុចប៊ូតុងទាញយកខាងលើ រួចចុចពីរដងលើឯកសារ zip ដើម្បីទទួលបាន <code>Khmer Reel Studio.app</code>។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>ទាញចូលទៅកាន់ថត Applications</strong><p>ទាញ <code>Khmer Reel Studio.app</code> ដាក់ក្នុងថត <code>/Applications</code> ដើម្បីឱ្យរូបតំណាង (Icon) បង្ហាញបានត្រឹមត្រូវ។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>បើកកម្មវិធី</strong><p>ចុចពីរដងលើ <strong>Khmer Reel Studio</strong>។ បើ macOS សួរសុវត្ថិភាពលើកដំបូង សូមចុចកណ្ដុរស្ដាំលើកម្មវិធី រួចចុច <strong>Open</strong>។</p></div></li>' +
             "</ol>" +
@@ -207,15 +300,23 @@
             '<div class="code-row"><div class="code-box">./scripts/reinstall-mac-app.sh</div><button type="button" class="copy-btn" data-copy="./scripts/reinstall-mac-app.sh">ចម្លង</button></div>' +
             "</div>" +
             '<div class="os-panel" data-os-panel="win">' +
+            '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Windows</strong><span>Windows 10/11 (64-bit) • ឯកសារ .zip</span></div><div class="download-actions">' +
+            downloadButton(DOWNLOADS.win64, "Windows (64-bit)", true) +
+            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
+            "</div></div>" +
             '<ol class="steps-list">' +
-            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Windows</strong><p>ចុចកណ្ដុរស្ដាំលើឯកសារ zip ហើយជ្រើស <strong>Extract All...</strong> ទៅក្នុងថតដូចជា <code>C:\\KhmerReelStudio</code>។</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Windows</strong><p>ចុច <strong>Windows (64-bit)</strong> ខាងលើ រួចចុចកណ្ដុរស្ដាំលើឯកសារ zip ហើយជ្រើស <strong>Extract All...</strong> ទៅក្នុងថតដូចជា <code>C:\\KhmerReelStudio</code>។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>បើក Khmer Reel Studio.exe</strong><p>បើ Windows SmartScreen បង្ហាញការព្រមាន សូមចុច <strong>More info</strong> រួចចុច <strong>Run anyway</strong>។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>រង់ចាំ ២ វិនាទី</strong><p>កម្មវិធីនឹងចាប់ផ្តើមម៉ាស៊ីនខាងក្នុង ហើយបើកផ្ទាំង Studio ដោយស្វ័យប្រវត្តិ។</p></div></li>' +
             "</ol>" +
             "</div>" +
             '<div class="os-panel" data-os-panel="linux">' +
+            '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Linux</strong><span>Ubuntu / Debian / Arch (x64 .tar.gz)</span></div><div class="download-actions">' +
+            downloadButton(DOWNLOADS.linux64, "Linux (x64 .tar.gz)", true) +
+            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
+            "</div></div>" +
             '<ol class="steps-list">' +
-            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Linux</strong><p>ពន្លាកញ្ចប់កម្មវិធី Linux ទៅក្នុងថតផ្ទាល់ខ្លួនរបស់អ្នក។</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Linux</strong><p>ចុច <strong>Linux (x64 .tar.gz)</strong> ខាងលើ រួចពន្លាកញ្ចប់កម្មវិធីទៅក្នុងថតផ្ទាល់ខ្លួនរបស់អ្នក។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>ចាប់ផ្តើមកម្មវិធី</strong><p>ចុចពីរដងលើកម្មវិធី Khmer Reel Studio។ កម្មវិធីនឹងដំណើរការលើច្រកក្នុងម៉ាស៊ីន <code>8787</code>។</p></div></li>' +
             "</ol>" +
             "</div>" +
@@ -677,7 +778,7 @@
     lang: localStorage.getItem("krs-docs-lang") === "km" ? "km" : "en",
     theme: document.documentElement.getAttribute("data-theme") || "light",
     sectionId: "overview",
-    os: "mac",
+    os: detectDefaultOS(),
   };
 
   var tocObserver = null;
@@ -720,6 +821,7 @@
     $("brand-badge").textContent = t.badge;
     $("search-trigger-label").textContent = t.searchPlaceholder;
     $("search-input").placeholder = t.searchModalPlaceholder;
+    if ($("download-nav-btn")) $("download-nav-btn").textContent = t.downloadNav;
     $("open-studio-btn").textContent = t.openStudio;
     $("open-studio-btn").href = STUDIO_ORIGIN + "/";
     $("toc-title").textContent = t.onThisPage;
