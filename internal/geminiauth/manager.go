@@ -927,8 +927,274 @@ func (m *Manager) prepareGeminiPrompt(prompt string) (string, string) {
 	return b.String(), projectPath
 }
 
+func geminiTasksURL() string {
+	return strings.TrimSuffix(geminiAppURL, "/app") + "/tasks"
+}
+
+func isGeminiTaskURL(rawURL string) bool {
+	u := strings.ToLower(strings.TrimSpace(rawURL))
+	if u == "" {
+		return false
+	}
+	if idx := strings.Index(u, "://"); idx >= 0 {
+		u = u[idx+3:]
+		if slash := strings.Index(u, "/"); slash >= 0 {
+			u = u[slash:]
+		} else {
+			return false
+		}
+	}
+	if q := strings.IndexAny(u, "?#"); q >= 0 {
+		u = u[:q]
+	}
+	for _, seg := range strings.Split(u, "/") {
+		if seg == "tasks" || seg == "task" {
+			return true
+		}
+	}
+	return false
+}
+
+type geminiTaskModeState struct {
+	URL         string `json:"url"`
+	InTaskURL   bool   `json:"inTaskUrl"`
+	InTaskUI    bool   `json:"inTaskUi"`
+	HasComposer bool   `json:"hasComposer"`
+	MatchedHint string `json:"matchedHint"`
+}
+
+func detectGeminiTaskMode(ctx context.Context, cdp *cdpClient) geminiTaskModeState {
+	raw, err := cdp.EvalString(ctx, `(() => {
+		const url = location.href || "";
+		const path = (location.pathname || "").toLowerCase();
+		const inTaskUrl = /(?:^|\/)tasks?(?:\/|$)/.test(path);
+		const isVisible = (el) => {
+			if (!el) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+		const hasComposer = !!(
+			isVisible(document.querySelector('rich-textarea .ql-editor')) ||
+			isVisible(document.querySelector('rich-textarea [contenteditable="true"]')) ||
+			isVisible(document.querySelector('div[role="textbox"][contenteditable="true"]')) ||
+			isVisible(document.querySelector('textarea'))
+		);
+
+		let inTaskUi = false;
+		let matchedHint = "";
+
+		const activeSelectors = [
+			'[aria-current="page"]',
+			'[aria-selected="true"]',
+			'[aria-pressed="true"]',
+			'a.active',
+			'button.active',
+			'.selected',
+			'[data-test-id*="task" i]'
+		];
+		for (const sel of activeSelectors) {
+			for (const el of document.querySelectorAll(sel)) {
+				if (!isVisible(el)) continue;
+				const href = (el.getAttribute('href') || '').toLowerCase();
+				const txt = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim().toLowerCase();
+				if (href.includes('/tasks') || href.includes('/task') || /^(tasks?|new task|my tasks|active tasks?)$/.test(txt)) {
+					inTaskUi = true;
+					matchedHint = txt || href || sel;
+					break;
+				}
+			}
+			if (inTaskUi) break;
+		}
+
+		if (!inTaskUi) {
+			for (const h of document.querySelectorAll('h1, h2, [role="heading"]')) {
+				if (!isVisible(h)) continue;
+				const txt = (h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+				if (txt === 'tasks' || txt === 'new task' || txt === 'my tasks') {
+					inTaskUi = true;
+					matchedHint = 'heading:' + txt;
+					break;
+				}
+			}
+		}
+
+		return JSON.stringify({
+			url,
+			inTaskUrl,
+			inTaskUi,
+			hasComposer,
+			matchedHint
+		});
+	})()`)
+	if err != nil || raw == "" {
+		return geminiTaskModeState{}
+	}
+	var st geminiTaskModeState
+	if json.Unmarshal([]byte(raw), &st) != nil {
+		return geminiTaskModeState{}
+	}
+	if isGeminiTaskURL(st.URL) {
+		st.InTaskURL = true
+	}
+	return st
+}
+
+func fillTaskProjectPath(ctx context.Context, cdp *cdpClient, projectPath string) {
+	if strings.TrimSpace(projectPath) == "" {
+		return
+	}
+	projectPathJSON, _ := json.Marshal(projectPath)
+	fillJS := fmt.Sprintf(`(() => {
+		const projectPath = %s;
+		const inputs = Array.from(document.querySelectorAll('input[placeholder*="folder" i], input[placeholder*="path" i], input[placeholder*="project" i], input[placeholder*="source" i]'));
+		for (const inp of inputs) {
+			const r = inp.getBoundingClientRect();
+			if (r.width > 0 && r.height > 0 && !inp.value) {
+				inp.focus();
+				inp.value = projectPath;
+				inp.dispatchEvent(new Event('input', { bubbles: true }));
+				inp.dispatchEvent(new Event('change', { bubbles: true }));
+				return "FILLED";
+			}
+		}
+		return "NONE";
+	})()`, string(projectPathJSON))
+	_, _ = cdp.EvalString(ctx, fillJS)
+}
+
+func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath string) (geminiTaskModeState, error) {
+	const clickTaskNavJS = `(() => {
+		const isVisible = (el) => {
+			if (!el || el.disabled) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+
+		// Priority 1: Direct href pointing to /tasks or /task
+		for (const el of document.querySelectorAll('a[href*="/tasks"], a[href*="/task"]')) {
+			if (isVisible(el)) {
+				el.click();
+				return "CLICKED_HREF";
+			}
+		}
+
+		// Priority 2: Explicit Tasks nav/tab/toggle button (exact label match, never random text)
+		const navCandidates = Array.from(document.querySelectorAll(
+			'a, button, [role="tab"], [role="menuitem"], mat-list-item, .nav-item, [data-test-id*="task" i]'
+		));
+		for (const el of navCandidates) {
+			if (!isVisible(el)) continue;
+			const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+			const aria = (el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+			if (
+				text === 'tasks' || text === 'task' || text === 'new task' ||
+				aria === 'tasks' || aria === 'task' || aria === 'new task' ||
+				aria.startsWith('tasks ') || aria.endsWith(' tasks')
+			) {
+				el.click();
+				return "CLICKED_LABEL:" + (text || aria);
+			}
+		}
+
+		// Priority 3: Sidebar may be collapsed — expand main navigation menu
+		const menuSelectors = [
+			'button[aria-label*="Main menu" i]',
+			'button[aria-label*="Expand menu" i]',
+			'button[aria-label*="Open menu" i]',
+			'button[aria-label*="Navigation" i]',
+			'button[data-test-id*="side-nav" i]',
+			'button[aria-expanded="false"][aria-label*="menu" i]'
+		];
+		for (const sel of menuSelectors) {
+			const btn = document.querySelector(sel);
+			if (isVisible(btn)) {
+				btn.click();
+				return "EXPANDED_MENU";
+			}
+		}
+
+		return "NOT_FOUND";
+	})()`
+
+	const clickNewTaskJS = `(() => {
+		const isVisible = (el) => {
+			if (!el || el.disabled) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+		for (const el of document.querySelectorAll('a, button, [role="button"]')) {
+			if (!isVisible(el)) continue;
+			const label = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim().toLowerCase();
+			if (label === 'new task' || label === 'create task' || label === 'start a task' || label.includes('new task')) {
+				el.click();
+				return "CLICKED_NEW_TASK";
+			}
+		}
+		return "NO_NEW_TASK";
+	})()`
+
+	navigatedDirect := false
+	for attempt := 0; attempt < 8; attempt++ {
+		st := detectGeminiTaskMode(ctx, cdp)
+		if strings.Contains(st.URL, "accounts.google.com") {
+			return st, fmt.Errorf("Session expired during request — please Login in Browser again.")
+		}
+		if st.InTaskURL || st.InTaskUI {
+			if !st.HasComposer {
+				if res, _ := cdp.EvalString(ctx, clickNewTaskJS); res == "CLICKED_NEW_TASK" {
+					time.Sleep(1000 * time.Millisecond)
+					st = detectGeminiTaskMode(ctx, cdp)
+				}
+			}
+			if st.HasComposer {
+				fillTaskProjectPath(ctx, cdp, projectPath)
+				return st, nil
+			}
+			time.Sleep(900 * time.Millisecond)
+			continue
+		}
+
+		action, _ := cdp.EvalString(ctx, clickTaskNavJS)
+		switch {
+		case strings.HasPrefix(action, "CLICKED_"):
+			time.Sleep(1400 * time.Millisecond)
+		case action == "EXPANDED_MENU":
+			time.Sleep(700 * time.Millisecond)
+		default:
+			if !navigatedDirect && attempt >= 1 {
+				navigatedDirect = true
+				if navErr := cdp.Navigate(ctx, geminiTasksURL()); navErr == nil {
+					for wait := 0; wait < 10; wait++ {
+						time.Sleep(900 * time.Millisecond)
+						cur := detectGeminiTaskMode(ctx, cdp)
+						if strings.Contains(cur.URL, "accounts.google.com") {
+							return cur, fmt.Errorf("Session expired during request — please Login in Browser again.")
+						}
+						if (cur.InTaskURL || cur.InTaskUI) && cur.HasComposer {
+							fillTaskProjectPath(ctx, cdp, projectPath)
+							return cur, nil
+						}
+					}
+					continue
+				}
+			}
+			time.Sleep(800 * time.Millisecond)
+		}
+	}
+
+	finalState := detectGeminiTaskMode(ctx, cdp)
+	if (finalState.InTaskURL || finalState.InTaskUI) && finalState.HasComposer {
+		fillTaskProjectPath(ctx, cdp, projectPath)
+		return finalState, nil
+	}
+	return finalState, fmt.Errorf(
+		"Gemini Tasks mode could not be activated (url=%q, inTaskUrl=%v, inTaskUi=%v, hasComposer=%v) — refusing to fall back to simple chat. Make sure your Gemini account has Tasks available and re-login if needed",
+		finalState.URL, finalState.InTaskURL, finalState.InTaskUI, finalState.HasComposer,
+	)
+}
+
 func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
-	cdp, _, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+	cdp, eng, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
 	if err != nil {
 		return "", err
 	}
@@ -959,40 +1225,17 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 		return "", fmt.Errorf("Gemini web composer did not load in time")
 	}
 
-	projectPathJSON, _ := json.Marshal(projectPath)
-	taskActivateJS := fmt.Sprintf(`(() => {
-		const projectPath = %s;
-		const candidates = Array.from(document.querySelectorAll('a, button, [role="tab"], [role="menuitem"], mat-list-item, .nav-item'));
-		let clickedTask = false;
-		for (const el of candidates) {
-			const label = ((el.innerText || el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).trim().toLowerCase();
-			if (label === 'tasks' || label === 'task' || /\btasks?\b/.test(label)) {
-				const rect = el.getBoundingClientRect();
-				if (rect.width > 0 && rect.height > 0 && !el.disabled) {
-					el.click();
-					clickedTask = true;
-					break;
-				}
-			}
+	taskState, taskErr := activateGeminiTaskMode(ctx, cdp, projectPath)
+	if taskErr != nil {
+		if strings.Contains(taskState.URL, "accounts.google.com") {
+			acc.Status = "expired"
+			acc.LastError = taskErr.Error()
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
 		}
-		if (projectPath) {
-			const inputs = Array.from(document.querySelectorAll('input[placeholder*="folder" i], input[placeholder*="path" i], input[placeholder*="project" i], input[placeholder*="source" i]'));
-			for (const inp of inputs) {
-				if (!inp.value) {
-					inp.focus();
-					inp.value = projectPath;
-					inp.dispatchEvent(new Event('input', { bubbles: true }));
-					inp.dispatchEvent(new Event('change', { bubbles: true }));
-					break;
-				}
-			}
-		}
-		return clickedTask ? "TASK_TAB" : "DEFAULT_TAB";
-	})()`, string(projectPathJSON))
-
-	if tabMode, tErr := cdp.EvalString(ctx, taskActivateJS); tErr == nil && tabMode == "TASK_TAB" {
-		time.Sleep(1200 * time.Millisecond)
+		return "", taskErr
 	}
+	log.Printf("Gemini Web (%s): verified Tasks mode (url=%s, hint=%s)", eng, taskState.URL, taskState.MatchedHint)
+
 	if detectedModel := extractActiveModel(ctx, cdp); detectedModel != "" {
 		acc.ActiveModel = detectedModel
 		_ = m.db.UpsertGeminiAuthAccount(*acc)
@@ -1026,7 +1269,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 
 	sentRes, err := cdp.EvalString(ctx, submitJS)
 	if err != nil || sentRes != "SENT" {
-		return "", fmt.Errorf("failed to submit prompt to Gemini web (%s %v)", sentRes, err)
+		return "", fmt.Errorf("failed to submit prompt to Gemini Tasks (%s %v)", sentRes, err)
 	}
 
 	var lastText string
@@ -1035,7 +1278,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 		time.Sleep(1500 * time.Millisecond)
 		rawState, eErr := cdp.EvalString(ctx, `(() => {
 			const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="stop"]');
-			const nodes = document.querySelectorAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content');
+			const nodes = document.querySelectorAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content, [data-test-id*="task-response" i], [data-message-author-role="model"]');
 			let latest = "";
 			if (nodes.length > 0) {
 				latest = (nodes[nodes.length - 1].innerText || "").trim();
@@ -1077,7 +1320,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura bool, acc *d
 	if lastText != "" {
 		return SanitizeKhmerEnglish(lastText), nil
 	}
-	return "", fmt.Errorf("timed out waiting for Gemini web response")
+	return "", fmt.Errorf("timed out waiting for Gemini Tasks response")
 }
 
 func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) (string, *db.GeminiAuthAccount, error) {

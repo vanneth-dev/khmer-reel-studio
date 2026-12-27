@@ -295,7 +295,7 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	if usedAcc.Email != "" {
 		accTag = usedAcc.Email
 	}
-	h.appendJobLog(job.ID, fmt.Sprintf("Received response from Gemini Pro web session (%s) — %d chars.", accTag, len(reply)))
+	h.appendJobLog(job.ID, fmt.Sprintf("Received response from Gemini Tasks session (%s) — %d chars.", accTag, len(reply)))
 
 	var pkg geminiVideoPackage
 	if jsonBlock := extractJSONObject(reply); jsonBlock != "" {
