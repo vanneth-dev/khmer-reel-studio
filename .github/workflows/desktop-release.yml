@@ -98,7 +98,8 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: desktop/build/bin
         run: |
-          tar -czf "${{ matrix.artifact }}" "Khmer Reel Studio"
+          cp ../linux/icon.png ../linux/khmer-reel-studio.desktop .
+          tar -czf "${{ matrix.artifact }}" "Khmer Reel Studio" "icon.png" "khmer-reel-studio.desktop"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4

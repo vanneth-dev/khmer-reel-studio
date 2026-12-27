@@ -4,8 +4,13 @@
 !.env.example
 *.key
 *.pem
+*.secret
 .secret.key
 studio/.secret.key
+cookies.json
+*cookies*.json
+credentials.json
+token.json
 
 # Databases (SQLite & WAL/SHM files)
 *.db
@@ -18,9 +23,19 @@ studio/.secret.key
 *.sqlite3-wal
 /studio/studio.db*
 
-# Compiled binaries, caches & logs
+# Compiled binaries, desktop bundles, updater temp files, caches & logs
 gemini-tts-studio
 gemini-tts-studio.exe
+/server
+*.exe
+*.dmg
+*.msi
+*.AppImage
+*.old
+*.bak
+.update-new-*
+/Khmer Reel Studio.app/
+/desktop/build/bin/
 *.log
 /logs/
 /tmp/
@@ -44,9 +59,16 @@ node_modules/
 /reel/
 /output/
 
-# Studio runtime data & exports
+# Studio runtime data, analytics, sessions & exports
+/studio/.migration-v1.json
+/studio/.pending-update.json
+/studio/bin/
+/studio/analytics/
+/studio/cache/
+/studio/sessions/
+/studio/config.json
+/studio/settings.json
 /studio/gemini-auth/
-cookies.json
 *.tsbuildinfo
 /studio/audio/
 /studio/raw-videos/

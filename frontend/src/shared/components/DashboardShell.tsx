@@ -11,7 +11,6 @@ import {
   Clock,
   Download,
   FolderKanban,
-  Languages,
   LayoutDashboard,
   Menu,
   Mic,
@@ -110,7 +109,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   onOpenWizard,
   children,
 }) => {
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -320,25 +319,37 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
       </nav>
 
       <div className="p-2.5 border-t border-[var(--studio-border)] space-y-1.5">
-        {renderNavItem(FOOTER_SETTINGS_NAV)}
+        <NavLink
+          to={FOOTER_SETTINGS_NAV.to}
+          className={({ isActive }) =>
+            `w-full min-h-9 py-1.5 flex items-center justify-center gap-2 px-3 rounded-[3px] text-[13px] text-center transition-colors ${
+              isActive
+                ? "bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] font-semibold border border-[var(--studio-indigo-border)]"
+                : "text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)]"
+            }`
+          }
+        >
+          <Settings className="h-4 w-4 shrink-0 text-[#4F46E5]" />
+          <span className="khmer-safe">{t(FOOTER_SETTINGS_NAV.labelKey)}</span>
+        </NavLink>
         {onOpenWizard && (
           <button
             type="button"
             onClick={onOpenWizard}
-            className="w-full min-h-8 py-1 flex items-center justify-center gap-2 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-[var(--studio-indigo-soft)]/80 text-[var(--studio-indigo-ink)] transition-colors"
+            className="w-full min-h-9 py-1.5 flex items-center justify-center gap-2 px-3 text-xs font-medium text-center rounded-[3px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-[var(--studio-indigo-soft)]/80 text-[var(--studio-indigo-ink)] transition-colors"
           >
-            <Wand2 className="h-3.5 w-3.5" />
-            {t("nav.setupGuide")}
+            <Wand2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="khmer-safe">{t("nav.setupGuide")}</span>
           </button>
         )}
         <button
           type="button"
           onClick={onRefresh}
           disabled={refreshing}
-          className="w-full min-h-8 py-1 flex items-center justify-center gap-2 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] transition-colors disabled:opacity-50"
+          className="w-full min-h-8 py-1 flex items-center justify-center gap-2 px-3 text-xs font-medium text-center rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface)] hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          {t("nav.sync")}
+          <span className="khmer-safe">{t("nav.sync")}</span>
         </button>
       </div>
     </>
@@ -387,36 +398,6 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div
-              className="inline-flex items-center rounded-[3px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface-subtle)] p-0.5"
-              role="group"
-              aria-label="Language switch"
-            >
-              <Languages className="h-3.5 w-3.5 text-[var(--studio-muted)] mx-1.5 hidden sm:block" />
-              <button
-                type="button"
-                onClick={() => setLang("km")}
-                className={`px-2 py-1 text-xs rounded-[2px] font-medium transition-colors ${
-                  lang === "km"
-                    ? "bg-[var(--studio-primary)] text-white"
-                    : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
-                }`}
-              >
-                ខ្មែរ
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang("en")}
-                className={`px-2 py-1 text-xs rounded-[2px] font-medium transition-colors ${
-                  lang === "en"
-                    ? "bg-[var(--studio-primary)] text-white"
-                    : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
-                }`}
-              >
-                EN
-              </button>
-            </div>
-
             <span
               title="Cambodia Local Time (Asia/Phnom_Penh)"
               className="hidden lg:inline-flex items-center gap-1.5 min-h-8 px-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] text-xs font-mono tabular-nums text-[var(--studio-secondary)]"

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Khmer Reel Studio
+Comment=Local AI Video, Voice TTS & Multi-Platform Publishing Studio
+Exec=Khmer Reel Studio
+Icon=icon.png
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;
+StartupWMClass=Khmer Reel Studio
