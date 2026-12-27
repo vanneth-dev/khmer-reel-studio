@@ -271,7 +271,9 @@ func (ms *MemoryStore) DeleteRule(id string) bool {
 	return false
 }
 
-// ApplyToPrompt injects active learned rules & pronunciation fixes when AutoApply is enabled.
+// ApplyToPrompt applies active pronunciation fixes when AutoApply is enabled.
+// Learned prose rules are intentionally NOT injected into spoken TTS prompts,
+// because TTS models can speak prepended English instructions aloud.
 func (ms *MemoryStore) ApplyToPrompt(style, text string) (string, string) {
 	ms.mu.RLock()
 	defer ms.mu.RUnlock()
@@ -283,21 +285,6 @@ func (ms *MemoryStore) ApplyToPrompt(style, text string) (string, string) {
 	for _, fix := range ms.data.PronunciationFix {
 		if fix.Enabled && fix.Find != "" {
 			text = strings.ReplaceAll(text, fix.Find, fix.Replace)
-		}
-	}
-
-	var activeRules []string
-	for _, r := range ms.data.LearnedRules {
-		if r.Enabled && strings.TrimSpace(r.Rule) != "" {
-			activeRules = append(activeRules, r.Rule)
-		}
-	}
-	if len(activeRules) > 0 {
-		suffix := " Additional learned guidance: " + strings.Join(activeRules, " ")
-		if strings.TrimSpace(style) == "" {
-			style = strings.TrimSpace(suffix)
-		} else if !strings.Contains(style, "Additional learned guidance:") {
-			style = strings.TrimSpace(style) + suffix
 		}
 	}
 

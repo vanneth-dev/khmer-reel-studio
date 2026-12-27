@@ -258,11 +258,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 				log.Printf("edge_tts failed (%v); failing over to Gemini API backup", err)
 				req.Model = "gemini-3.8-flash-tts"
 				req.Voice = "Charon"
-				promptText := spokenText
-				if style := strings.TrimSpace(appliedStyle); style != "" {
-					promptText = strings.TrimRight(style, ":") + ":\n\n" + spokenText
-				}
-				pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, promptText, keys)
+				pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, appliedStyle, spokenText, keys)
 			}
 			if err != nil {
 				httpjson.Error(w, http.StatusBadGateway, "Native Khmer TTS failed: "+err.Error())
@@ -275,12 +271,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 			httpjson.Error(w, http.StatusBadRequest, "Gemini API backup requires a GEMINI_API_KEY (enter one in API Key Override or Settings), or switch TTS Model to Gemini Desktop App TTS (Default).")
 			return
 		}
-		promptText := spokenText
-		if style := strings.TrimSpace(appliedStyle); style != "" {
-			style = strings.TrimRight(style, ":")
-			promptText = style + ":\n\n" + spokenText
-		}
-		pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, promptText, keys)
+		pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, appliedStyle, spokenText, keys)
 		if err != nil {
 			httpjson.Error(w, http.StatusBadGateway, err.Error())
 			return

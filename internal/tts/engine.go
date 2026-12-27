@@ -191,24 +191,36 @@ func decodeAudioBytesToPCM(ctx context.Context, rawAudio []byte, mimeType string
 	return pcmBuf.Bytes(), targetRate, nil
 }
 
-func (h *Handler) callGeminiTTS(ctx context.Context, model, voice, promptText string, keys []string) ([]byte, int, error) {
-	reqBody := map[string]any{
-		"contents": []map[string]any{
-			{"parts": []map[string]any{{"text": promptText}}},
-		},
-		"generationConfig": map[string]any{
-			"responseModalities": []string{"AUDIO"},
-			"speechConfig": map[string]any{
-				"voiceConfig": map[string]any{
-					"prebuiltVoiceConfig": map[string]any{
-						"voiceName": voice,
+func (h *Handler) callGeminiTTS(ctx context.Context, model, voice, style, spokenText string, keys []string) ([]byte, int, error) {
+	style = strings.TrimSpace(style)
+	buildBody := func(includeStyle bool) ([]byte, error) {
+		reqBody := map[string]any{
+			"contents": []map[string]any{
+				{"parts": []map[string]any{{"text": spokenText}}},
+			},
+			"generationConfig": map[string]any{
+				"responseModalities": []string{"AUDIO"},
+				"speechConfig": map[string]any{
+					"voiceConfig": map[string]any{
+						"prebuiltVoiceConfig": map[string]any{
+							"voiceName": voice,
+						},
 					},
 				},
 			},
-		},
+		}
+		if includeStyle && style != "" {
+			reqBody["systemInstruction"] = map[string]any{
+				"parts": []map[string]any{
+					{"text": "Speak ONLY the exact user text verbatim. NEVER speak, announce, or paraphrase these delivery instructions. Delivery style: " + style},
+				},
+			}
+		}
+		return json.Marshal(reqBody)
 	}
 
-	bodyBytes, err := json.Marshal(reqBody)
+	includeStyle := style != ""
+	bodyBytes, err := buildBody(includeStyle)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -233,6 +245,27 @@ func (h *Handler) callGeminiTTS(ctx context.Context, model, voice, promptText st
 		if readErr != nil {
 			lastErr = fmt.Errorf("read response failed: %w", readErr)
 			continue
+		}
+
+		if resp.StatusCode == http.StatusBadRequest && includeStyle {
+			// Some TTS model variants reject systemInstruction; retry with pure script text only.
+			includeStyle = false
+			if retryBody, bErr := buildBody(false); bErr == nil {
+				bodyBytes = retryBody
+				retryReq, rErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+				if rErr == nil {
+					retryReq.Header.Set("Content-Type", "application/json")
+					if retryResp, dErr := h.httpClient.Do(retryReq); dErr == nil {
+						respBytes, readErr = io.ReadAll(retryResp.Body)
+						retryResp.Body.Close()
+						resp.StatusCode = retryResp.StatusCode
+						if readErr != nil {
+							lastErr = fmt.Errorf("read response failed: %w", readErr)
+							continue
+						}
+					}
+				}
+			}
 		}
 
 		if resp.StatusCode != http.StatusOK {

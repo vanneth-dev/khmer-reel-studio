@@ -205,7 +205,7 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 
 	_, _ = cdp.EvalString(ctx, installAudioCaptureJS)
 
-	prompt := "Repeat the following text word-for-word with zero extra intro, zero outro, and zero commentary:\n\n" + scriptText
+	prompt := "Output ONLY the exact text between <script> and </script> verbatim. Do not add any greeting, confirmation, explanation, quotes, or extra words.\n\n<script>\n" + scriptText + "\n</script>"
 	promptJSON, _ := json.Marshal(prompt)
 	submitJS := fmt.Sprintf(`(() => {
 		const text = %s;

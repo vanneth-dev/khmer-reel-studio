@@ -348,9 +348,10 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 			"text":      pkg.Script,
 			"model":     "edge-neural-khmer",
 			"voice":     "km-KH-PisethNeural",
+			"style":     "",
 			"speed":     1.0,
 			"enableSfx": false,
-			"baseName":  slug,
+			"filename":  slug,
 		})
 		httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ttsURL.String(), bytes.NewReader(ttsBody))
 		httpReq.Header.Set("Content-Type", "application/json")
@@ -397,95 +398,74 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	thumbFile := filepath.Join(outputDir, "thumbnail.png")
 	ffmpegPath, ffErr := exec.LookPath("ffmpeg")
 	if ffErr == nil && hasVoiceover {
-		size := "1080x1920"
-		if format == "16:9" {
-			size = "1920x1080"
+		preferredBrowser := ""
+		if h.geminiAuth != nil {
+			preferredBrowser = h.geminiAuth.FindBrowser()
 		}
-		h.appendJobLog(job.ID, fmt.Sprintf("Rendering %s video via FFmpeg (%s)...", format, size))
-		_, hasSRT := os.Stat(srtPath)
-		hasSubFilter := hasSRT == nil && ffmpegHasFilter(ffmpegPath, "subtitles")
-
-		var ffArgs []string
-		if hasSubFilter {
-			escapedSRT := strings.ReplaceAll(srtPath, "\\", "\\\\")
-			escapedSRT = strings.ReplaceAll(escapedSRT, ":", "\\:")
-			escapedSRT = strings.ReplaceAll(escapedSRT, "'", "\\'")
-			ffArgs = []string{
-				"-y",
-				"-f", "lavfi",
-				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
-				"-i", voiceoverPath,
-				"-vf", fmt.Sprintf("subtitles='%s':force_style='FontName=Kantumruy Pro,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=2,MarginV=80'", escapedSRT),
-				"-c:v", "libx264",
-				"-preset", "fast",
-				"-pix_fmt", "yuv420p",
-				"-c:a", "aac",
-				"-b:a", "192k",
-				"-shortest",
-				mp4File,
-			}
-		} else if hasSRT == nil {
-			h.appendJobLog(job.ID, "FFmpeg built without libass subtitles filter — embedding Khmer captions as mov_text subtitle track.")
-			ffArgs = []string{
-				"-y",
-				"-f", "lavfi",
-				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
-				"-i", voiceoverPath,
-				"-i", srtPath,
-				"-map", "0:v:0",
-				"-map", "1:a:0",
-				"-map", "2:s:0",
-				"-c:v", "libx264",
-				"-preset", "fast",
-				"-pix_fmt", "yuv420p",
-				"-c:a", "aac",
-				"-b:a", "192k",
-				"-c:s", "mov_text",
-				"-metadata:s:s:0", "language=khm",
-				"-shortest",
-				mp4File,
-			}
+		renderErr := renderSceneVideoWithBrowser(
+			ctx,
+			preferredBrowser,
+			ffmpegPath,
+			format,
+			pkg,
+			voiceoverPath,
+			srtPath,
+			mp4File,
+			thumbFile,
+			func(msg string) { h.appendJobLog(job.ID, msg) },
+		)
+		if renderErr == nil {
+			h.appendJobLog(job.ID, "Rendered scene video with burned-in Khmer captions at "+mp4File)
 		} else {
-			ffArgs = []string{
-				"-y",
-				"-f", "lavfi",
-				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
-				"-i", voiceoverPath,
-				"-c:v", "libx264",
-				"-preset", "fast",
-				"-pix_fmt", "yuv420p",
-				"-c:a", "aac",
-				"-b:a", "192k",
-				"-shortest",
-				mp4File,
+			h.appendJobLog(job.ID, "Scene renderer fallback ("+renderErr.Error()+") — using FFmpeg fallback...")
+			size := "1080x1920"
+			if format == "16:9" {
+				size = "1920x1080"
 			}
-		}
-
-		ffCmd := exec.CommandContext(ctx, ffmpegPath, ffArgs...)
-		ffOut, runErr := ffCmd.CombinedOutput()
-		if runErr != nil && hasSRT == nil {
-			h.appendJobLog(job.ID, "Retrying FFmpeg render without embedded subtitle stream...")
-			fallbackArgs := []string{
-				"-y",
-				"-f", "lavfi",
-				"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
-				"-i", voiceoverPath,
-				"-c:v", "libx264",
-				"-preset", "fast",
-				"-pix_fmt", "yuv420p",
-				"-c:a", "aac",
-				"-b:a", "192k",
-				"-shortest",
-				mp4File,
+			_, hasSRT := os.Stat(srtPath)
+			hasSubFilter := hasSRT == nil && ffmpegHasFilter(ffmpegPath, "subtitles")
+			var ffArgs []string
+			if hasSubFilter {
+				escapedSRT := strings.ReplaceAll(srtPath, "\\", "\\\\")
+				escapedSRT = strings.ReplaceAll(escapedSRT, ":", "\\:")
+				escapedSRT = strings.ReplaceAll(escapedSRT, "'", "\\'")
+				ffArgs = []string{
+					"-y",
+					"-f", "lavfi",
+					"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+					"-i", voiceoverPath,
+					"-vf", fmt.Sprintf("subtitles='%s':force_style='FontName=Kantumruy Pro,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Alignment=2,MarginV=80'", escapedSRT),
+					"-c:v", "libx264",
+					"-preset", "fast",
+					"-pix_fmt", "yuv420p",
+					"-c:a", "aac",
+					"-b:a", "192k",
+					"-shortest",
+					mp4File,
+				}
+			} else {
+				ffArgs = []string{
+					"-y",
+					"-f", "lavfi",
+					"-i", fmt.Sprintf("color=c=#0F172A:s=%s:r=30", size),
+					"-i", voiceoverPath,
+					"-c:v", "libx264",
+					"-preset", "fast",
+					"-pix_fmt", "yuv420p",
+					"-c:a", "aac",
+					"-b:a", "192k",
+					"-shortest",
+					mp4File,
+				}
 			}
-			ffOut, runErr = exec.CommandContext(ctx, ffmpegPath, fallbackArgs...).CombinedOutput()
-		}
-		if runErr != nil {
-			h.appendJobLog(job.ID, "FFmpeg render warning: "+string(ffOut))
-			mp4File = ""
-		} else {
-			h.appendJobLog(job.ID, "Rendered video at "+mp4File)
-			_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-i", mp4File, "-frames:v", "1", thumbFile).Run()
+			ffOut, runErr := exec.CommandContext(ctx, ffmpegPath, ffArgs...).CombinedOutput()
+			if runErr != nil {
+				h.appendJobLog(job.ID, "FFmpeg render warning: "+string(ffOut))
+				mp4File = ""
+			} else {
+				h.appendJobLog(job.ID, "Rendered video at "+mp4File)
+				_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-i", mp4File, "-frames:v", "1", thumbFile).Run()
+			}
 		}
 	} else if !hasVoiceover {
 		h.appendJobLog(job.ID, "Script, storyboard, and post.txt are ready (no audio file staged for MP4 render).")
