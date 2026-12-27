@@ -59,5 +59,8 @@ killall Finder >/dev/null 2>&1 || true
 killall Dock >/dev/null 2>&1 || true
 sleep 1
 
+mkdir -p "${HOME}/.config/khmer-reel-studio"
+printf '%s\n' "${ROOT_DIR}" > "${HOME}/.config/khmer-reel-studio/studio-root"
+
 open "${DEST_APP}"
-echo "Reinstalled ${DEST_APP} with native iconfile.icns and refreshed macOS Dock/IconServices cache."
+echo "Reinstalled ${DEST_APP} pointing to workspace ${ROOT_DIR} and refreshed macOS Dock/IconServices cache."

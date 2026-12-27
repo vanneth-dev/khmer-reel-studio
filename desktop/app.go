@@ -25,10 +25,29 @@ type DesktopApp struct {
 	quitOnce   sync.Once
 }
 
+func savedStudioRootFile() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "khmer-reel-studio", "studio-root")
+}
+
+func persistStudioRoot(dir string) {
+	p := savedStudioRootFile()
+	if p == "" || strings.TrimSpace(dir) == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o700)
+	_ = os.WriteFile(p, []byte(strings.TrimSpace(dir)+"\n"), 0o600)
+}
+
 func resolveStudioRoot() string {
-	if envRoot := os.Getenv("STUDIO_ROOT"); envRoot != "" {
-		if abs, err := filepath.Abs(envRoot); err == nil {
-			return abs
+	for _, key := range []string{"STUDIO_ROOT", "TTS_STUDIO_ROOT"} {
+		if envRoot := strings.TrimSpace(os.Getenv(key)); envRoot != "" {
+			if abs, err := filepath.Abs(envRoot); err == nil {
+				return abs
+			}
 		}
 	}
 
@@ -39,6 +58,7 @@ func resolveStudioRoot() string {
 		dir := filepath.Dir(exe)
 		for i := 0; i < 8; i++ {
 			if hasStudioMarkers(dir) {
+				persistStudioRoot(dir)
 				return dir
 			}
 			parent := filepath.Dir(dir)
@@ -53,6 +73,7 @@ func resolveStudioRoot() string {
 		dir := cwd
 		for i := 0; i < 4; i++ {
 			if hasStudioMarkers(dir) {
+				persistStudioRoot(dir)
 				return dir
 			}
 			parent := filepath.Dir(dir)
@@ -63,20 +84,46 @@ func resolveStudioRoot() string {
 		}
 	}
 
+	if ptrFile := savedStudioRootFile(); ptrFile != "" {
+		if raw, err := os.ReadFile(ptrFile); err == nil {
+			if candidate := strings.TrimSpace(string(raw)); candidate != "" && hasStudioMarkers(candidate) {
+				return candidate
+			}
+		}
+	}
+
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "."
 	}
+
+	commonDirs := []string{
+		filepath.Join(home, "Development", "gemini-tts-studio"),
+		filepath.Join(home, "Projects", "gemini-tts-studio"),
+		filepath.Join(home, "Documents", "gemini-tts-studio"),
+		filepath.Join(home, "gemini-tts-studio"),
+		filepath.Join(home, "KhmerReelStudio"),
+	}
+	for _, dir := range commonDirs {
+		if hasStudioMarkers(dir) {
+			persistStudioRoot(dir)
+			return dir
+		}
+	}
+
 	fallback := filepath.Join(home, "KhmerReelStudio")
 	_ = os.MkdirAll(fallback, 0o755)
 	return fallback
 }
 
 func hasStudioMarkers(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, "frontend", "dist", "index.html")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "studio", "studio.db")); err == nil {
 		return true
 	}
-	if _, err := os.Stat(filepath.Join(dir, "studio", "studio.db")); err == nil {
+	if info, err := os.Stat(filepath.Join(dir, "studio", "projects")); err == nil && info.IsDir() {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dir, "frontend", "dist", "index.html")); err == nil {
 		return true
 	}
 	return false
