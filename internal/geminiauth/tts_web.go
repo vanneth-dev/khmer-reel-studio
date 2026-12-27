@@ -1,0 +1,357 @@
+package geminiauth
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"gemini-tts-studio/go/internal/db"
+	"os"
+	"strings"
+	"time"
+)
+
+const installAudioCaptureJS = `(() => {
+	if (window.__krsAudioHooked) {
+		window.__krsCapturedAudio = [];
+		return "RESET";
+	}
+	window.__krsAudioHooked = true;
+	window.__krsCapturedAudio = [];
+
+	const pushB64 = (b64, mime, source) => {
+		if (!b64 || b64.length < 500) return;
+		window.__krsCapturedAudio.push({
+			b64,
+			mime: mime || "audio/mpeg",
+			source: source || "unknown",
+			size: b64.length
+		});
+	};
+
+	const arrayBufToB64 = (buf) => {
+		const bytes = new Uint8Array(buf);
+		let bin = "";
+		const chunk = 0x8000;
+		for (let i = 0; i < bytes.length; i += chunk) {
+			bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+		}
+		return btoa(bin);
+	};
+
+	const blobToPush = (blob, source) => {
+		if (!blob || !blob.size || blob.size < 400) return;
+		const reader = new FileReader();
+		reader.onloadend = () => {
+			const res = String(reader.result || "");
+			const idx = res.indexOf(",");
+			if (idx > 0) {
+				pushB64(res.slice(idx + 1), blob.type || "audio/mpeg", source);
+			}
+		};
+		reader.readAsDataURL(blob);
+	};
+
+	const origCreateObjURL = URL.createObjectURL.bind(URL);
+	URL.createObjectURL = function(obj) {
+		try {
+			if (obj instanceof Blob) {
+				const t = (obj.type || "").toLowerCase();
+				if (t.startsWith("audio/") || t.includes("ogg") || t.includes("mpeg") || t.includes("mp3") || t.includes("wav") || (t === "" && obj.size > 4000)) {
+					blobToPush(obj, "createObjectURL");
+				}
+			}
+		} catch (_) {}
+		return origCreateObjURL(obj);
+	};
+
+	const origPlay = HTMLMediaElement.prototype.play;
+	HTMLMediaElement.prototype.play = function() {
+		try {
+			const src = this.currentSrc || this.src || "";
+			if (src.startsWith("data:audio/")) {
+				const idx = src.indexOf(",");
+				if (idx > 0) {
+					const mime = src.slice(5, src.indexOf(";")) || "audio/mpeg";
+					pushB64(src.slice(idx + 1), mime, "media-data-url");
+				}
+			} else if (src.startsWith("blob:") || src.startsWith("http")) {
+				fetch(src).then(r => r.blob()).then(b => blobToPush(b, "media-play-fetch")).catch(() => {});
+			}
+		} catch (_) {}
+		return origPlay.apply(this, arguments);
+	};
+
+	if (window.AudioContext && AudioContext.prototype.decodeAudioData) {
+		const origDecode = AudioContext.prototype.decodeAudioData;
+		AudioContext.prototype.decodeAudioData = function(buf, ok, fail) {
+			try {
+				if (buf && buf.byteLength > 400) {
+					pushB64(arrayBufToB64(buf.slice(0)), "audio/mpeg", "decodeAudioData");
+				}
+			} catch (_) {}
+			return origDecode.apply(this, arguments);
+		};
+	}
+
+	const origFetch = window.fetch.bind(window);
+	window.fetch = async function(...args) {
+		const resp = await origFetch(...args);
+		try {
+			const ct = (resp.headers.get("content-type") || "").toLowerCase();
+			if (ct.startsWith("audio/")) {
+				resp.clone().blob().then(b => blobToPush(b, "fetch-audio")).catch(() => {});
+			} else if (String(args[0] || "").includes("batchexecute")) {
+				resp.clone().text().then(txt => {
+					const patterns = [
+						{ re: /"(SUQz[A-Za-z0-9+/=_-]{800,})"/, mime: "audio/mpeg" },
+						{ re: /"(\/\/[uqt][A-Za-z0-9+/=_-]{800,})"/, mime: "audio/mpeg" },
+						{ re: /"(T2dnUw[A-Za-z0-9+/=_-]{800,})"/, mime: "audio/ogg" },
+						{ re: /"(UklGR[A-Za-z0-9+/=_-]{800,})"/, mime: "audio/wav" }
+					];
+					for (const p of patterns) {
+						const m = txt.match(p.re);
+						if (m && m[1]) {
+							pushB64(m[1].replace(/-/g, "+").replace(/_/g, "/"), p.mime, "batchexecute");
+							break;
+						}
+					}
+				}).catch(() => {});
+			}
+		} catch (_) {}
+		return resp;
+	};
+
+	return "HOOKED";
+})()`
+
+const clickListenButtonJS = `(() => {
+	const responses = document.querySelectorAll('model-response, .response-container');
+	const scope = responses.length > 0 ? responses[responses.length - 1] : document;
+
+	const findListen = (root) => {
+		const selectors = [
+			'tts-control button',
+			'button[aria-label*="Listen" i]',
+			'button[aria-label*="Read aloud" i]',
+			'button[mattooltip*="Listen" i]',
+			'button[data-test-id*="tts" i]',
+			'button[aria-label*="ស្តាប់"]'
+		];
+		for (const sel of selectors) {
+			const el = root.querySelector(sel);
+			if (el && !el.disabled) return el;
+		}
+		return null;
+	};
+
+	const direct = findListen(scope) || findListen(document);
+	if (direct) {
+		direct.click();
+		return "CLICKED_DIRECT";
+	}
+
+	const moreBtn = scope.querySelector('button[aria-label*="More" i], button[data-test-id="more-menu-button"]');
+	if (moreBtn) {
+		moreBtn.click();
+		return "OPENED_MENU";
+	}
+	return "NOT_FOUND";
+})()`
+
+const clickListenMenuItemJS = `(() => {
+	const items = document.querySelectorAll('[role="menuitem"], .mat-mdc-menu-item, button');
+	for (const el of items) {
+		const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.innerText || '')).toLowerCase();
+		if (label.includes('listen') || label.includes('read aloud') || label.includes('ស្តាប់')) {
+			el.click();
+			return "CLICKED_MENU";
+		}
+	}
+	return "MENU_NOT_FOUND";
+})()`
+
+func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, scriptText string) ([]byte, string, error) {
+	cdp, _, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+	if err != nil {
+		return nil, "", err
+	}
+	defer cleanup()
+
+	ready := false
+	maxWait := 18
+	waitStep := 1 * time.Second
+	if useObscura {
+		maxWait = 12
+		waitStep = 600 * time.Millisecond
+	}
+	for i := 0; i < maxWait; i++ {
+		time.Sleep(waitStep)
+		u, _, hasComposer := extractPageSessionInfo(ctx, cdp)
+		if strings.Contains(u, "accounts.google.com") {
+			acc.Status = "expired"
+			acc.LastError = "Session expired during TTS request — please Login in Browser again."
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+			return nil, "", fmt.Errorf("%s", acc.LastError)
+		}
+		if hasComposer {
+			ready = true
+			break
+		}
+	}
+	if !ready {
+		return nil, "", fmt.Errorf("Gemini Desktop / Web composer did not load in time")
+	}
+
+	_, _ = cdp.EvalString(ctx, installAudioCaptureJS)
+
+	prompt := "Repeat the following text word-for-word with zero extra intro, zero outro, and zero commentary:\n\n" + scriptText
+	promptJSON, _ := json.Marshal(prompt)
+	submitJS := fmt.Sprintf(`(() => {
+		const text = %s;
+		const editor = document.querySelector('rich-textarea .ql-editor') ||
+			document.querySelector('rich-textarea [contenteditable="true"]') ||
+			document.querySelector('div[role="textbox"][contenteditable="true"]');
+		if (!editor) return "NO_EDITOR";
+		editor.focus();
+		editor.innerText = text;
+		editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
+		setTimeout(() => {
+			const sendBtn = document.querySelector('button[aria-label*="Send"], button.send-button, button[data-test-id="send-button"]');
+			if (sendBtn && !sendBtn.disabled) {
+				sendBtn.click();
+			} else {
+				editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+			}
+		}, 300);
+		return "SENT";
+	})()`, string(promptJSON))
+
+	sentRes, err := cdp.EvalString(ctx, submitJS)
+	if err != nil || sentRes != "SENT" {
+		return nil, "", fmt.Errorf("failed to submit TTS script to Gemini Desktop/Web (%s %v)", sentRes, err)
+	}
+
+	var lastText string
+	stableTicks := 0
+	for i := 0; i < 80; i++ {
+		time.Sleep(1200 * time.Millisecond)
+		rawState, eErr := cdp.EvalString(ctx, `(() => {
+			const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="stop"]');
+			const nodes = document.querySelectorAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content');
+			let latest = "";
+			if (nodes.length > 0) {
+				latest = (nodes[nodes.length - 1].innerText || "").trim();
+			}
+			return JSON.stringify({ generating: !!stopBtn, text: latest });
+		})()`)
+		if eErr != nil || rawState == "" {
+			continue
+		}
+		var state struct {
+			Generating bool   `json:"generating"`
+			Text       string `json:"text"`
+		}
+		if json.Unmarshal([]byte(rawState), &state) != nil {
+			continue
+		}
+		if state.Text != "" {
+			if state.Text == lastText && !state.Generating {
+				stableTicks++
+				if stableTicks >= 2 {
+					break
+				}
+			} else {
+				lastText = state.Text
+				stableTicks = 0
+			}
+		}
+	}
+
+	if lastText == "" {
+		return nil, "", fmt.Errorf("Gemini Desktop/Web did not render a response bubble for Listen TTS")
+	}
+
+	clickRes, _ := cdp.EvalString(ctx, clickListenButtonJS)
+	if clickRes == "OPENED_MENU" {
+		time.Sleep(450 * time.Millisecond)
+		clickRes, _ = cdp.EvalString(ctx, clickListenMenuItemJS)
+	}
+	if clickRes != "CLICKED_DIRECT" && clickRes != "CLICKED_MENU" {
+		return nil, "", fmt.Errorf("could not find Gemini Listen button on response (%s)", clickRes)
+	}
+
+	for i := 0; i < 60; i++ {
+		time.Sleep(450 * time.Millisecond)
+		rawCap, cErr := cdp.EvalString(ctx, `(() => {
+			const arr = window.__krsCapturedAudio || [];
+			if (!arr.length) return "";
+			let best = arr[0];
+			for (const item of arr) {
+				if ((item.size || 0) > (best.size || 0)) best = item;
+			}
+			return JSON.stringify(best);
+		})()`)
+		if cErr != nil || rawCap == "" {
+			continue
+		}
+		var capItem struct {
+			B64  string `json:"b64"`
+			Mime string `json:"mime"`
+			Size int    `json:"size"`
+		}
+		if json.Unmarshal([]byte(rawCap), &capItem) == nil && len(capItem.B64) >= 500 {
+			audioBytes, decErr := base64.StdEncoding.DecodeString(capItem.B64)
+			if decErr != nil {
+				audioBytes, decErr = base64.RawStdEncoding.DecodeString(strings.TrimRight(capItem.B64, "="))
+			}
+			if decErr == nil && len(audioBytes) > 400 {
+				if cookies, ckErr := cdp.GetCookies(ctx); ckErr == nil && len(cookies) > 0 {
+					_ = SaveCookiesFile(cookiesFile, cookies)
+				}
+				now := time.Now().UTC().Format(time.RFC3339)
+				acc.Status = "healthy"
+				acc.LastCheckedAt = now
+				acc.LastRefreshedAt = now
+				acc.LastError = ""
+				_ = m.db.UpsertGeminiAuthAccount(*acc)
+				return audioBytes, capItem.Mime, nil
+			}
+		}
+	}
+
+	return nil, "", fmt.Errorf("timed out capturing Gemini Desktop/Web Listen audio")
+}
+
+func (m *Manager) SynthesizeSpeechGeminiWeb(ctx context.Context, preferredID, scriptText string) ([]byte, string, *db.GeminiAuthAccount, error) {
+	scriptText = strings.TrimSpace(scriptText)
+	if scriptText == "" {
+		return nil, "", nil, fmt.Errorf("script text cannot be empty")
+	}
+	acc, err := m.ResolveHealthyAccount(preferredID)
+	if err != nil {
+		return nil, "", nil, err
+	}
+
+	unlock := m.lockProfile(acc.ID)
+	defer unlock()
+
+	profileDir := m.ensureProfileDir(acc)
+	cookiesFile := m.cookiesPath(acc.ID)
+	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+
+	if m.FindObscura() != "" {
+		if _, statErr := os.Stat(cookiesFile); statErr == nil {
+			if audioBytes, mime, oErr := m.runTTSOnEngine(runCtx, true, acc, profileDir, cookiesFile, scriptText); oErr == nil {
+				return audioBytes, mime, acc, nil
+			}
+		}
+	}
+
+	audioBytes, mime, cErr := m.runTTSOnEngine(runCtx, false, acc, profileDir, cookiesFile, scriptText)
+	if cErr != nil {
+		return nil, "", acc, cErr
+	}
+	return audioBytes, mime, acc, nil
+}

@@ -10,6 +10,7 @@ export interface GenerateVoicePayload {
   speed: number;
   enableSfx: boolean;
   sfxLevel: string;
+  apiKey?: string;
 }
 
 export interface GenerateVoiceResult {

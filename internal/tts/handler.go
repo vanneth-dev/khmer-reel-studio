@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gemini-tts-studio/go/internal/config"
+	"gemini-tts-studio/go/internal/geminiauth"
 	"gemini-tts-studio/go/internal/httpjson"
 	"gemini-tts-studio/go/internal/memory"
 	"io"
@@ -73,11 +74,12 @@ func (h *Handler) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 type Handler struct {
 	cfg        config.AppConfig
 	memory     *memory.MemoryStore
+	geminiAuth *geminiauth.Manager
 	httpClient *http.Client
 }
 
-func NewHandler(cfg config.AppConfig, mem *memory.MemoryStore, httpClient *http.Client) *Handler {
-	return &Handler{cfg: cfg, memory: mem, httpClient: httpClient}
+func NewHandler(cfg config.AppConfig, mem *memory.MemoryStore, geminiAuth *geminiauth.Manager, httpClient *http.Client) *Handler {
+	return &Handler{cfg: cfg, memory: mem, geminiAuth: geminiAuth, httpClient: httpClient}
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -199,6 +201,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Voice, req.Model = config.DefaultVoiceModel(req.Voice, req.Model)
+	useDesktopTTS := req.Model == config.DesktopTTSModel
 	useEdgeTTS := req.Model == "edge-neural-khmer"
 	if req.Voice == config.ReelVoice && strings.TrimSpace(req.Style) == "" {
 		req.Style = config.ReelStyle
@@ -225,20 +228,36 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	var edgeSRT string
 	var err error
 
-	if useEdgeTTS {
+	if useDesktopTTS {
+		if h.geminiAuth == nil {
+			httpjson.Error(w, http.StatusServiceUnavailable, "Gemini Desktop App TTS is not initialized. Open Gemini Auth (/gemini-auth) or choose a backup TTS model.")
+			return
+		}
+		rawAudio, mimeType, acc, webErr := h.geminiAuth.SynthesizeSpeechGeminiWeb(r.Context(), "", spokenText)
+		if webErr != nil {
+			httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Desktop App TTS failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
+			return
+		}
+		pcmBytes, sampleRate, err = decodeAudioBytesToPCM(r.Context(), rawAudio, mimeType)
+		if err != nil {
+			httpjson.Error(w, http.StatusBadGateway, "Failed to decode Gemini Desktop App TTS audio: "+err.Error())
+			return
+		}
+		if acc != nil && strings.TrimSpace(acc.Label) != "" {
+			req.Voice = fmt.Sprintf("Gemini Desktop (%s)", strings.TrimSpace(acc.Label))
+		}
+	} else if useEdgeTTS {
 		pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), req.Voice, spokenText, appliedStyle)
 		if err != nil {
-			// Retry once for transient Edge TTS WebSocket blips
 			time.Sleep(800 * time.Millisecond)
 			pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), req.Voice, spokenText, appliedStyle)
 		}
 		if err != nil && r.Context().Err() == nil {
-			// Auto-failover to Gemini 3.8 Flash TTS (Charon) if API keys are available
 			keys := h.resolveKeys(req.APIKey)
 			if len(keys) > 0 {
-				log.Printf("edge_tts failed (%v); failing over to %s %s", err, config.ReelModel, config.ReelVoice)
-				req.Model = config.ReelModel
-				req.Voice = config.ReelVoice
+				log.Printf("edge_tts failed (%v); failing over to Gemini API backup", err)
+				req.Model = "gemini-3.8-flash-tts"
+				req.Voice = "Charon"
 				promptText := spokenText
 				if style := strings.TrimSpace(appliedStyle); style != "" {
 					promptText = strings.TrimRight(style, ":") + ":\n\n" + spokenText
@@ -253,26 +272,18 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		keys := h.resolveKeys(req.APIKey)
 		if len(keys) == 0 {
-			log.Printf("no GEMINI_API_KEY configured; auto-routing TTS to free edge-neural-khmer (km-KH-PisethNeural)")
-			req.Model = "edge-neural-khmer"
-			req.Voice = "km-KH-PisethNeural"
-			pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), req.Voice, spokenText, appliedStyle)
-			if err != nil {
-				httpjson.Error(w, http.StatusBadGateway, "Native Khmer TTS failed: "+err.Error())
-				return
-			}
-		} else {
-			promptText := spokenText
-			if style := strings.TrimSpace(appliedStyle); style != "" {
-				style = strings.TrimRight(style, ":")
-				promptText = style + ":\n\n" + spokenText
-			}
-
-			pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, promptText, keys)
-			if err != nil {
-				httpjson.Error(w, http.StatusBadGateway, err.Error())
-				return
-			}
+			httpjson.Error(w, http.StatusBadRequest, "Gemini API backup requires a GEMINI_API_KEY (enter one in API Key Override or Settings), or switch TTS Model to Gemini Desktop App TTS (Default).")
+			return
+		}
+		promptText := spokenText
+		if style := strings.TrimSpace(appliedStyle); style != "" {
+			style = strings.TrimRight(style, ":")
+			promptText = style + ":\n\n" + spokenText
+		}
+		pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, promptText, keys)
+		if err != nil {
+			httpjson.Error(w, http.StatusBadGateway, err.Error())
+			return
 		}
 	}
 

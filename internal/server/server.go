@@ -60,7 +60,7 @@ func New(cfg config.AppConfig) *Server {
 	projHandler := projects.NewHandler(filepath.Join("studio", "projects"))
 	activityHandler := activity.NewHandler(cfg, socialDB)
 	memoryHandler := memory.NewHandler(cfg, memStore)
-	ttsHandler := tts.NewHandler(cfg, memStore, httpClient)
+	ttsHandler := tts.NewHandler(cfg, memStore, geminiAuthMgr, httpClient)
 	videoHandler := video.NewHandler(cfg, video.NewJobManager(), geminiAuthMgr)
 	fbHandler := facebook.NewHandler(cfg, socialDB, cipher, projHandler, httpClient)
 	ytHandler := youtube.NewHandler(cfg, socialDB, cipher, projHandler, httpClient)

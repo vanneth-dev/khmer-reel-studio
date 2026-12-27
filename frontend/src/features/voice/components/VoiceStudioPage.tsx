@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   CheckCircle2,
   Download,
@@ -39,17 +40,26 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   files,
   onFilesChanged,
 }) => {
-  const defaultModel = config?.models[0]?.id ?? "gemini-3.8-flash-tts";
-  const defaultVoice = config?.voices[0]?.id ?? "km-KH-PisethNeural";
+  const navigate = useNavigate();
+  const defaultModel = config?.models[0]?.id ?? "gemini-desktop-tts";
+  const defaultVoice = config?.voices[0]?.id ?? "Gemini-Desktop-Listen";
   const defaultPreset = config?.stylePresets[0]?.id ?? "charon-first-take";
 
   const [filename, setFilename] = useState("khmer_reel_take1");
   const [model, setModel] = useState(defaultModel);
   const [voice, setVoice] = useState(defaultVoice);
+  const [apiKeyOverride, setApiKeyOverride] = useState("");
   const [presetId, setPresetId] = useState(defaultPreset);
   const [customStyle, setCustomStyle] = useState(config?.stylePresets[0]?.prompt ?? "");
   const [speed, setSpeed] = useState(1.0);
   const [text, setText] = useState("");
+
+  useEffect(() => {
+    if (config?.models[0]?.id && !model) setModel(config.models[0].id);
+    if (config?.voices[0]?.id && !voice) setVoice(config.voices[0].id);
+  }, [config, model, voice]);
+
+  const isApiKeyBackupModel = model !== "gemini-desktop-tts" && model !== "edge-neural-khmer";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<GenerateVoiceResult | null>(null);
@@ -106,6 +116,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
         speed,
         enableSfx: false,
         sfxLevel: "off",
+        apiKey: isApiKeyBackupModel && apiKeyOverride.trim() ? apiKeyOverride.trim() : undefined,
       });
       setLastResult(result);
       await onFilesChanged();
@@ -155,18 +166,39 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
           </div>
         </div>
 
-        <span className="px-2.5 py-1 rounded-[3px] bg-white border border-[var(--studio-border)] text-xs font-medium text-[var(--studio-secondary)] tabular-nums self-start sm:self-auto">
-          {files.length} saved takes
-        </span>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => navigate("/gemini-auth")}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-white text-xs font-medium text-[var(--studio-indigo-ink)] transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
+            Gemini Desktop Auth
+          </button>
+          <span className="px-2.5 py-1 rounded-[3px] bg-white border border-[var(--studio-border)] text-xs font-medium text-[var(--studio-secondary)] tabular-nums">
+            {files.length} saved takes
+          </span>
+        </div>
       </header>
 
       {error && (
         <div
           role="alert"
-          className="px-4 py-3 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)] flex items-center gap-2"
+          className="px-4 py-3 rounded-[3px] bg-[var(--studio-danger-bg)] border border-[var(--studio-danger-border)] text-xs text-[var(--studio-danger-ink)] flex flex-wrap items-center justify-between gap-2"
         >
-          <XCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <div className="flex items-center gap-2">
+            <XCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          {error.toLowerCase().includes("gemini") && (
+            <button
+              type="button"
+              onClick={() => navigate("/gemini-auth")}
+              className="h-7 px-2.5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-[11px] font-medium shrink-0"
+            >
+              Open Gemini Auth
+            </button>
+          )}
         </div>
       )}
 
@@ -235,6 +267,21 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                 />
               </label>
             </div>
+
+            {isApiKeyBackupModel && (
+              <label className="block">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+                  Gemini API Key Override (Optional Backup)
+                </span>
+                <input
+                  type="password"
+                  value={apiKeyOverride}
+                  onChange={(e) => setApiKeyOverride(e.target.value)}
+                  className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] font-mono"
+                  placeholder="Uses saved Settings/env key if left blank"
+                />
+              </label>
+            )}
 
             <SearchableSelect
               label="Style Preset"

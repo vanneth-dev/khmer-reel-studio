@@ -20,10 +20,11 @@ import {
 } from "./api";
 
 const VOICE_OPTIONS = [
-  { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free)" },
-  { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free)" },
-  { id: "Charon", label: "Charon (Deep Warm Male)" },
-  { id: "Kore", label: "Kore (Bright Clear Female)" },
+  { id: "Gemini-Desktop-Listen", label: "Gemini Desktop App TTS (Default — No API Key)" },
+  { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free Backup)" },
+  { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free Backup)" },
+  { id: "Charon", label: "Charon (Gemini API Backup)" },
+  { id: "Kore", label: "Kore (Gemini API Backup)" },
 ];
 
 const STYLE_OPTIONS = [

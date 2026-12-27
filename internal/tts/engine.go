@@ -146,6 +146,51 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 	return pcmBuf.Bytes(), targetRate, string(srtBytes), nil
 }
 
+func decodeAudioBytesToPCM(ctx context.Context, rawAudio []byte, mimeType string) ([]byte, int, error) {
+	if len(rawAudio) == 0 {
+		return nil, 0, errors.New("empty audio payload")
+	}
+	ext := ".mp3"
+	lower := strings.ToLower(mimeType)
+	switch {
+	case strings.Contains(lower, "ogg"):
+		ext = ".ogg"
+	case strings.Contains(lower, "wav"):
+		ext = ".wav"
+	case strings.Contains(lower, "webm"):
+		ext = ".webm"
+	}
+	tmpAudio, err := os.CreateTemp("", "gemini-desktop-tts-*"+ext)
+	if err != nil {
+		return nil, 0, err
+	}
+	tmpPath := tmpAudio.Name()
+	if _, err := tmpAudio.Write(rawAudio); err != nil {
+		tmpAudio.Close()
+		os.Remove(tmpPath)
+		return nil, 0, err
+	}
+	tmpAudio.Close()
+	defer os.Remove(tmpPath)
+
+	const targetRate = 24000
+	ffCmd := exec.CommandContext(ctx, "ffmpeg",
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", tmpPath,
+		"-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1",
+	)
+	var pcmBuf, errBuf bytes.Buffer
+	ffCmd.Stdout = &pcmBuf
+	ffCmd.Stderr = &errBuf
+	if err := ffCmd.Run(); err != nil {
+		return nil, 0, fmt.Errorf("ffmpeg decode error: %v (%s)", err, strings.TrimSpace(errBuf.String()))
+	}
+	if pcmBuf.Len() == 0 {
+		return nil, 0, errors.New("decoded audio was empty")
+	}
+	return pcmBuf.Bytes(), targetRate, nil
+}
+
 func (h *Handler) callGeminiTTS(ctx context.Context, model, voice, promptText string, keys []string) ([]byte, int, error) {
 	reqBody := map[string]any{
 		"contents": []map[string]any{
