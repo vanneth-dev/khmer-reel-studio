@@ -54,7 +54,7 @@ import {
   retryCampaignFailed,
   type PublishCampaign,
   type SocialPlatform,
-} from "./api";
+} from "../../shared/api/hub";
 
 interface CalendarPageProps {
   projects?: StudioProject[];

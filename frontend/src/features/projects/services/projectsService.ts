@@ -1,4 +1,4 @@
-import { publicApi } from "../../../shared/lib/api/clients";
+import { publicApi } from "../../../shared/api/clients";
 import type { StudioProject } from "../../../shared/types/studio";
 
 export type ProjectMediaKind =

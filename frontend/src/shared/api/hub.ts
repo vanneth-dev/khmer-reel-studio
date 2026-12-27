@@ -1,4 +1,4 @@
-import { publicApi } from "../../shared/lib/api/clients";
+import { publicApi } from "./clients";
 
 export type SocialPlatform =
   | "facebook"

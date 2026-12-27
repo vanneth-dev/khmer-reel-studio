@@ -26,7 +26,7 @@ import {
 import {
   getMMOUnscheduled,
   type MMOUnscheduledProject,
-} from "../hub/api";
+} from "../../shared/api/hub";
 import { scheduleYouTubeVideoFromProject } from "../youtube/api";
 import { formatCaptionForPlatform, parsePostTxt } from "./parsePostTxt";
 

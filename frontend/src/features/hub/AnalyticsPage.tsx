@@ -30,7 +30,7 @@ import {
   type AnalyticsResponse,
   type HookAuditResponse,
   type SocialPlatform,
-} from "./api";
+} from "../../shared/api/hub";
 
 const PLATFORM_TABS: ReadonlyArray<SocialPlatform | "all"> = [
   "all",

@@ -24,7 +24,7 @@ import {
   createCampaign,
   listDestinations,
   type SocialDestination,
-} from "./api";
+} from "../../shared/api/hub";
 import { PlaylistPicker } from "./PlaylistPicker";
 
 interface CalendarQuickAddModalProps {

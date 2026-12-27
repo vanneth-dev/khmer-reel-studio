@@ -65,7 +65,7 @@ import {
   type PublishCampaign,
   type SocialDestination,
   type SocialPlatform,
-} from "../../hub/api";
+} from "../../../shared/api/hub";
 
 interface OverviewPageProps {
   config: StudioConfig | null;

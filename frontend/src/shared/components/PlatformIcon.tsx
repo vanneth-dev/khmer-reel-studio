@@ -1,5 +1,5 @@
 import React from "react";
-import type { SocialPlatform } from "../../features/hub/api";
+import type { SocialPlatform } from "../api/hub";
 
 interface PlatformIconProps {
   platform: SocialPlatform | string;

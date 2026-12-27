@@ -43,7 +43,7 @@ import {
   type PublishCampaign,
   type SocialDestination,
   type SocialPlatform,
-} from "../hub/api";
+} from "../../shared/api/hub";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";
 import { ShimmerBlock } from "../../shared/components/PageLoader";
 import {

@@ -41,7 +41,7 @@ import {
   type DiscoveredFacebookPage,
   type SocialDestination,
   type SocialPlatform,
-} from "./api";
+} from "../../shared/api/hub";
 
 const PLATFORMS: SocialPlatform[] = [
   "facebook",

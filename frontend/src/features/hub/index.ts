@@ -5,4 +5,4 @@ export { AutomationPage } from "./AutomationPage";
 export { AIResearchPage } from "./AIResearchPage";
 export { AnalyticsPage } from "./AnalyticsPage";
 export { AuditLogsPage } from "./AuditLogsPage";
-export * from "./api";
+export * from "../../shared/api/hub";

@@ -24,7 +24,7 @@ import {
   updateResearchTopicStatus,
   type AutomationRun,
   type ResearchTopicIdea,
-} from "./api";
+} from "../../shared/api/hub";
 import { ResearchLoadingPanel } from "../../shared/components/PageLoader";
 
 const CAMBODIA_NICHE_CHIPS = [

@@ -1,5 +1,5 @@
 import { APP_CONFIG } from "../../shared/config/configuration";
-import { publicApi } from "../../shared/lib/api/clients";
+import { publicApi } from "../../shared/api/clients";
 
 export interface FacebookConfigStatus {
   configured: boolean;

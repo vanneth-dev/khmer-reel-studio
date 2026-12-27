@@ -30,7 +30,7 @@ import {
   type ActivityLogEntry,
   type AuditLogEntry,
   type FeatureUsageStat,
-} from "./api";
+} from "../../shared/api/hub";
 
 type LogsTab = "usage" | "activity" | "publish";
 

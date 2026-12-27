@@ -56,7 +56,7 @@ import {
   type PublishCampaign,
   type SocialDestination,
   type SocialPlatform,
-} from "./api";
+} from "../../shared/api/hub";
 
 interface MultiPublishPanelProps {
   projects: StudioProject[];

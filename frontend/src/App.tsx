@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { publicApi } from "./shared/lib/api/clients";
+import { publicApi } from "./shared/api/clients";
 import { DashboardShell } from "./shared/components/DashboardShell";
 import { SetupWizardModal } from "./shared/components/SetupWizardModal";
 import { getAppSettings } from "./features/settings/api";

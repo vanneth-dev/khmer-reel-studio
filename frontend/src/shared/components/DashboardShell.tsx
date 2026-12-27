@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import type { DashboardSection } from "../types/studio";
-import { trackActivity } from "../../features/hub/api";
+import { trackActivity } from "../api/hub";
 import {
   applyAppUpdate,
   checkAppUpdate,

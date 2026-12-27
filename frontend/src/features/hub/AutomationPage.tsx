@@ -38,7 +38,7 @@ import {
   type AutomationRun,
   type DestinationGroup,
   type SocialDestination,
-} from "./api";
+} from "../../shared/api/hub";
 import { AutomationPageSkeleton } from "../../shared/components/PageLoader";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";

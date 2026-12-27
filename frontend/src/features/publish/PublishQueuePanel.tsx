@@ -24,7 +24,7 @@ import {
   retryCampaignFailed,
   type CampaignJob,
   type PublishCampaign,
-} from "../hub/api";
+} from "../../shared/api/hub";
 import { PlatformIcon, PLATFORM_NAMES } from "../../shared/components/PlatformIcon";
 import {
   SafeDeleteModal,
