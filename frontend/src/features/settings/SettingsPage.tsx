@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Power,
   RefreshCw,
   Save,
   Settings,
@@ -16,6 +17,7 @@ import { extractErrorMessage } from "../../shared/types/studio";
 import {
   getAppSettings,
   saveAppSettings,
+  setAppAutoStart,
   type AppSettingsResponse,
 } from "./api";
 
@@ -28,8 +30,8 @@ const VOICE_OPTIONS = [
 ];
 
 const STYLE_OPTIONS = [
+  { id: "charon-first-take", label: "Phnom Penh Brother (Default)" },
   { id: "edge-clean-khmer", label: "Clean Natural Khmer (No API Key)" },
-  { id: "charon-first-take", label: "Phnom Penh Brother (Charon)" },
   { id: "khmer-phnom-penh-charon-funny", label: "Khmer Comedy Bro" },
   { id: "english-tutorial", label: "English Tech Tutorial" },
 ];
@@ -45,6 +47,7 @@ export const SettingsPage: React.FC = () => {
   const [data, setData] = useState<AppSettingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [togglingAutoStart, setTogglingAutoStart] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
@@ -105,7 +108,36 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleToggleAutoStart = async () => {
+    const nextEnabled = !data?.autostart?.enabled;
+    setTogglingAutoStart(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await setAppAutoStart(nextEnabled);
+      setData(res);
+      setNotice(
+        nextEnabled
+          ? "Auto-Start enabled! Khmer Reel Studio will start automatically whenever you turn on your computer."
+          : "Auto-Start turned off. You can still launch anytime by double-clicking Start Khmer Reel Studio.",
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setTogglingAutoStart(false);
+    }
+  };
+
   const readiness = data?.readiness;
+  const autostart = data?.autostart;
+  const platformName =
+    autostart?.platform === "darwin"
+      ? "macOS"
+      : autostart?.platform === "windows"
+        ? "Windows"
+        : autostart?.platform === "linux"
+          ? "Linux"
+          : "Desktop";
 
   return (
     <div
@@ -119,7 +151,7 @@ export const SettingsPage: React.FC = () => {
             Studio Settings & Easy Setup
           </h2>
           <p className="text-xs text-[var(--studio-muted)] mt-0.5">
-            Configure everything visually — no .env files or terminal commands needed. All settings stay private on your computer.
+            Configure everything visually — no Docker, no .env files, no Chrome extension, and no terminal commands needed.
           </p>
         </div>
 
@@ -145,6 +177,46 @@ export const SettingsPage: React.FC = () => {
           {notice}
         </div>
       )}
+
+      <div className="studio-card p-3.5 border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)]/60 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-[var(--studio-indigo-ink)] flex items-center gap-1.5">
+            <Power className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+            1-Click Auto-Start on Login ({platformName})
+          </div>
+          <p className="text-[11px] text-[var(--studio-secondary)]">
+            Starts Khmer Reel Studio automatically when you turn on your computer — works natively on macOS, Windows, and Linux with zero setup.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)]">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                autostart?.enabled ? "bg-[#16A34A]" : "bg-[#64748B]"
+              }`}
+            />
+            {autostart?.enabled ? "Enabled" : "Off"}
+          </span>
+          <button
+            type="button"
+            disabled={togglingAutoStart || !autostart?.supported}
+            onClick={() => void handleToggleAutoStart()}
+            className={`h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] transition-colors disabled:opacity-50 ${
+              autostart?.enabled
+                ? "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                : "bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white"
+            }`}
+          >
+            <Power className="h-3.5 w-3.5" />
+            {togglingAutoStart
+              ? "Updating..."
+              : autostart?.enabled
+                ? "Turn Off Auto-Start"
+                : "Enable Auto-Start"}
+          </button>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="studio-card p-3 space-y-1">
@@ -175,13 +247,13 @@ export const SettingsPage: React.FC = () => {
             {readiness?.obscuraReady
               ? "Obscura Fast Engine Ready"
               : readiness?.browserReady
-                ? "Chrome / Chromium Ready"
+                ? "Chrome Desktop Ready"
                 : "Not Detected Yet"}
           </div>
           <div className="text-[11px] text-[var(--studio-muted)] truncate">
             {readiness?.obscuraReady
               ? readiness.obscuraPath
-              : readiness?.browserPath || "Install Chrome or run Start launcher"}
+              : readiness?.browserPath || "Install Google Chrome to enable 1-click sign-in"}
           </div>
         </div>
 
@@ -205,11 +277,11 @@ export const SettingsPage: React.FC = () => {
               onClick={() => navigate("/gemini-auth")}
               className="text-[11px] font-medium text-[var(--studio-primary)] hover:underline"
             >
-              Manage →
+              1-Click Sign In →
             </button>
           </div>
           <div className="text-[11px] text-[var(--studio-muted)]">
-            Uses your Gemini Pro account (no API billing)
+            Powers AI Research, Voice TTS & Video (no API key)
           </div>
         </div>
 
@@ -275,7 +347,7 @@ export const SettingsPage: React.FC = () => {
                 Default Voice
               </span>
               <select
-                value={form.default_voice ?? "km-KH-PisethNeural"}
+                value={form.default_voice ?? "Gemini-Desktop-Listen"}
                 onChange={(e) => setField("default_voice", e.target.value)}
                 className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
               >
@@ -292,7 +364,7 @@ export const SettingsPage: React.FC = () => {
                 Default Speaking Style
               </span>
               <select
-                value={form.default_style ?? "edge-clean-khmer"}
+                value={form.default_style ?? "charon-first-take"}
                 onChange={(e) => setField("default_style", e.target.value)}
                 className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
               >
@@ -310,7 +382,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
               <Lock className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-              2. Optional Publishing & API Keys (Encrypted Locally on Your PC)
+              2. Optional Publishing & Backup Keys (Encrypted Locally on Your PC)
             </div>
             <button
               type="button"
@@ -323,7 +395,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-[var(--studio-muted)]">
-            You can leave all of these blank if you use Gemini Web Session Auth + Free Khmer Neural Voice. Fill them only if you want auto-posting to Facebook Reels or YouTube Shorts.
+            Leave all of these blank unless you want auto-posting to Facebook / YouTube or an optional Gemini API backup key.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -362,7 +434,7 @@ export const SettingsPage: React.FC = () => {
                 key: "gemini_api_key",
                 label: "Gemini API Key (Optional Backup)",
                 secret: true,
-                placeholder: "Not needed when using Gemini Web Auth",
+                placeholder: "Not needed when using Gemini Desktop Auth",
               },
             ].map((field) => {
               const isSet = field.secret && Boolean(data?.secretsSet?.[field.key]);
@@ -404,7 +476,7 @@ export const SettingsPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-muted)]">
             <ShieldCheck className="h-3.5 w-3.5 text-[#16A34A]" />
-            No Docker or .env editing needed — double-click Start Khmer Reel Studio to run natively.
+            No Docker, no .env, no Chrome extension — double-click Start Khmer Reel Studio to run natively.
           </div>
 
           <button

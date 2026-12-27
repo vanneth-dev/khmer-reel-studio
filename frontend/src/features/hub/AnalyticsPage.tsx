@@ -6,8 +6,13 @@ import {
   Eye,
   Heart,
   MessageCircle,
+  Plus,
   RefreshCw,
+  Save,
   Share2,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
   XCircle,
 } from "lucide-react";
 import { extractErrorMessage } from "../../shared/types/studio";
@@ -17,9 +22,13 @@ import {
 } from "../../shared/components/PageLoader";
 import {
   getCachedAnalytics,
+  getHookAudit,
   PLATFORM_META,
+  saveWinningHooksRules,
   syncAnalyticsFromAPIs,
+  syncHookAuditCsv,
   type AnalyticsResponse,
+  type HookAuditResponse,
   type SocialPlatform,
 } from "./api";
 
@@ -35,22 +44,40 @@ const PLATFORM_TABS: ReadonlyArray<SocialPlatform | "all"> = [
 export const AnalyticsPage: React.FC = () => {
   const [platform, setPlatform] = useState<SocialPlatform | "all">("all");
   const [data, setData] = useState<AnalyticsResponse | null>(null);
+  const [audit, setAudit] = useState<HookAuditResponse | null>(null);
+  const [rulesDraft, setRulesDraft] = useState("");
+  const [rulesDirty, setRulesDirty] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [syncingAudit, setSyncingAudit] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
+
+  const [manualHook, setManualHook] = useState("");
+  const [manualViews, setManualViews] = useState("");
+  const [manualStyle, setManualStyle] = useState("R7");
+
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadCached = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getCachedAnalytics(platform);
+      const [res, auditRes] = await Promise.all([
+        getCachedAnalytics(platform),
+        getHookAudit(platform),
+      ]);
       setData(res);
+      setAudit(auditRes);
+      if (!rulesDirty) {
+        setRulesDraft(auditRes.rulesMarkdown);
+      }
     } catch (err) {
       setErrorMsg(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [platform]);
+  }, [platform, rulesDirty]);
 
   useEffect(() => {
     void loadCached();
@@ -76,6 +103,70 @@ export const AnalyticsPage: React.FC = () => {
     }
   };
 
+  const handleSyncHookAudit = async () => {
+    setSyncingAudit(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const res = await syncHookAuditCsv({
+        platform: platform === "all" ? "" : platform,
+      });
+      setAudit(res);
+      setNotice(
+        `Synced ${res.totalVideos} hook(s) into ${res.csvPath} and refreshed weekly hook audit.`,
+      );
+    } catch (err) {
+      setErrorMsg(extractErrorMessage(err));
+    } finally {
+      setSyncingAudit(false);
+    }
+  };
+
+  const handleAddManualHook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const hookText = manualHook.trim();
+    const viewsNum = Number(manualViews.replace(/,/g, "").trim());
+    if (!hookText || Number.isNaN(viewsNum) || viewsNum < 0) {
+      setErrorMsg("Enter a valid hook text and numeric view count.");
+      return;
+    }
+    setSyncingAudit(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const res = await syncHookAuditCsv({
+        platform: platform === "all" ? "reels" : platform,
+        hook: hookText,
+        views: Math.round(viewsNum),
+        style: manualStyle.trim(),
+      });
+      setAudit(res);
+      setManualHook("");
+      setManualViews("");
+      setNotice(`Added hook to ${res.csvPath} and recalculated medians.`);
+    } catch (err) {
+      setErrorMsg(extractErrorMessage(err));
+    } finally {
+      setSyncingAudit(false);
+    }
+  };
+
+  const handleSaveRules = async () => {
+    setSavingRules(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const res = await saveWinningHooksRules(rulesDraft);
+      setRulesDraft(res.rulesMarkdown);
+      setRulesDirty(false);
+      setNotice(`Saved updated hook rules to ${res.rulesPath} (active for khmer-video).`);
+    } catch (err) {
+      setErrorMsg(extractErrorMessage(err));
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
   const totals = data?.totals ?? {
     views: 0,
     likes: 0,
@@ -83,6 +174,8 @@ export const AnalyticsPage: React.FC = () => {
     shares: 0,
     reach: 0,
   };
+
+  const topLift = audit?.keywordLifts?.[0];
 
   return (
     <div className="space-y-5">
@@ -217,6 +310,276 @@ export const AnalyticsPage: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* Weekly Self-Learning Hook Audit */}
+      <section className="studio-card overflow-hidden">
+        <div className="px-4 py-3 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-[var(--studio-primary)] shrink-0" />
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink)]">
+                Weekly Self-Learning Hook Audit
+              </h2>
+              <p className="text-[11px] text-[var(--studio-muted)]">
+                Combines synced SQLite post stats + <code>studio/analytics/my-reels.csv</code> to refine <code>my-winning-hooks.md</code>.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleSyncHookAudit()}
+            disabled={syncingAudit}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-ink)] hover:opacity-90 text-white text-xs font-medium disabled:opacity-50 transition-opacity self-start sm:self-auto"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingAudit ? "animate-spin" : ""}`} />
+            {syncingAudit ? "Updating CSV..." : "Sync SQLite → my-reels.csv"}
+          </button>
+        </div>
+
+        <div className="p-4 space-y-4">
+          {/* Summary strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+                Hooks Analyzed
+              </p>
+              <p className="mt-1 text-lg font-semibold text-[var(--studio-ink)] tabular-nums">
+                {audit?.totalVideos ?? 0}
+              </p>
+            </div>
+            <div className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+                Median Views
+              </p>
+              <p className="mt-1 text-lg font-semibold text-[var(--studio-primary)] tabular-nums">
+                {(audit?.medianViews ?? 0).toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+                Mean Views
+              </p>
+              <p className="mt-1 text-lg font-semibold text-[var(--studio-ink)] tabular-nums">
+                {(audit?.meanViews ?? 0).toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]">
+              <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--studio-muted)]">
+                Top Keyword Lift
+              </p>
+              <p className="mt-1 text-lg font-semibold text-[#059669] tabular-nums">
+                {topLift ? `${topLift.keyword} (${topLift.lift}x)` : "Need 4+ hooks"}
+              </p>
+            </div>
+          </div>
+
+          {/* Quick Add Hook Form */}
+          <form
+            onSubmit={(e) => void handleAddManualHook(e)}
+            className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center p-3 rounded-[3px] border border-[var(--studio-border)] bg-white"
+          >
+            <input
+              type="text"
+              value={manualHook}
+              onChange={(e) => setManualHook(e.target.value)}
+              placeholder="Log a reel/short hook manually (e.g. Tool ឥតគិតថ្លៃនេះ...)"
+              className="md:col-span-6 h-8 px-2.5 rounded-[3px] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
+            />
+            <input
+              type="number"
+              min={0}
+              value={manualViews}
+              onChange={(e) => setManualViews(e.target.value)}
+              placeholder="Views"
+              className="md:col-span-2 h-8 px-2.5 rounded-[3px] border border-[var(--studio-border)] text-xs font-mono text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
+            />
+            <input
+              type="text"
+              value={manualStyle}
+              onChange={(e) => setManualStyle(e.target.value)}
+              placeholder="Style (R1/R7)"
+              className="md:col-span-2 h-8 px-2.5 rounded-[3px] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
+            />
+            <button
+              type="submit"
+              disabled={syncingAudit}
+              className="md:col-span-2 h-8 inline-flex items-center justify-center gap-1 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium disabled:opacity-50 transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Hook
+            </button>
+          </form>
+
+          {/* 2-Column Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Left: Length Buckets + Keyword Lift */}
+            <div className="space-y-4">
+              <div className="rounded-[3px] border border-[var(--studio-border)] overflow-hidden">
+                <div className="px-3 py-2 bg-[var(--studio-surface-subtle)] border-b border-[var(--studio-border)] text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-secondary)]">
+                  Hook Length Buckets
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--studio-border)] text-[10px] uppercase text-[var(--studio-muted)]">
+                    <tr>
+                      <th className="px-3 py-1.5">Length</th>
+                      <th className="px-3 py-1.5 text-right">Videos</th>
+                      <th className="px-3 py-1.5 text-right">Median Views</th>
+                      <th className="px-3 py-1.5 text-right">vs Overall</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--studio-border)]">
+                    {(audit?.lengthBuckets?.length ?? 0) === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-4 text-center text-[var(--studio-muted)]">
+                          No hooks tracked yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      audit!.lengthBuckets.map((b) => (
+                        <tr key={b.label}>
+                          <td className="px-3 py-2 font-medium text-[var(--studio-ink)]">{b.label}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">{b.count}</td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">
+                            {b.medianViews.toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums text-[var(--studio-primary)]">
+                            {b.vsOverall.toFixed(2)}x
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="rounded-[3px] border border-[var(--studio-border)] overflow-hidden">
+                <div className="px-3 py-2 bg-[var(--studio-surface-subtle)] border-b border-[var(--studio-border)] text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-secondary)]">
+                  Keyword &amp; Tool-Name Lift (min 2 videos each)
+                </div>
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--studio-border)] text-[10px] uppercase text-[var(--studio-muted)]">
+                    <tr>
+                      <th className="px-3 py-1.5">Keyword</th>
+                      <th className="px-3 py-1.5 text-right">With</th>
+                      <th className="px-3 py-1.5 text-right">Without</th>
+                      <th className="px-3 py-1.5 text-right">Lift</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--studio-border)]">
+                    {(audit?.keywordLifts?.length ?? 0) === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-4 text-center text-[var(--studio-muted)]">
+                          Log at least 2 videos with and 2 without a keyword (e.g. Claude, Docker, AI) to see lift multipliers.
+                        </td>
+                      </tr>
+                    ) : (
+                      audit!.keywordLifts.map((k) => (
+                        <tr key={k.keyword}>
+                          <td className="px-3 py-2 font-mono font-medium text-[var(--studio-ink)]">
+                            {k.keyword}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums">
+                            {k.medianWith.toLocaleString()} ({k.withCount})
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[var(--studio-muted)]">
+                            {k.medianWithout.toLocaleString()} ({k.withoutCount})
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-mono font-semibold tabular-nums ${
+                              k.lift >= 1.2 ? "text-[#059669]" : "text-[var(--studio-secondary)]"
+                            }`}
+                          >
+                            {k.lift.toFixed(2)}x
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Right: Top vs Bottom Hooks */}
+            <div className="space-y-4">
+              <div className="rounded-[3px] border border-[var(--studio-border)] overflow-hidden">
+                <div className="px-3 py-2 bg-[#ECFDF5] border-b border-[#A7F3D0] text-[11px] font-semibold uppercase tracking-wider text-[#065F46] flex items-center gap-1.5">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                  What Worked (Top Hooks)
+                </div>
+                <ul className="divide-y divide-[var(--studio-border)] text-xs">
+                  {(audit?.topHooks?.length ?? 0) === 0 ? (
+                    <li className="px-3 py-4 text-center text-[var(--studio-muted)]">
+                      No hooks logged yet.
+                    </li>
+                  ) : (
+                    audit!.topHooks.map((h, i) => (
+                      <li key={`top-${i}`} className="px-3 py-2 flex items-start justify-between gap-3">
+                        <span className="text-[var(--studio-ink)] leading-snug">
+                          <span className="font-mono text-[10px] text-[var(--studio-muted)] mr-1.5">
+                            #{i + 1}
+                          </span>
+                          {h.hook}
+                        </span>
+                        <span className="font-mono font-semibold text-[#059669] tabular-nums shrink-0">
+                          {h.views.toLocaleString()}
+                        </span>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </div>
+
+              {(audit?.bottomHooks?.length ?? 0) > 0 && (
+                <div className="rounded-[3px] border border-[var(--studio-border)] overflow-hidden">
+                  <div className="px-3 py-2 bg-[#FEF2F2] border-b border-[#FECACA] text-[11px] font-semibold uppercase tracking-wider text-[#991B1B] flex items-center gap-1.5">
+                    <TrendingDown className="h-3.5 w-3.5" />
+                    Lowest Performers (Audit Why)
+                  </div>
+                  <ul className="divide-y divide-[var(--studio-border)] text-xs">
+                    {audit!.bottomHooks.map((h, i) => (
+                      <li key={`bot-${i}`} className="px-3 py-2 flex items-start justify-between gap-3">
+                        <span className="text-[var(--studio-secondary)] leading-snug">{h.hook}</span>
+                        <span className="font-mono font-medium text-[#B91C1C] tabular-nums shrink-0">
+                          {h.views.toLocaleString()}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Editable my-winning-hooks.md */}
+          <div className="rounded-[3px] border border-[var(--studio-border)] overflow-hidden">
+            <div className="px-3 py-2 bg-[var(--studio-surface-subtle)] border-b border-[var(--studio-border)] flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-secondary)]">
+                Active Hook Rules (<code>studio/analytics/my-winning-hooks.md</code>)
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSaveRules()}
+                disabled={savingRules || !rulesDirty}
+                className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-[11px] font-medium disabled:opacity-45 transition-colors"
+              >
+                <Save className="h-3 w-3" />
+                {savingRules ? "Saving..." : "Save Rules"}
+              </button>
+            </div>
+            <textarea
+              value={rulesDraft}
+              onChange={(e) => {
+                setRulesDraft(e.target.value);
+                setRulesDirty(true);
+              }}
+              rows={7}
+              className="w-full p-3 text-xs font-mono text-[var(--studio-ink)] bg-white focus:outline-none resize-y"
+              placeholder="# My Winning Hooks..."
+            />
+          </div>
+        </div>
+      </section>
 
       <div className="studio-card overflow-hidden">
         <div className="px-4 py-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-center justify-between">

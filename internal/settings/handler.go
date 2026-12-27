@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
+	"gemini-tts-studio/go/internal/autostart"
 	"gemini-tts-studio/go/internal/config"
 	"gemini-tts-studio/go/internal/crypto"
 	"gemini-tts-studio/go/internal/db"
@@ -25,8 +25,8 @@ type settingSpec struct {
 var allowedSettings = []settingSpec{
 	{Key: "studio_name", EnvKey: "", IsSecret: false, Default: "Khmer Reel Studio"},
 	{Key: "timezone", EnvKey: "TZ", IsSecret: false, Default: "Asia/Phnom_Penh"},
-	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: "km-KH-PisethNeural"},
-	{Key: "default_style", EnvKey: "", IsSecret: false, Default: "edge-clean-khmer"},
+	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: "Gemini-Desktop-Listen"},
+	{Key: "default_style", EnvKey: "", IsSecret: false, Default: "charon-first-take"},
 	{Key: "setup_dismissed", EnvKey: "", IsSecret: false, Default: "false"},
 	{Key: "gemini_api_key", EnvKey: "GEMINI_API_KEY", IsSecret: true},
 	{Key: "facebook_app_id", EnvKey: "FACEBOOK_APP_ID", IsSecret: false},
@@ -57,6 +57,7 @@ func NewHandler(cfg config.AppConfig, socialDB *db.SocialDB, cipher *crypto.Toke
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings", h.handleGet)
 	mux.HandleFunc("PUT /api/settings", h.handleUpdate)
+	mux.HandleFunc("POST /api/settings/autostart", h.handleAutoStart)
 }
 
 func (h *Handler) ApplyToEnv() {
@@ -164,29 +165,24 @@ func (h *Handler) buildSnapshot() map[string]any {
 		}
 	}
 
-	extPath := filepath.Join(h.cfg.StudioRoot, "chrome-extension")
-	if abs, err := filepath.Abs(extPath); err == nil {
-		extPath = abs
-	}
-
 	return map[string]any{
 		"ok":            true,
 		"values":        values,
 		"secretsSet":    secretsSet,
 		"maskedSecrets": maskedSecrets,
+		"autostart":     autostart.Status(h.cfg.StudioRoot),
 		"readiness": map[string]any{
-			"browserReady":        browserPath != "",
-			"browserPath":         browserPath,
-			"obscuraReady":        obscuraPath != "",
-			"obscuraPath":         obscuraPath,
-			"geminiReady":         geminiHealthy > 0,
-			"geminiHealthyCount":  geminiHealthy,
-			"geminiTotalCount":    geminiTotal,
-			"ffmpegReady":         ffmpegErr == nil,
-			"dbEncrypted":         h.cipher != nil,
-			"encryptionSource":    h.cipher.Source(),
-			"inDocker":            dockerErr == nil,
-			"chromeExtensionPath": extPath,
+			"browserReady":       browserPath != "",
+			"browserPath":        browserPath,
+			"obscuraReady":       obscuraPath != "",
+			"obscuraPath":        obscuraPath,
+			"geminiReady":        geminiHealthy > 0,
+			"geminiHealthyCount": geminiHealthy,
+			"geminiTotalCount":   geminiTotal,
+			"ffmpegReady":        ffmpegErr == nil,
+			"dbEncrypted":        h.cipher != nil,
+			"encryptionSource":   h.cipher.Source(),
+			"inDocker":           dockerErr == nil,
 		},
 	}
 }
@@ -243,5 +239,26 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	httpjson.Write(w, http.StatusOK, h.buildSnapshot())
+}
+
+func (h *Handler) handleAutoStart(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON body"})
+		return
+	}
+	var err error
+	if body.Enabled {
+		_, err = autostart.Enable(h.cfg.StudioRoot)
+	} else {
+		_, err = autostart.Disable(h.cfg.StudioRoot)
+	}
+	if err != nil {
+		httpjson.Write(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	httpjson.Write(w, http.StatusOK, h.buildSnapshot())
 }

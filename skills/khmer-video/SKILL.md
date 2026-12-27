@@ -21,6 +21,7 @@ Keep context lean by loading only the reference modules needed for the current t
 | [khmer-cultural-guidelines.md](references/khmer-cultural-guidelines.md) | Authentic Cambodian settings, transit, food, clothing, festivals, zero foreign cultural bleed, Khmer Unicode safety. |
 | [prompt-engineering-templates.md](references/prompt-engineering-templates.md) | Reusable Character Bible, Storyboard table, T2V/I2V/R2V/V2V/Lip-Sync prompts, camera cheat sheet, negative prompts. |
 | [khmer-voice-and-script.md](references/khmer-voice-and-script.md) | Native Phnom Penh spoken Khmer (`ភាសានិយាយ`), TTS normalization, strict non-tonal `Charon` `km-KH` voice rules. |
+| [viral-growth-and-hooks.md](references/viral-growth-and-hooks.md) | Last-30-days viral research, Reddit pain-point mining, 8-Beat Retention Formula, 3-part hook generator, Humanizer pass, and `my-reels.csv` self-learning loop. |
 | [audio-and-qa-checklist.md](references/audio-and-qa-checklist.md) | Mixing targets (`-16 LUFS`, `<= -1.0 dBTP`), licensing gate, `9:16`/`16:9`/`1:1` safe zones, Pre-Export QA, Viewer-Role Review (`>= 8/10`). |
 | [skill-validation-tests.md](examples/skill-validation-tests.md) | End-to-end validation test scenarios for auditing skill changes. |
 
@@ -71,12 +72,14 @@ Keep context lean by loading only the reference modules needed for the current t
 
 ## 4. Core Production Pipeline
 
-### Step 0 — Live Fact Verification & Asset Prep
+### Step 0 — Live Fact Verification, Viral Research & Asset Prep
+- For ideation or competitive niches, load [viral-growth-and-hooks.md](references/viral-growth-and-hooks.md) to run a 30-day trend scan, Reddit/community pain-point mining, or competitor transcript beat teardown (`0:00 hook` → `0:03 setup` → `0:08 problem` → `0:15 payoff` → `0:22 CTA`).
 - Verify every stat, version, price, and date LIVE against primary sources and log with date + URL in `assets/research.md`. Flag unverified items `[UNVERIFIED — NEED SOURCE]`.
 - Download crisp SVG/PNG icons into `assets/images/icons/` and strip backgrounds via `swift "$SKILL/scripts/remove_bg.swift"`.
 
-### Step 1 — Spoken Khmer Script & Storyboard
-- Open with a **3-second cold-open hook** in natural Phnom Penh spoken Khmer (`ភាសានិយាយ`: `អ៊ីចឹង`, `តែ`, `ព្រោះ`, `អត់`, `ម៉េច`, `ហ្មង` — never stiff textbook `ដូច្នេះ`/`ប៉ុន្តែ`/`ពីព្រោះ`).
+### Step 1 — Spoken Khmer Script, 8-Beat Retention & Humanizer Pass
+- Check `$STUDIO/studio/analytics/my-winning-hooks.md` (if present), structure scripts with the **8-Beat Viral Formula** (`Hook → Promise → Value 1 → Open Loop 1 → Value 2 → Open Loop 2 → Value 3 → Single CTA`; never ask before giving), and draft 3-part hooks (**What to say**, **What to show**, **Text on screen**) per [viral-growth-and-hooks.md](references/viral-growth-and-hooks.md).
+- Run the **Humanizer Pass** before TTS: strip AI clichés and stiff textbook Khmer (`ដូច្នេះ`/`ប៉ុន្តែ`/`ពីព្រោះ`) into natural Phnom Penh spoken Khmer (`អ៊ីចឹង`, `តែ`, `ព្រោះ`, `អត់`, `ម៉េច`, `ហ្មង`).
 - Normalize spoken TTS text in `assets/script.txt` (expanded acronyms, spelled-out numbers) while keeping clean display text for captions. Lock Character Bible + Hero Keyframe (`assets/thumb_bg.jpg`).
 
 ### Step 2 — Continuous Dry Voiceover (Locked Early)
@@ -123,7 +126,8 @@ Keep context lean by loading only the reference modules needed for the current t
    CAPTION:
    <2–3 clean human-written Khmer/English lines + 3–5 hashtags>
    ```
-5. **Handoff:** Report verified paths, models used, QA + Viewer-Role score, and offer: `បងចង់ឱ្យខ្ញុំបង្កើត Khmer Slide Deck សម្រាប់អ្នកថ្មី ពីប្រធានបទនេះបន្ថែមអត់?`
+5. **Self-Learning Hook Loop (Weekly):** Log published views in `$STUDIO/studio/analytics/my-reels.csv` and run `python3 "$SKILL/scripts/analyze_hooks.py" --csv "$STUDIO/studio/analytics/my-reels.csv" --rules "$STUDIO/studio/analytics/my-winning-hooks.md"` to audit & rewrite `my-winning-hooks.md` from real performance data.
+6. **Handoff:** Report verified paths, models used, QA + Viewer-Role score, and offer: `បងចង់ឱ្យខ្ញុំបង្កើត Khmer Slide Deck សម្រាប់អ្នកថ្មី ពីប្រធានបទនេះបន្ថែមអត់?`
 
 ## 5. Non-Negotiable Guardrails & Standalone Mode
 

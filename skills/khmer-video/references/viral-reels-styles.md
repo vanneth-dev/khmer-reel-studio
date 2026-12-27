@@ -56,6 +56,7 @@ Modeled on high-engagement Khmer dev sitcom animations (_San Tin_ style) — **z
 
 ## 4. 2026 Viral Shorts Pacing, Audio Mix & Deliverables (`R1`–`R8`)
 
+- **8-Beat Retention & Self-Learning Hooks:** Follow the 8-Beat Viral Formula (`Hook 0–1s → Promise 1–3s → Value 1 → Open Loop 1 → Value 2 → Open Loop 2 → Value 3 → Single CTA`, never asking before giving), run the Humanizer anti-AI-slop pass, and audit published views via `analyze_hooks.py` — see [viral-growth-and-hooks.md](viral-growth-and-hooks.md).
 - **1.5-Second Swipe-Stopper:** Never open on a slow fade, greeting, or black Frame 0. Land an incomplete visual + bold Khmer hook within the first `1.5s` so the thumb stops scrolling.
 - **Sub-2-Second Visual Beat Rule:** Shift focal point every `1.5–2.0s` (crop zoom, expression swap, popup burst, or B-roll cut) — static framing kills Shorts retention.
 - **Seamless Micro-Loop Ending:** Write the final clause so it flows grammatically back into Frame 0 (`...ហើយនេះជាមូលហេតុដែល...` → Frame 0 hook) to push average view percentage above the `65%+` viral gate.

@@ -99,6 +99,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/dashboard/summary", h.handleDashboardSummary)
 	mux.HandleFunc("GET /api/analytics", h.handleGetAnalytics)
 	mux.HandleFunc("POST /api/analytics/sync", h.handleSyncAnalytics)
+	mux.HandleFunc("GET /api/analytics/hook-audit", h.handleGetHookAudit)
+	mux.HandleFunc("POST /api/analytics/hook-audit/sync-csv", h.handleSyncHookAuditCSV)
+	mux.HandleFunc("PUT /api/analytics/hook-audit/rules", h.handleSaveHookRules)
 
 	mux.HandleFunc("GET /api/mmo/unscheduled", h.handleMMOUnscheduled)
 	mux.HandleFunc("POST /api/mmo/bulk-schedule", h.handleMMOBulkSchedule)

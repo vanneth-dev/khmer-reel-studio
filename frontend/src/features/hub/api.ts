@@ -521,6 +521,91 @@ export async function syncAnalyticsFromAPIs(): Promise<{
   return data;
 }
 
+// --- Weekly Self-Learning Hook Audit ---
+export interface HookAuditRow {
+  hook: string;
+  views: number;
+  likes: number;
+  saves: number;
+  shares: number;
+  platform: string;
+  style: string;
+  date: string;
+  words: number;
+  source: "csv" | "sqlite" | string;
+}
+
+export interface HookLengthBucket {
+  label: string;
+  count: number;
+  medianViews: number;
+  vsOverall: number;
+}
+
+export interface HookKeywordLift {
+  keyword: string;
+  withCount: number;
+  medianWith: number;
+  withoutCount: number;
+  medianWithout: number;
+  lift: number;
+}
+
+export interface HookGroupStat {
+  name: string;
+  count: number;
+  medianViews: number;
+}
+
+export interface HookAuditResponse {
+  ok: boolean;
+  auditedAt: string;
+  totalVideos: number;
+  medianViews: number;
+  meanViews: number;
+  lengthBuckets: HookLengthBucket[];
+  keywordLifts: HookKeywordLift[];
+  platformStats: HookGroupStat[];
+  topHooks: HookAuditRow[];
+  bottomHooks: HookAuditRow[];
+  rulesMarkdown: string;
+  csvPath: string;
+  rulesPath: string;
+}
+
+export async function getHookAudit(platform = "all"): Promise<HookAuditResponse> {
+  const { data } = await publicApi.get<HookAuditResponse>("/analytics/hook-audit", {
+    params: platform !== "all" ? { platform } : undefined,
+  });
+  return data;
+}
+
+export async function syncHookAuditCsv(payload?: {
+  platform?: string;
+  hook?: string;
+  views?: number;
+  likes?: number;
+  style?: string;
+  date?: string;
+}): Promise<HookAuditResponse> {
+  const { data } = await publicApi.post<HookAuditResponse>(
+    "/analytics/hook-audit/sync-csv",
+    payload ?? {},
+  );
+  return data;
+}
+
+export async function saveWinningHooksRules(
+  rulesMarkdown: string,
+): Promise<{ ok: boolean; rulesPath: string; rulesMarkdown: string }> {
+  const { data } = await publicApi.put<{
+    ok: boolean;
+    rulesPath: string;
+    rulesMarkdown: string;
+  }>("/analytics/hook-audit/rules", { rulesMarkdown });
+  return data;
+}
+
 // --- Audit Logs (SQLite) ---
 export interface AuditLogEntry {
   id: number;

@@ -1,5 +1,13 @@
 import { publicApi } from "../../shared/lib/api/clients";
 
+export interface AutoStartStatus {
+  enabled: boolean;
+  platform: string;
+  targetPath: string;
+  binaryPath: string;
+  supported: boolean;
+}
+
 export interface AppSettingsReadiness {
   browserReady: boolean;
   browserPath: string;
@@ -12,7 +20,6 @@ export interface AppSettingsReadiness {
   dbEncrypted: boolean;
   encryptionSource: string;
   inDocker: boolean;
-  chromeExtensionPath: string;
 }
 
 export interface AppSettingsResponse {
@@ -20,6 +27,7 @@ export interface AppSettingsResponse {
   values: Record<string, string>;
   secretsSet: Record<string, boolean>;
   maskedSecrets: Record<string, string>;
+  autostart?: AutoStartStatus;
   readiness: AppSettingsReadiness;
 }
 
@@ -33,5 +41,12 @@ export async function saveAppSettings(payload: {
   clear?: string[];
 }): Promise<AppSettingsResponse> {
   const { data } = await publicApi.put<AppSettingsResponse>("/settings", payload);
+  return data;
+}
+
+export async function setAppAutoStart(enabled: boolean): Promise<AppSettingsResponse> {
+  const { data } = await publicApi.post<AppSettingsResponse>("/settings/autostart", {
+    enabled,
+  });
   return data;
 }
