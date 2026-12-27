@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileCode2,
   Lock,
   Power,
   RefreshCw,
@@ -22,8 +23,10 @@ import {
   applyAppUpdate,
   checkAppUpdate,
   getAppSettings,
+  getRawEnvFile,
   installFfmpegAuto,
   saveAppSettings,
+  saveRawEnvFile,
   setAppAutoStart,
   testSettingsConnection,
   type AppSettingsResponse,
@@ -72,6 +75,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
   const [notice, setNotice] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
+  const [envOpen, setEnvOpen] = useState(false);
+  const [envLoading, setEnvLoading] = useState(false);
+  const [envSaving, setEnvSaving] = useState(false);
+  const [envPath, setEnvPath] = useState("");
+  const [envExists, setEnvExists] = useState(false);
+  const [envContent, setEnvContent] = useState("");
+  const [envExample, setEnvExample] = useState("");
 
   const loadSettings = useCallback(async () => {
     try {
@@ -217,6 +227,46 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
       setTestResult({ target, ok: false, message: extractErrorMessage(err) });
     } finally {
       setTestingTarget(null);
+    }
+  };
+
+  const loadRawEnv = useCallback(async () => {
+    setEnvLoading(true);
+    setError(null);
+    try {
+      const res = await getRawEnvFile();
+      setEnvPath(res.path || "");
+      setEnvExists(Boolean(res.exists));
+      setEnvContent(res.content || "");
+      setEnvExample(res.example || "");
+      setEnvOpen(true);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setEnvLoading(false);
+    }
+  }, []);
+
+  const handleSaveRawEnv = async () => {
+    setEnvSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await saveRawEnvFile(envContent);
+      setEnvPath(res.path || envPath);
+      setEnvExists(Boolean(res.exists));
+      setEnvContent(res.content ?? envContent);
+      if (res.settings) {
+        setData(res.settings);
+        setForm(res.settings.values || {});
+      }
+      setNotice(
+        `Saved raw .env to ${res.path} and applied ${res.appliedCount} variable${res.appliedCount === 1 ? "" : "s"} immediately.`,
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setEnvSaving(false);
     }
   };
 
@@ -682,6 +732,101 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
           </button>
         </div>
       </form>
+
+      <div className="studio-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+            <FileCode2 className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+            3. Raw .env Editor (Advanced)
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!envOpen ? (
+              <button
+                type="button"
+                disabled={envLoading}
+                onClick={() => void loadRawEnv()}
+                className="h-7 inline-flex items-center gap-1.5 px-2.5 text-[11px] font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
+              >
+                <Eye className="h-3 w-3" />
+                {envLoading ? "Loading..." : "Load & Edit .env"}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={envLoading}
+                  onClick={() => void loadRawEnv()}
+                  className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${envLoading ? "animate-spin" : ""}`} />
+                  Reload
+                </button>
+                {envExample && !envContent.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setEnvContent(envExample)}
+                    className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                  >
+                    Load .env.example
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setEnvOpen(false)}
+                  className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                >
+                  <EyeOff className="h-3 w-3" />
+                  Hide
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <p className="text-[11px] text-[var(--studio-muted)]">
+          Edit your workspace <span className="font-mono">.env</span> file directly from the app. Saved with <span className="font-mono">0600</span> permissions and applied immediately to the running studio.
+        </p>
+
+        {envOpen && (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--studio-muted)]">
+              <span className="font-mono truncate" title={envPath}>
+                {envPath || ".env"}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className={`h-2 w-2 rounded-full ${envExists ? "bg-[#16A34A]" : "bg-[#D97706]"}`}
+                />
+                {envExists ? "File exists" : "Not created yet — saving will create .env"}
+              </span>
+            </div>
+
+            <textarea
+              rows={14}
+              spellCheck={false}
+              value={envContent}
+              onChange={(e) => setEnvContent(e.target.value)}
+              placeholder={"# Paste or edit KEY=VALUE pairs here\nGEMINI_API_KEY=...\nFACEBOOK_PAGE_ID=..."}
+              className="w-full p-3 text-xs font-mono leading-relaxed rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--studio-muted)]">
+                Lines starting with <span className="font-mono">#</span> are treated as comments. Never commit <span className="font-mono">.env</span> to Git.
+              </span>
+              <button
+                type="button"
+                disabled={envSaving}
+                onClick={() => void handleSaveRawEnv()}
+                className="h-8 inline-flex items-center gap-1.5 px-4 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {envSaving ? "Saving .env..." : "Save .env"}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

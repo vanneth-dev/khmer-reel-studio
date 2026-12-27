@@ -125,3 +125,32 @@ export async function installFfmpegAuto(): Promise<InstallFFmpegResponse> {
   const { data } = await publicApi.post<InstallFFmpegResponse>("/settings/install-ffmpeg");
   return data;
 }
+
+export interface RawEnvResponse {
+  ok: boolean;
+  path: string;
+  exists: boolean;
+  content: string;
+  example?: string;
+  error?: string;
+}
+
+export interface SaveRawEnvResponse {
+  ok: boolean;
+  path: string;
+  exists: boolean;
+  content: string;
+  appliedCount: number;
+  settings?: AppSettingsResponse;
+  error?: string;
+}
+
+export async function getRawEnvFile(): Promise<RawEnvResponse> {
+  const { data } = await publicApi.get<RawEnvResponse>("/settings/env");
+  return data;
+}
+
+export async function saveRawEnvFile(content: string): Promise<SaveRawEnvResponse> {
+  const { data } = await publicApi.put<SaveRawEnvResponse>("/settings/env", { content });
+  return data;
+}
