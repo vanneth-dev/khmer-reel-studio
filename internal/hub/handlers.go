@@ -673,7 +673,19 @@ func (h *Handler) handleCambodiaTopicResearch(w http.ResponseWriter, r *http.Req
 	}
 
 	started := time.Now().UTC().Format(time.RFC3339)
-	topics, sourceModel := h.researchCambodiaTopicsPersistent(r.Context(), niche)
+	topics, sourceModel, err := h.researchCambodiaTopicsPersistent(r.Context(), niche)
+	if err != nil {
+		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+			RunType:      "research",
+			Topic:        niche,
+			Status:       "error",
+			ErrorMessage: err.Error(),
+			StartedAt:    started,
+			FinishedAt:   time.Now().UTC().Format(time.RFC3339),
+		})
+		httpjson.Error(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 
 	_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
 		RunType:    "research",

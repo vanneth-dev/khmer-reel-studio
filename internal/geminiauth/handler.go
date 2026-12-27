@@ -31,6 +31,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gemini-auth/ask", h.handleAsk)
 	mux.HandleFunc("POST /api/gemini-auth/engine", h.handleSaveEngine)
 	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/import-cookies", h.handleImportCookies)
+	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/open-desktop", h.handleOpenDesktopApp)
 }
 
 func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -209,4 +210,13 @@ func (h *Handler) handleImportCookies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "account": acc})
+}
+
+func (h *Handler) handleOpenDesktopApp(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if err := h.mgr.OpenDesktopApp(id); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})
 }

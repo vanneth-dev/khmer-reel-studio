@@ -163,3 +163,9 @@ export async function importGeminiCookies(
   );
   return res.data.account;
 }
+
+export async function openGeminiDesktopApp(id: string): Promise<void> {
+  await publicApi.post(
+    `/gemini-auth/accounts/${encodeURIComponent(id)}/open-desktop`,
+  );
+}

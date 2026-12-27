@@ -444,9 +444,9 @@ func (m *Manager) StartBrowserLogin(id string) (*LoginSession, error) {
 			fmt.Sprintf("--remote-debugging-port=%d", port),
 			"--no-first-run",
 			"--no-default-browser-check",
-			"--new-window",
-			"--window-size=1120,820",
-			geminiAppURL,
+			"--disable-blink-features=AutomationControlled",
+			"--window-size=1280,860",
+			"--app="+geminiAppURL,
 		)
 		if err := cmd.Start(); err != nil {
 			m.finishLogin(id, "error", "", "Failed to launch browser: "+err.Error())
@@ -982,6 +982,36 @@ func (m *Manager) ImportCookies(id, rawInput string) (*db.GeminiAuthAccount, err
 		return nil, err
 	}
 	return m.CheckAccount(id, false)
+}
+
+func (m *Manager) OpenDesktopApp(id string) error {
+	if isRunningInDocker() {
+		return fmt.Errorf("desktop app window requires running Khmer Reel Studio natively on your Mac/PC (double-click Start Khmer Reel Studio.command)")
+	}
+	browserPath := m.FindBrowser()
+	if browserPath == "" {
+		return fmt.Errorf("no Chrome, Brave, or Edge browser found to open Gemini Desktop App")
+	}
+	acc, err := m.db.GetGeminiAuthAccount(id)
+	if err != nil {
+		return err
+	}
+	profileDir := m.ensureProfileDir(acc)
+	cmd := exec.Command(browserPath,
+		"--user-data-dir="+profileDir,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-blink-features=AutomationControlled",
+		"--window-size=1320,880",
+		"--app="+geminiAppURL,
+	)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("failed to launch Gemini Desktop App: %w", err)
+	}
+	go func() {
+		_ = cmd.Wait()
+	}()
+	return nil
 }
 
 func isRunningInDocker() bool {

@@ -64,7 +64,7 @@ func New(cfg config.AppConfig) *Server {
 	videoHandler := video.NewHandler(cfg, video.NewJobManager(), geminiAuthMgr)
 	fbHandler := facebook.NewHandler(cfg, socialDB, cipher, projHandler, httpClient)
 	ytHandler := youtube.NewHandler(cfg, socialDB, cipher, projHandler, httpClient)
-	hubHandler := hub.NewHandler(cfg, socialDB, cipher, projHandler, videoHandler, fbHandler, ytHandler, httpClient)
+	hubHandler := hub.NewHandler(cfg, socialDB, cipher, projHandler, videoHandler, fbHandler, ytHandler, geminiAuthMgr, httpClient)
 
 	hubHandler.SeedEnvDestinations()
 	hubHandler.ReencryptLegacyDestinations()

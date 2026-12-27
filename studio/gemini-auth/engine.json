@@ -1,4 +1,4 @@
 {
   "browserPath": "/usr/bin/chromium",
-  "obscuraPath": ""
+  "obscuraPath": "/Users/vannethtak/.cargo/bin/obscura-plugin"
 }

@@ -8,6 +8,7 @@ import {
   Globe,
   KeyRound,
   LogIn,
+  Monitor,
   Plus,
   RefreshCw,
   Save,
@@ -30,6 +31,7 @@ import {
   getGeminiAuthStatus,
   getGeminiLoginStatus,
   importGeminiCookies,
+  openGeminiDesktopApp,
   refreshGeminiAccount,
   saveGeminiEngineConfig,
   startGeminiLogin,
@@ -457,6 +459,22 @@ export const GeminiAuthPage: React.FC = () => {
     setShowManualPaste(false);
     setCookieModalId(cookieModalId === acc.id ? null : acc.id);
     setCookieInput("");
+  };
+
+  const handleOpenDesktop = async (acc: GeminiAuthAccount) => {
+    setBusyId(acc.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await openGeminiDesktopApp(acc.id);
+      setNotice(
+        `Opened Gemini Desktop App window for "${acc.label}" with full sidebar & Task menu.`,
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleAskAssist = async (e: React.FormEvent) => {
@@ -925,15 +943,27 @@ export const GeminiAuthPage: React.FC = () => {
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {!status?.inDocker && (
-                      <button
-                        type="button"
-                        onClick={() => handleLogin(acc)}
-                        disabled={isBusy || !status?.browserInstalled}
-                        className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
-                      >
-                        <LogIn className="h-3 w-3" />
-                        {acc.status === "healthy" ? "Re-login" : "Login in Browser"}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleLogin(acc)}
+                          disabled={isBusy || !status?.browserInstalled}
+                          className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+                        >
+                          <LogIn className="h-3 w-3" />
+                          {acc.status === "healthy" ? "Re-login" : "Login in Desktop App"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenDesktop(acc)}
+                          disabled={isBusy || !status?.browserInstalled}
+                          className="h-7 inline-flex items-center gap-1 px-2.5 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
+                          title="Open persistent Gemini Desktop App window with full Task menu & sidebar"
+                        >
+                          <Monitor className="h-3 w-3 text-[var(--studio-primary)]" />
+                          Desktop App
+                        </button>
+                      </>
                     )}
 
                     <button

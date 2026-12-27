@@ -7,7 +7,7 @@ cd "$DIR"
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 
 echo "=================================================="
-echo "  Khmer Reel Studio — Starting (No Docker Needed)"
+echo "  Khmer Reel Studio — Desktop App (No Docker)"
 echo "=================================================="
 
 if [ ! -x "./gemini-tts-studio" ]; then
@@ -20,16 +20,21 @@ if [ ! -x "./gemini-tts-studio" ]; then
   fi
 fi
 
+CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 (
   for _ in $(seq 1 30); do
     if curl -fsS "http://localhost:8787/api/config" >/dev/null 2>&1; then
-      open "http://localhost:8787"
+      if [ -x "$CHROME_BIN" ]; then
+        "$CHROME_BIN" --app="http://localhost:8787" --window-size=1360,880 >/dev/null 2>&1 &
+      else
+        open "http://localhost:8787"
+      fi
       exit 0
     fi
     sleep 0.5
   done
 ) &
 
-echo "Opening http://localhost:8787 in your browser..."
+echo "Launching Khmer Reel Studio Desktop App (http://localhost:8787)..."
 echo "Keep this window open while using Khmer Reel Studio (Ctrl+C to stop)."
 ./gemini-tts-studio
