@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build darwin && cgo
 
 package main
 
@@ -13,7 +13,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"gemini-tts-studio/go/pkg/studioapp"
+	"khmer-reel-studio/go/pkg/studioapp"
 )
 
 var (

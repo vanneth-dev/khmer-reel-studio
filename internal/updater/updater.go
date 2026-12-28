@@ -24,7 +24,7 @@ import (
 var (
 	Version   = "v1.0.0"
 	RepoOwner = "vanneth-dev"
-	RepoName  = "gemini-tts-studio"
+	RepoName  = "khmer-reel-studio"
 )
 
 type ReleaseAsset struct {
@@ -484,7 +484,7 @@ func findBinaryInDir(root string) (string, error) {
 			best = path
 			return filepath.SkipAll
 		}
-		if name == "khmer-reel-studio" || name == "gemini-tts-studio" || name == "khmer reel studio" {
+		if name == "khmer-reel-studio" || name == "khmer-reel-studio" || name == "khmer reel studio" {
 			best = path
 			return filepath.SkipAll
 		}

@@ -13,7 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"gemini-tts-studio/go/pkg/studioapp"
+	"khmer-reel-studio/go/pkg/studioapp"
+
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -99,10 +100,10 @@ func resolveStudioRoot() string {
 	}
 
 	commonDirs := []string{
-		filepath.Join(home, "Development", "gemini-tts-studio"),
-		filepath.Join(home, "Projects", "gemini-tts-studio"),
-		filepath.Join(home, "Documents", "gemini-tts-studio"),
-		filepath.Join(home, "gemini-tts-studio"),
+		filepath.Join(home, "Development", "khmer-reel-studio"),
+		filepath.Join(home, "Projects", "khmer-reel-studio"),
+		filepath.Join(home, "Documents", "khmer-reel-studio"),
+		filepath.Join(home, "khmer-reel-studio"),
 		filepath.Join(home, "KhmerReelStudio"),
 	}
 	for _, dir := range commonDirs {

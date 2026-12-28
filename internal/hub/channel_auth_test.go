@@ -3,9 +3,9 @@ package hub
 import (
 	"bytes"
 	"encoding/json"
-	"gemini-tts-studio/go/internal/config"
-	"gemini-tts-studio/go/internal/crypto"
-	"gemini-tts-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/crypto"
+	"khmer-reel-studio/go/internal/db"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -26,6 +26,7 @@ func newTestChannelHub(t *testing.T, cfg config.AppConfig) (*Handler, *http.Serv
 	}
 	socialDB := db.NewSocialDB(filepath.Join(tmp, "studio.db"))
 	socialDB.InitHubSchema()
+	socialDB.InitResearchSchema()
 	t.Cleanup(func() { _ = socialDB.Close() })
 
 	cipher := crypto.NewTokenCipher(tmp)

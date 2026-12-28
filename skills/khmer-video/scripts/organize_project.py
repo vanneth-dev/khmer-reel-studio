@@ -187,7 +187,7 @@ def move_project(studio_root: str, proj_root: str, src_slug: str, target_parent:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Smart parent/child project organizer for studio/projects")
-    parser.add_argument("--studio-root", default="", help="Path to gemini-tts-studio root")
+    parser.add_argument("--studio-root", default="", help="Path to khmer-reel-studio root")
     parser.add_argument("--resolve-path", action="store_true", help="Print target `<studio>/studio/projects/<parent>/<slug>` and ensure parent exists")
     parser.add_argument("--slug", default="", help="Project slug (or parent/slug)")
     parser.add_argument("--topic", default="", help="Topic text used for smart parent detection")

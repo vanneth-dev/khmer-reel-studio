@@ -1,8 +1,8 @@
 package hub
 
 import (
-	"gemini-tts-studio/go/internal/crypto"
-	"gemini-tts-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/crypto"
+	"khmer-reel-studio/go/internal/db"
 	"log"
 	"time"
 )

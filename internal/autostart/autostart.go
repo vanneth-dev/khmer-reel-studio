@@ -28,9 +28,9 @@ func resolveBinary(studioRoot string) string {
 			return exe
 		}
 	}
-	name := "gemini-tts-studio"
+	name := "khmer-reel-studio"
 	if runtime.GOOS == "windows" {
-		name = "gemini-tts-studio.exe"
+		name = "khmer-reel-studio.exe"
 	}
 	absRoot, err := filepath.Abs(studioRoot)
 	if err == nil {

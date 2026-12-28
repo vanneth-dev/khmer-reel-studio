@@ -3,16 +3,16 @@ package hub
 import (
 	"encoding/json"
 	"fmt"
-	"gemini-tts-studio/go/internal/db"
-	"gemini-tts-studio/go/internal/httpjson"
 	"io"
+	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/httpjson"
 	"net/http"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
-	"gemini-tts-studio/go/internal/projects"
+	"khmer-reel-studio/go/internal/projects"
 )
 
 // sortProjectsOldestFirst orders studio projects chronologically (oldest/first created first, latest/newest last).

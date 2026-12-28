@@ -61,7 +61,7 @@ func NewTokenCipher(studioRoot string) *TokenCipher {
 	}
 
 	// Deterministic fallback only if rand.Reader fails
-	sum := sha256.Sum256([]byte("gemini-tts-studio-local-fallback-key"))
+	sum := sha256.Sum256([]byte("khmer-reel-studio-local-fallback-key"))
 	return &TokenCipher{
 		key:    sum[:],
 		source: "fallback",

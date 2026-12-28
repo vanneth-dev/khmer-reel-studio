@@ -629,7 +629,7 @@ func TestPortableHomeHostRootAndOpenCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("TTS_HOST_ROOT", "~/Development/gemini-tts-studio")
+	t.Setenv("TTS_HOST_ROOT", "~/Development/khmer-reel-studio")
 
 	mux := http.NewServeMux()
 	NewHandler(tmp).Register(mux)
@@ -651,8 +651,8 @@ func TestPortableHomeHostRootAndOpenCommand(t *testing.T) {
 	}
 
 	p := payload.Projects[0]
-	wantFolder := "~/Development/gemini-tts-studio/studio/projects/demo-reel"
-	wantVideo := "~/Development/gemini-tts-studio/studio/projects/demo-reel/output/video.mp4"
+	wantFolder := "~/Development/khmer-reel-studio/studio/projects/demo-reel"
+	wantVideo := "~/Development/khmer-reel-studio/studio/projects/demo-reel/output/video.mp4"
 	if p.FolderPath != wantFolder {
 		t.Errorf("got folderPath %q, want %q", p.FolderPath, wantFolder)
 	}
@@ -661,7 +661,7 @@ func TestPortableHomeHostRootAndOpenCommand(t *testing.T) {
 	}
 
 	gotCmd := buildOpenCommand(p.FolderPath)
-	wantCmd := `open "$HOME/Development/gemini-tts-studio/studio/projects/demo-reel"`
+	wantCmd := `open "$HOME/Development/khmer-reel-studio/studio/projects/demo-reel"`
 	if gotCmd != wantCmd {
 		t.Errorf("got openCommand %q, want %q", gotCmd, wantCmd)
 	}

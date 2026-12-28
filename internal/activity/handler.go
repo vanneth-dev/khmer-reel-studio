@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"gemini-tts-studio/go/internal/config"
-	"gemini-tts-studio/go/internal/db"
-	"gemini-tts-studio/go/internal/httpjson"
+	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/httpjson"
 )
 
 type Handler struct {

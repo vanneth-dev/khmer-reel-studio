@@ -10,12 +10,12 @@ echo "=================================================="
 echo "  Khmer Reel Studio — Desktop App (No Docker)"
 echo "=================================================="
 
-if [ ! -x "./gemini-tts-studio" ]; then
+if [ ! -x "./khmer-reel-studio" ]; then
   if command -v go >/dev/null 2>&1; then
     echo "Building studio engine..."
-    go build -o gemini-tts-studio ./cmd/server
+    go build -o khmer-reel-studio ./cmd/server
   else
-    echo "Error: gemini-tts-studio binary not found. Run ./install.sh first."
+    echo "Error: khmer-reel-studio binary not found. Run ./install.sh first."
     exit 1
   fi
 fi
@@ -37,4 +37,4 @@ CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 echo "Launching Khmer Reel Studio Desktop App (http://localhost:8787)..."
 echo "Keep this window open while using Khmer Reel Studio (Ctrl+C to stop)."
-./gemini-tts-studio
+./khmer-reel-studio

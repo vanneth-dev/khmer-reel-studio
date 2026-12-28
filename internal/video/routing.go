@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"gemini-tts-studio/go/internal/tts"
+	"khmer-reel-studio/go/internal/tts"
 )
 
 type parentRule struct {

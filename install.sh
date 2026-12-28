@@ -24,12 +24,12 @@ fi
 
 if command -v go >/dev/null 2>&1; then
   echo "Building Studio Native Engine..."
-  go build -o gemini-tts-studio ./cmd/server
+  go build -o khmer-reel-studio ./cmd/server
 fi
 
 chmod +x "$DIR/Start Khmer Reel Studio.command" "$DIR/install.sh"
 
 echo ""
 echo "Setup complete!"
-echo "Double-click 'Start Khmer Reel Studio.command' (or run './gemini-tts-studio') to open http://localhost:8787"
+echo "Double-click 'Start Khmer Reel Studio.command' (or run './khmer-reel-studio') to open http://localhost:8787"
 echo "All settings & encrypted keys are configured visually inside the dashboard at /settings (no .env editing needed)."

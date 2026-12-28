@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"gemini-tts-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/db"
 	"os"
 	"strings"
 	"time"

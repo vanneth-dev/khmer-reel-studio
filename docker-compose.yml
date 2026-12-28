@@ -1,7 +1,7 @@
 services:
-  gemini-tts-studio:
+  khmer-reel-studio:
     build: .
-    container_name: gemini-tts-studio
+    container_name: khmer-reel-studio
     restart: unless-stopped
     ports:
       - "127.0.0.1:8787:8787"
@@ -13,7 +13,7 @@ services:
       TTS_HOST: "0.0.0.0"
       TTS_PORT: "8787"
       TTS_STUDIO_ROOT: "/app"
-      TTS_HOST_ROOT: "${TTS_HOST_ROOT:-~/Development/gemini-tts-studio}"
+      TTS_HOST_ROOT: "${TTS_HOST_ROOT:-~/Development/khmer-reel-studio}"
       TTS_OUTPUT_DIR: "/app/studio/audio"
       TTS_VIDEO_DIR: "/app/studio/projects"
       TTS_MEMORY_PATH: "/app/memory.json"
@@ -34,7 +34,7 @@ services:
     container_name: gemini-tts-dashboard
     restart: unless-stopped
     depends_on:
-      gemini-tts-studio:
+      khmer-reel-studio:
         condition: service_healthy
     ports:
       - "127.0.0.1:8788:80"

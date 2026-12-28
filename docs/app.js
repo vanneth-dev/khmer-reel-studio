@@ -13,7 +13,7 @@
     return "http://" + "127.0.0.1:8787";
   })();
 
-  var REPO_SLUG = document.body.getAttribute("data-repo") || "vanneth-dev/gemini-tts-studio";
+  var REPO_SLUG = document.body.getAttribute("data-repo") || "vanneth-dev/khmer-reel-studio";
   var RELEASE_BASE = ["https:", "", "github.com", REPO_SLUG, "releases", "latest"].join("/");
   var DOWNLOADS = {
     macArm64: RELEASE_BASE + "/download/khmer-reel-studio-darwin-arm64.zip",
@@ -62,7 +62,8 @@
       href = DOWNLOADS.linux64;
       btnLabel = lang === "km" ? "ទាញយកសម្រាប់ Linux" : "Download for Linux";
     }
-    var title = lang === "km" ? "កម្មវិធី Desktop Khmer Reel Studio" : "Khmer Reel Studio Desktop App";
+    var title =
+      lang === "km" ? "កម្មវិធី Desktop Khmer Reel Studio" : "Khmer Reel Studio Desktop App";
     var sub =
       lang === "km"
         ? "macOS (Apple Silicon & Intel), Windows និង Linux • ឥតគិតថ្លៃ"
@@ -224,7 +225,9 @@
             '<div class="download-box"><div class="download-box-meta"><strong>Download for macOS</strong><span>Native .app bundle • SHA-256 verified</span></div><div class="download-actions">' +
             downloadButton(DOWNLOADS.macArm64, "Apple Silicon (M1–M4)", true) +
             downloadButton(DOWNLOADS.macIntel, "Intel Mac", false) +
-            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">All releases</a>' +
+            '<a class="dl-link-muted" href="' +
+            DOWNLOADS.allReleases +
+            '" target="_blank" rel="noopener">All releases</a>' +
             "</div></div>" +
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and unzip the macOS release</strong><p>Click a download button above and double-click the zip file to extract <code>Khmer Reel Studio.app</code>.</p></div></li>' +
@@ -237,7 +240,9 @@
             '<div class="os-panel" data-os-panel="win">' +
             '<div class="download-box"><div class="download-box-meta"><strong>Download for Windows</strong><span>Windows 10/11 (64-bit) • Portable .zip</span></div><div class="download-actions">' +
             downloadButton(DOWNLOADS.win64, "Windows (64-bit)", true) +
-            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">All releases</a>' +
+            '<a class="dl-link-muted" href="' +
+            DOWNLOADS.allReleases +
+            '" target="_blank" rel="noopener">All releases</a>' +
             "</div></div>" +
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Windows zip</strong><p>Click <strong>Windows (64-bit)</strong> above, right-click the zip file, and choose <strong>Extract All...</strong> into a folder such as <code>C:\\KhmerReelStudio</code>.</p></div></li>' +
@@ -248,7 +253,9 @@
             '<div class="os-panel" data-os-panel="linux">' +
             '<div class="download-box"><div class="download-box-meta"><strong>Download for Linux</strong><span>Ubuntu / Debian / Arch (x64 .tar.gz)</span></div><div class="download-actions">' +
             downloadButton(DOWNLOADS.linux64, "Linux (x64 .tar.gz)", true) +
-            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">All releases</a>' +
+            '<a class="dl-link-muted" href="' +
+            DOWNLOADS.allReleases +
+            '" target="_blank" rel="noopener">All releases</a>' +
             "</div></div>" +
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Linux archive</strong><p>Click <strong>Linux (x64 .tar.gz)</strong> above and extract the release bundle into your home directory.</p></div></li>' +
@@ -289,7 +296,9 @@
             '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ macOS</strong><span>កម្មវិធី .app • ផ្ទៀងផ្ទាត់ SHA-256</span></div><div class="download-actions">' +
             downloadButton(DOWNLOADS.macArm64, "Apple Silicon (M1–M4)", true) +
             downloadButton(DOWNLOADS.macIntel, "Intel Mac", false) +
-            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
+            '<a class="dl-link-muted" href="' +
+            DOWNLOADS.allReleases +
+            '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
             "</div></div>" +
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ macOS</strong><p>ចុចប៊ូតុងទាញយកខាងលើ រួចចុចពីរដងលើឯកសារ zip ដើម្បីទទួលបាន <code>Khmer Reel Studio.app</code>។</p></div></li>' +
@@ -302,7 +311,9 @@
             '<div class="os-panel" data-os-panel="win">' +
             '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Windows</strong><span>Windows 10/11 (64-bit) • ឯកសារ .zip</span></div><div class="download-actions">' +
             downloadButton(DOWNLOADS.win64, "Windows (64-bit)", true) +
-            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
+            '<a class="dl-link-muted" href="' +
+            DOWNLOADS.allReleases +
+            '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
             "</div></div>" +
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Windows</strong><p>ចុច <strong>Windows (64-bit)</strong> ខាងលើ រួចចុចកណ្ដុរស្ដាំលើឯកសារ zip ហើយជ្រើស <strong>Extract All...</strong> ទៅក្នុងថតដូចជា <code>C:\\KhmerReelStudio</code>។</p></div></li>' +
@@ -313,7 +324,9 @@
             '<div class="os-panel" data-os-panel="linux">' +
             '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Linux</strong><span>Ubuntu / Debian / Arch (x64 .tar.gz)</span></div><div class="download-actions">' +
             downloadButton(DOWNLOADS.linux64, "Linux (x64 .tar.gz)", true) +
-            '<a class="dl-link-muted" href="' + DOWNLOADS.allReleases + '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
+            '<a class="dl-link-muted" href="' +
+            DOWNLOADS.allReleases +
+            '" target="_blank" rel="noopener">គ្រប់កំណែ</a>' +
             "</div></div>" +
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Linux</strong><p>ចុច <strong>Linux (x64 .tar.gz)</strong> ខាងលើ រួចពន្លាកញ្ចប់កម្មវិធីទៅក្នុងថតផ្ទាល់ខ្លួនរបស់អ្នក។</p></div></li>' +

@@ -16,7 +16,7 @@ COPY frontend/embed.go ./frontend/embed.go
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gemini-tts-studio ./cmd/server
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/khmer-reel-studio ./cmd/server
 
 FROM python:3.12-slim-bookworm
 RUN apt-get update \
@@ -25,7 +25,7 @@ RUN apt-get update \
     && pip install --no-cache-dir edge-tts
 
 WORKDIR /app
-COPY --from=builder /out/gemini-tts-studio /usr/local/bin/gemini-tts-studio
+COPY --from=builder /out/khmer-reel-studio /usr/local/bin/khmer-reel-studio
 
 ENV TZ=Asia/Phnom_Penh
 ENV TTS_HOST=0.0.0.0
@@ -41,4 +41,4 @@ EXPOSE 8787
 HEALTHCHECK --interval=2s --timeout=2s --start-period=2s --retries=10 \
     CMD curl -fsS http://127.0.0.1:8787/api/config >/dev/null || exit 1
 
-CMD ["/usr/local/bin/gemini-tts-studio"]
+CMD ["/usr/local/bin/khmer-reel-studio"]

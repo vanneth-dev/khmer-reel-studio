@@ -2,10 +2,10 @@ package video
 
 import (
 	"encoding/json"
-	"gemini-tts-studio/go/internal/config"
-	"gemini-tts-studio/go/internal/geminiauth"
-	"gemini-tts-studio/go/internal/httpjson"
 	"io"
+	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/geminiauth"
+	"khmer-reel-studio/go/internal/httpjson"
 	"net/http"
 	"strings"
 )

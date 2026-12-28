@@ -6,10 +6,10 @@ export PATH="/usr/local/go/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
 
 echo "Starting Khmer Reel Studio..."
 
-if [ ! -x "./gemini-tts-studio" ]; then
+if [ ! -x "./khmer-reel-studio" ]; then
   if command -v go >/dev/null 2>&1; then
     echo "Building native studio binary (first time only)..."
-    go build -o gemini-tts-studio ./cmd/server
+    go build -o khmer-reel-studio ./cmd/server
   else
     echo "Prebuilt binary missing and Go is not installed. Download a release or install Go from https://go.dev/dl/"
     exit 1
@@ -17,7 +17,7 @@ if [ ! -x "./gemini-tts-studio" ]; then
 fi
 
 if ! curl -sf http://localhost:8787/api/settings >/dev/null 2>&1; then
-  nohup ./gemini-tts-studio > studio/studio-server.log 2>&1 &
+  nohup ./khmer-reel-studio > studio/studio-server.log 2>&1 &
   for _ in $(seq 1 30); do
     if curl -sf http://localhost:8787/api/settings >/dev/null 2>&1; then
       break

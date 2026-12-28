@@ -2,8 +2,8 @@ package geminiauth
 
 import (
 	"encoding/json"
-	"gemini-tts-studio/go/internal/httpjson"
 	"io"
+	"khmer-reel-studio/go/internal/httpjson"
 	"net/http"
 	"strings"
 )

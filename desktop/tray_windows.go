@@ -6,8 +6,9 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"khmer-reel-studio/go/pkg/studioapp"
+
 	"fyne.io/systray"
-	"gemini-tts-studio/go/pkg/studioapp"
 )
 
 var windowsTrayRunning atomic.Bool

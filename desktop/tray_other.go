@@ -5,8 +5,9 @@ package main
 import (
 	"sync/atomic"
 
+	"khmer-reel-studio/go/pkg/studioapp"
+
 	"fyne.io/systray"
-	"gemini-tts-studio/go/pkg/studioapp"
 )
 
 var linuxTrayRunning atomic.Bool

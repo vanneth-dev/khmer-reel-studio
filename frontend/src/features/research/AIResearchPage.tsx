@@ -6,25 +6,34 @@ import {
   Bookmark,
   Bot,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clapperboard,
   Clock,
   Copy,
   ExternalLink,
   History,
   Loader2,
+  MessageSquareText,
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import {
+  deleteResearchChatHistory,
   getAutomationState,
+  listResearchChatHistory,
   listResearchTopics,
   researchCambodiaTopics,
   updateResearchTopicStatus,
+  type AIChatHistoryEntry,
   type AutomationRun,
   type ResearchTopicIdea,
 } from "../../shared/api/hub";
+import { useI18n } from "../../shared/i18n/I18nContext";
+import { extractErrorMessage } from "../../shared/types/studio";
 import {
   getGeminiAuthStatus,
   type GeminiAuthAccount,
@@ -73,6 +82,7 @@ function formatICT(iso?: string): string {
 
 export const AIResearchPage: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const initialNiche =
     searchParams.get("niche") ||
@@ -88,16 +98,22 @@ export const AIResearchPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [history, setHistory] = useState<AutomationRun[]>([]);
+  const [chatHistory, setChatHistory] = useState<AIChatHistoryEntry[]>([]);
+  const [sidebarTab, setSidebarTab] = useState<"chats" | "runs">("chats");
+  const [chatSearch, setChatSearch] = useState("");
+  const [expandedChatId, setExpandedChatId] = useState<string | null>(null);
+  const [copiedChatId, setCopiedChatId] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(true);
 
   const loadPersisted = useCallback(async () => {
     setLoadingSaved(true);
     setLoadingHistory(true);
     try {
-      const [topics, state, geminiStatus] = await Promise.all([
+      const [topics, state, geminiStatus, chats] = await Promise.all([
         listResearchTopics().catch(() => [] as ResearchTopicIdea[]),
         getAutomationState().catch(() => null),
         getGeminiAuthStatus().catch(() => null),
+        listResearchChatHistory({ limit: 60 }).catch(() => [] as AIChatHistoryEntry[]),
       ]);
       if (geminiStatus?.accounts?.length) {
         const primary =
@@ -110,6 +126,7 @@ export const AIResearchPage: React.FC = () => {
         setIdeas(topics);
         setSource(topics[0].sourceModel || "sqlite");
       }
+      setChatHistory(chats);
       if (state) {
         setHistory(
           (state.runs ?? []).filter((r) =>
@@ -139,9 +156,10 @@ export const AIResearchPage: React.FC = () => {
         setIdeas((prev) => [...(res.ideas ?? []), ...prev]);
         setSource(res.source || "gemini");
         setStatusFilter("all");
-        const [state, geminiStatus] = await Promise.all([
+        const [state, geminiStatus, chats] = await Promise.all([
           getAutomationState().catch(() => null),
           getGeminiAuthStatus().catch(() => null),
+          listResearchChatHistory({ limit: 60 }).catch(() => [] as AIChatHistoryEntry[]),
         ]);
         if (geminiStatus?.accounts?.length) {
           const primary =
@@ -150,6 +168,7 @@ export const AIResearchPage: React.FC = () => {
             geminiStatus.accounts[0];
           setActiveGeminiAccount(primary ?? null);
         }
+        setChatHistory(chats);
         if (state) {
           setHistory(
             (state.runs ?? []).filter((r) =>
@@ -158,11 +177,9 @@ export const AIResearchPage: React.FC = () => {
           );
         }
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Could not generate Cambodia topic ideas.",
-        );
+        setError(extractErrorMessage(err));
+        const chats = await listResearchChatHistory({ limit: 60 }).catch(() => [] as AIChatHistoryEntry[]);
+        setChatHistory(chats);
       } finally {
         setResearching(false);
       }
@@ -239,6 +256,38 @@ export const AIResearchPage: React.FC = () => {
   );
 
   const recentNiches = useMemo(() => history.slice(0, 10), [history]);
+  const filteredChats = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase();
+    if (!q) return chatHistory;
+    return chatHistory.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        c.prompt.toLowerCase().includes(q) ||
+        c.response.toLowerCase().includes(q) ||
+        c.projectRemark.toLowerCase().includes(q) ||
+        c.sourceModel.toLowerCase().includes(q),
+    );
+  }, [chatHistory, chatSearch]);
+
+  const handleCopyChat = async (entry: AIChatHistoryEntry) => {
+    const text = entry.response || entry.errorMessage || entry.prompt;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedChatId(entry.id);
+      setTimeout(() => setCopiedChatId(null), 1600);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  const handleDeleteChat = async (id: string) => {
+    setChatHistory((prev) => prev.filter((c) => c.id !== id));
+    try {
+      await deleteResearchChatHistory(id);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -357,15 +406,24 @@ export const AIResearchPage: React.FC = () => {
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
-              <div className="flex items-center gap-3 shrink-0">
-                {error.toLowerCase().includes("gemini") && (
-                  <button
-                    type="button"
-                    onClick={() => navigate("/gemini-auth")}
-                    className="h-7 px-2.5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-[11px] font-medium"
-                  >
-                    Open Gemini Auth
-                  </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {(error.toLowerCase().includes("gemini") || error.includes("503")) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/gemini-auth")}
+                      className="h-7 px-2.5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-[11px] font-medium"
+                    >
+                      Open Gemini Auth
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/settings")}
+                      className="h-7 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] text-[11px] font-medium khmer-safe"
+                    >
+                      {t("research.openSettings")}
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -602,19 +660,163 @@ export const AIResearchPage: React.FC = () => {
         </div>
 
         <aside className="lg:col-span-4 studio-card overflow-hidden lg:sticky lg:top-16">
-          <div className="px-4 py-3 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-[var(--studio-muted)]" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-secondary)]">
-                Recent Research Runs
-              </h2>
+          <div className="px-3 py-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-[3px] bg-white border border-[var(--studio-border)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setSidebarTab("chats")}
+                className={`h-6 px-2 rounded-[2px] inline-flex items-center gap-1 text-[11px] font-medium transition-colors khmer-safe ${
+                  sidebarTab === "chats"
+                    ? "bg-[var(--studio-primary)] text-white"
+                    : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+                }`}
+              >
+                <MessageSquareText className="h-3 w-3" />
+                {t("research.chatHistory")} ({chatHistory.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarTab("runs")}
+                className={`h-6 px-2 rounded-[2px] inline-flex items-center gap-1 text-[11px] font-medium transition-colors khmer-safe ${
+                  sidebarTab === "runs"
+                    ? "bg-[var(--studio-primary)] text-white"
+                    : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+                }`}
+              >
+                <History className="h-3 w-3" />
+                {t("research.recentRuns")} ({recentNiches.length})
+              </button>
             </div>
-            <span className="text-[11px] font-mono text-[var(--studio-muted)] tabular-nums">
-              {recentNiches.length}
-            </span>
+            <button
+              type="button"
+              onClick={() => void loadPersisted()}
+              className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-white hover:text-[var(--studio-ink)]"
+              title="Refresh"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingHistory ? "animate-spin" : ""}`} />
+            </button>
           </div>
 
-          {loadingHistory ? (
+          {sidebarTab === "chats" ? (
+            <div>
+              <div className="p-2.5 border-b border-[var(--studio-border)] bg-white">
+                <div className="relative">
+                  <Search className="h-3 w-3 text-[var(--studio-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={chatSearch}
+                    onChange={(e) => setChatSearch(e.target.value)}
+                    placeholder={t("research.searchHistory")}
+                    className="w-full h-7 pl-7 pr-2.5 rounded-[2px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 text-[11px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] khmer-safe"
+                  />
+                </div>
+              </div>
+
+              {loadingHistory ? (
+                <ResearchLoadingPanel mode="history" />
+              ) : filteredChats.length === 0 ? (
+                <div className="p-6 text-xs text-[var(--studio-muted)] text-center khmer-safe">
+                  {t("research.noChatHistory")}
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--studio-border)] max-h-[560px] overflow-y-auto">
+                  {filteredChats.map((entry) => {
+                    const isOpen = expandedChatId === entry.id;
+                    const isErr = entry.status === "error";
+                    return (
+                      <div key={entry.id} className="px-3.5 py-2.5 hover:bg-[var(--studio-surface-subtle)]/60 transition-colors">
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedChatId(isOpen ? null : entry.id)}
+                            className="flex items-start gap-1.5 text-left min-w-0 flex-1"
+                          >
+                            {isOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5 mt-0.5 text-[var(--studio-muted)] shrink-0" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 mt-0.5 text-[var(--studio-muted)] shrink-0" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1 mb-0.5">
+                                <span className="px-1.5 py-0.2 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[9px] font-semibold text-[var(--studio-indigo-ink)]">
+                                  {entry.projectRemark || t("research.projectRemark")}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.2 rounded-[2px] text-[9px] font-semibold uppercase ${
+                                    isErr
+                                      ? "bg-red-50 text-red-700 border border-red-200"
+                                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  }`}
+                                >
+                                  {isErr ? "Error" : "OK"}
+                                </span>
+                              </div>
+                              <div className="text-xs font-medium text-[var(--studio-ink)] line-clamp-2">
+                                {entry.title || "Gemini Chat"}
+                              </div>
+                              <div className="mt-0.5 text-[10px] font-mono text-[var(--studio-muted)] truncate">
+                                {formatICT(entry.createdAt)} ICT · {entry.sourceModel || "Gemini"}
+                              </div>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyChat(entry)}
+                              className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-white hover:text-[var(--studio-ink)]"
+                              title="Copy"
+                            >
+                              {copiedChatId === entry.id ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteChat(entry.id)}
+                              className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-red-50 hover:text-red-600"
+                              title="Delete"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isOpen && (
+                          <div className="mt-2 ml-5 space-y-2 text-[11px]">
+                            <div className="rounded-[2px] bg-slate-50 border border-slate-200 p-2">
+                              <div className="text-[10px] font-semibold uppercase text-slate-500 mb-0.5 khmer-safe">
+                                {t("research.promptLabel")}
+                              </div>
+                              <pre className="whitespace-pre-wrap break-words font-sans text-slate-700 max-h-32 overflow-y-auto">
+                                {entry.prompt}
+                              </pre>
+                            </div>
+                            <div
+                              className={`rounded-[2px] border p-2 ${
+                                isErr
+                                  ? "bg-red-50/70 border-red-200 text-red-800"
+                                  : "bg-white border-slate-200 text-slate-800"
+                              }`}
+                            >
+                              <div className="text-[10px] font-semibold uppercase text-slate-500 mb-0.5 khmer-safe">
+                                {t("research.responseLabel")}
+                              </div>
+                              <pre className="whitespace-pre-wrap break-words font-sans max-h-56 overflow-y-auto">
+                                {isErr ? entry.errorMessage || "Error" : entry.response}
+                              </pre>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : loadingHistory ? (
             <ResearchLoadingPanel mode="history" />
           ) : recentNiches.length === 0 ? (
             <div className="p-6 text-xs text-[var(--studio-muted)] text-center">

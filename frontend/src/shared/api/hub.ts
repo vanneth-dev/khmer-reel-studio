@@ -163,6 +163,20 @@ export interface ResearchTopicIdea {
   researchedAt?: string;
 }
 
+export interface AIChatHistoryEntry {
+  id: string;
+  projectRemark: string;
+  category: string;
+  title: string;
+  prompt: string;
+  response: string;
+  sourceModel: string;
+  accountLabel: string;
+  status: "ok" | "error" | string;
+  errorMessage?: string;
+  createdAt: string;
+}
+
 export interface DashboardSummary {
   connectedPlatforms: number;
   totalDestinations: number;
@@ -479,6 +493,7 @@ export async function researchCambodiaTopics(niche: string): Promise<{
   const { data } = await publicApi.post<{ source: string; ideas: ResearchTopicIdea[] }>(
     "/research/cambodia-topics",
     { niche },
+    { timeout: 240000 },
   );
   return { source: data.source, ideas: data.ideas ?? [] };
 }
@@ -493,6 +508,22 @@ export async function updateResearchTopicStatus(
   status: "new" | "saved" | "used" | "dismissed",
 ): Promise<void> {
   await publicApi.patch(`/research/topics/${encodeURIComponent(id)}`, { status });
+}
+
+export async function listResearchChatHistory(params?: {
+  search?: string;
+  category?: string;
+  limit?: number;
+}): Promise<AIChatHistoryEntry[]> {
+  const { data } = await publicApi.get<{ history: AIChatHistoryEntry[] }>(
+    "/research/chat-history",
+    { params },
+  );
+  return data.history ?? [];
+}
+
+export async function deleteResearchChatHistory(id: string): Promise<void> {
+  await publicApi.delete(`/research/chat-history/${encodeURIComponent(id)}`);
 }
 
 // --- Dashboard Summary & Analytics ---

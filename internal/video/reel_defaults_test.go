@@ -1,7 +1,7 @@
 package video
 
 import (
-	"gemini-tts-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/config"
 	"strings"
 	"testing"
 )

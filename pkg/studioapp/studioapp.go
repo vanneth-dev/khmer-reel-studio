@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/http"
 
-	"gemini-tts-studio/go/frontend"
-	"gemini-tts-studio/go/internal/autostart"
-	"gemini-tts-studio/go/internal/server"
-	"gemini-tts-studio/go/internal/updater"
+	"khmer-reel-studio/go/frontend"
+	"khmer-reel-studio/go/internal/autostart"
+	"khmer-reel-studio/go/internal/server"
+	"khmer-reel-studio/go/internal/updater"
 )
 
 func StartBackground() (*http.Server, http.Handler, string, error) {

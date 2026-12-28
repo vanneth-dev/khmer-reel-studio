@@ -4,14 +4,14 @@ import (
 	"net/http"
 	"sync"
 
-	"gemini-tts-studio/go/internal/config"
-	"gemini-tts-studio/go/internal/crypto"
-	"gemini-tts-studio/go/internal/db"
-	"gemini-tts-studio/go/internal/facebook"
-	"gemini-tts-studio/go/internal/geminiauth"
-	"gemini-tts-studio/go/internal/projects"
-	"gemini-tts-studio/go/internal/video"
-	"gemini-tts-studio/go/internal/youtube"
+	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/crypto"
+	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/facebook"
+	"khmer-reel-studio/go/internal/geminiauth"
+	"khmer-reel-studio/go/internal/projects"
+	"khmer-reel-studio/go/internal/video"
+	"khmer-reel-studio/go/internal/youtube"
 )
 
 type Handler struct {
@@ -115,6 +115,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/research/cambodia-topics", h.handleCambodiaTopicResearch)
 	mux.HandleFunc("GET /api/research/topics", h.handleListResearchTopics)
 	mux.HandleFunc("PATCH /api/research/topics/{id}", h.handleUpdateResearchTopicStatus)
+	mux.HandleFunc("GET /api/research/chat-history", h.handleListAIChatHistory)
+	mux.HandleFunc("DELETE /api/research/chat-history/{id}", h.handleDeleteAIChatHistory)
 
 	mux.HandleFunc("GET /api/dashboard/summary", h.handleDashboardSummary)
 	mux.HandleFunc("GET /api/analytics", h.handleGetAnalytics)

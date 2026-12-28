@@ -1,8 +1,8 @@
 package main
 
 import (
-	"gemini-tts-studio/go/frontend"
-	"gemini-tts-studio/go/internal/server"
+	"khmer-reel-studio/go/frontend"
+	"khmer-reel-studio/go/internal/server"
 )
 
 func main() {

@@ -27,8 +27,8 @@ token.json
 /studio/studio.db*
 
 # Compiled binaries, desktop bundles, updater temp files, caches & logs
-gemini-tts-studio
-gemini-tts-studio.exe
+khmer-reel-studio
+khmer-reel-studio.exe
 /server
 *.exe
 *.exe~

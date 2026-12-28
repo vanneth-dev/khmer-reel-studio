@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gemini-tts-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/config"
 	"os"
 	"os/exec"
 	"strings"

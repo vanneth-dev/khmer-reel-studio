@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"gemini-tts-studio/go/internal/crypto"
-	"gemini-tts-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/crypto"
+	"khmer-reel-studio/go/internal/db"
 )
 
 func TestHubCipherAndSQLite(t *testing.T) {

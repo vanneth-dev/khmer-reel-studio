@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"testing"
 
-	"gemini-tts-studio/go/internal/config"
-	"gemini-tts-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/db"
 )
 
 func TestRawEnvEndpoints(t *testing.T) {

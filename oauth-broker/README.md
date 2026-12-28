@@ -37,5 +37,5 @@ OAUTH_BROKER_URL=https://<your-worker-url>
 Or bake it into release builds with Go ldflags:
 
 ```bash
-go build -ldflags "-X gemini-tts-studio/go/internal/config.DefaultOAuthBrokerURL=https://<your-worker-url>"
+go build -ldflags "-X khmer-reel-studio/go/internal/config.DefaultOAuthBrokerURL=https://<your-worker-url>"
 ```

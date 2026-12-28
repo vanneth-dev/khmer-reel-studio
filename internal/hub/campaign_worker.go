@@ -3,8 +3,8 @@ package hub
 import (
 	"context"
 	"fmt"
-	"gemini-tts-studio/go/internal/captionfmt"
-	"gemini-tts-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/captionfmt"
+	"khmer-reel-studio/go/internal/db"
 	"log"
 	"strings"
 	"sync"

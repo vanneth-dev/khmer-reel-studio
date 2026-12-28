@@ -3,10 +3,10 @@ package hub
 import (
 	"encoding/json"
 	"fmt"
-	"gemini-tts-studio/go/internal/crypto"
-	"gemini-tts-studio/go/internal/db"
-	"gemini-tts-studio/go/internal/httpjson"
 	"io"
+	"khmer-reel-studio/go/internal/crypto"
+	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/httpjson"
 	"net/http"
 	"strings"
 	"time"

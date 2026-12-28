@@ -27,7 +27,22 @@ type SavedResearchTopic struct {
 	ResearchedAt    string   `json:"researchedAt"`
 }
 
-// InitResearchSchema creates the persistent research_topics table in studio/studio.db.
+// AIChatHistoryEntry stores every Gemini Web / AI Topic Research prompt & reply locally in studio/studio.db.
+type AIChatHistoryEntry struct {
+	ID            string `json:"id"`
+	ProjectRemark string `json:"projectRemark"`
+	Category      string `json:"category"` // topic_research | gemini_web | script | other
+	Title         string `json:"title"`
+	Prompt        string `json:"prompt"`
+	Response      string `json:"response"`
+	SourceModel   string `json:"sourceModel"`
+	AccountLabel  string `json:"accountLabel"`
+	Status        string `json:"status"` // ok | error
+	ErrorMessage  string `json:"errorMessage,omitempty"`
+	CreatedAt     string `json:"createdAt"`
+}
+
+// InitResearchSchema creates the persistent research_topics and ai_chat_history tables in studio/studio.db.
 func (db *SocialDB) InitResearchSchema() {
 	if db == nil || !db.ready {
 		return
@@ -54,9 +69,24 @@ CREATE TABLE IF NOT EXISTS research_topics (
 	researched_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_research_topics_time ON research_topics (researched_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_chat_history (
+	id TEXT PRIMARY KEY,
+	project_remark TEXT NOT NULL DEFAULT 'Khmer Reel Studio Project',
+	category TEXT NOT NULL DEFAULT 'gemini_web',
+	title TEXT NOT NULL DEFAULT '',
+	prompt TEXT NOT NULL DEFAULT '',
+	response TEXT NOT NULL DEFAULT '',
+	source_model TEXT NOT NULL DEFAULT '',
+	account_label TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'ok',
+	error_message TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_chat_history_time ON ai_chat_history (created_at DESC);
 `
 	if err := db.execSQL(schema); err != nil {
-		log.Printf("WARN: failed to init research_topics table: %v", err)
+		log.Printf("WARN: failed to init research_topics/ai_chat_history tables: %v", err)
 	}
 }
 
@@ -186,4 +216,90 @@ func (db *SocialDB) UpdateResearchTopicStatus(id, status string) error {
 	return db.execSQL(fmt.Sprintf("UPDATE research_topics SET status = %s WHERE id = %s;", sqlQuote(status), sqlQuote(id)))
 }
 
-// --- HTTP Handlers: Research Topics & Emergency Stop ---
+func (db *SocialDB) InsertAIChatHistory(entry AIChatHistoryEntry) error {
+	if db == nil || !db.ready {
+		return nil
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	if strings.TrimSpace(entry.ID) == "" {
+		entry.ID = NewShortID("chat")
+	}
+	if strings.TrimSpace(entry.ProjectRemark) == "" {
+		entry.ProjectRemark = "Khmer Reel Studio Project"
+	}
+	if strings.TrimSpace(entry.Category) == "" {
+		entry.Category = "gemini_web"
+	}
+	if strings.TrimSpace(entry.Status) == "" {
+		entry.Status = "ok"
+	}
+	if strings.TrimSpace(entry.CreatedAt) == "" {
+		entry.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+
+	sql := fmt.Sprintf(`
+INSERT OR REPLACE INTO ai_chat_history
+(id, project_remark, category, title, prompt, response, source_model, account_label, status, error_message, created_at)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+`,
+		sqlQuote(entry.ID), sqlQuote(entry.ProjectRemark), sqlQuote(entry.Category),
+		sqlQuote(entry.Title), sqlQuote(entry.Prompt), sqlQuote(entry.Response),
+		sqlQuote(entry.SourceModel), sqlQuote(entry.AccountLabel), sqlQuote(entry.Status),
+		sqlQuote(entry.ErrorMessage), sqlQuote(entry.CreatedAt),
+	)
+	return db.execSQL(sql)
+}
+
+func (db *SocialDB) ListAIChatHistory(limit int, category, search string) ([]AIChatHistoryEntry, error) {
+	if db == nil || !db.ready {
+		return []AIChatHistoryEntry{}, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 60
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	clauses := []string{"1=1"}
+	cat := strings.TrimSpace(category)
+	if cat != "" && cat != "all" {
+		clauses = append(clauses, "category = "+sqlQuote(cat))
+	}
+	q := strings.TrimSpace(search)
+	if q != "" {
+		like := sqlQuote("%" + strings.ToLower(q) + "%")
+		clauses = append(clauses, fmt.Sprintf("(LOWER(title) LIKE %s OR LOWER(prompt) LIKE %s OR LOWER(response) LIKE %s OR LOWER(project_remark) LIKE %s)", like, like, like, like))
+	}
+
+	raw, err := db.queryJSON(fmt.Sprintf(`
+		SELECT id, project_remark AS projectRemark, category, title, prompt, response,
+		       source_model AS sourceModel, account_label AS accountLabel,
+		       status, error_message AS errorMessage, created_at AS createdAt
+		FROM ai_chat_history
+		WHERE %s
+		ORDER BY created_at DESC
+		LIMIT %d;
+	`, strings.Join(clauses, " AND "), limit))
+	if err != nil {
+		return nil, err
+	}
+	var rows []AIChatHistoryEntry
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		rows = []AIChatHistoryEntry{}
+	}
+	return rows, nil
+}
+
+func (db *SocialDB) DeleteAIChatHistory(id string) error {
+	if db == nil || !db.ready {
+		return fmt.Errorf("database unavailable")
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	return db.execSQL(fmt.Sprintf("DELETE FROM ai_chat_history WHERE id = %s;", sqlQuote(strings.TrimSpace(id))))
+}

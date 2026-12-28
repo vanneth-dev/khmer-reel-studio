@@ -10,7 +10,7 @@ import (
 )
 
 // DefaultOAuthBrokerURL can be baked into release binaries via:
-// -ldflags "-X gemini-tts-studio/go/internal/config.DefaultOAuthBrokerURL=https://auth.example.com"
+// -ldflags "-X khmer-reel-studio/go/internal/config.DefaultOAuthBrokerURL=https://auth.example.com"
 var DefaultOAuthBrokerURL = ""
 
 // AppConfig centralizes all endpoints, models, voices, presets, and runtime settings.

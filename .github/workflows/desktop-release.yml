@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           export PATH="$HOME/go/bin:$PATH"
-          wails build -skipbindings -clean -s -platform "${{ matrix.platform }}" -ldflags "-s -w -X gemini-tts-studio/go/internal/updater.Version=${{ steps.ver.outputs.TAG }}"
+          wails build -skipbindings -clean -s -platform "${{ matrix.platform }}" -ldflags "-s -w -X khmer-reel-studio/go/internal/updater.Version=${{ steps.ver.outputs.TAG }}"
 
       - name: Package macOS Bundle
         if: runner.os == 'macOS'

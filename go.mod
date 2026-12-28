@@ -1,4 +1,4 @@
-module gemini-tts-studio/go
+module khmer-reel-studio/go
 
 go 1.27
 

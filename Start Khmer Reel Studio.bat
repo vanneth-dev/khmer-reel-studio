@@ -8,9 +8,9 @@ if exist "Khmer Reel Studio.exe" (
   start "" "Khmer Reel Studio.exe"
   exit /b 0
 )
-if exist "gemini-tts-studio.exe" (
+if exist "khmer-reel-studio.exe" (
   start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:8787"
-  gemini-tts-studio.exe
+  khmer-reel-studio.exe
   pause
   exit /b 0
 )

@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"gemini-tts-studio/go/internal/autostart"
-	"gemini-tts-studio/go/internal/config"
-	"gemini-tts-studio/go/internal/crypto"
-	"gemini-tts-studio/go/internal/db"
-	"gemini-tts-studio/go/internal/deps"
-	"gemini-tts-studio/go/internal/geminiauth"
-	"gemini-tts-studio/go/internal/httpjson"
-	"gemini-tts-studio/go/internal/updater"
+	"khmer-reel-studio/go/internal/autostart"
+	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/crypto"
+	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/deps"
+	"khmer-reel-studio/go/internal/geminiauth"
+	"khmer-reel-studio/go/internal/httpjson"
+	"khmer-reel-studio/go/internal/updater"
 )
 
 type settingSpec struct {
