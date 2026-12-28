@@ -206,9 +206,7 @@ func (a *DesktopApp) forceQuit() {
 	a.quitOnce.Do(func() {
 		stopTray()
 		if a.httpSrv != nil {
-			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			_ = a.httpSrv.Shutdown(shutCtx)
-			cancel()
+			_ = a.httpSrv.Close()
 		}
 		os.Exit(0)
 	})

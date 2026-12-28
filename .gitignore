@@ -71,6 +71,7 @@ node_modules/
 /studio/config.json
 /studio/settings.json
 /studio/gemini-auth/
+/studio/tiktok-auth/
 *.tsbuildinfo
 /studio/audio/
 /studio/raw-videos/
