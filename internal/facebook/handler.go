@@ -268,19 +268,6 @@ func (h *Handler) uploadFacebookVideoThumbnail(ctx context.Context, videoID, tok
 	return nil
 }
 
-func (h *Handler) postFacebookComment(ctx context.Context, objectID, token, message string) (string, error) {
-	endpoint := fmt.Sprintf("%s/%s/comments", h.fbGraphRoot(), url.PathEscape(objectID))
-	data, _, err := h.fbDoJSON(ctx, http.MethodPost, endpoint, map[string]any{
-		"message":      message,
-		"access_token": token,
-	})
-	if err != nil {
-		return "", err
-	}
-	commentID, _ := data["id"].(string)
-	return commentID, nil
-}
-
 func (h *Handler) handleFacebookConfig(w http.ResponseWriter, r *http.Request) {
 	root := h.fbGraphRoot()
 	pageID, token := h.resolveFacebookCreds(r, "", "")

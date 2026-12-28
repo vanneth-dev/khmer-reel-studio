@@ -170,13 +170,14 @@ func readTestWSFrame(r *bufio.Reader) ([]byte, error) {
 	}
 	masked := (head[1] & 0x80) != 0
 	length := uint64(head[1] & 0x7F)
-	if length == 126 {
+	switch length {
+	case 126:
 		ext := make([]byte, 2)
 		if _, err := io.ReadFull(r, ext); err != nil {
 			return nil, err
 		}
 		length = uint64(binary.BigEndian.Uint16(ext))
-	} else if length == 127 {
+	case 127:
 		ext := make([]byte, 8)
 		if _, err := io.ReadFull(r, ext); err != nil {
 			return nil, err

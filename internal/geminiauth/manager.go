@@ -1128,9 +1128,10 @@ func (m *Manager) finishLogin(id, status, output, errMsg, errorCode string) {
 	defer m.mu.Unlock()
 	if s, ok := m.loginSessions[id]; ok {
 		s.Status = status
-		if status == "authenticated" {
+		switch status {
+		case "authenticated":
 			s.Stage = "authenticated"
-		} else if status == "error" {
+		case "error":
 			s.Stage = "error"
 		}
 		if output != "" {
