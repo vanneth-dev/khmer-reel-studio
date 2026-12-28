@@ -131,6 +131,7 @@ func hasStudioMarkers(dir string) bool {
 
 func (a *DesktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
+	applyWindowsTaskbarIcon("Khmer Reel Studio")
 	a.startTray(a.showWindow, a.checkAndNotifyUpdate, a.forceQuit)
 
 	go func() {
