@@ -36,6 +36,8 @@ export interface UpdateInfo {
   currentVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  mode?: "git" | "release";
+  behindCount?: number;
   releaseName?: string;
   releaseNotes?: string;
   releaseUrl?: string;

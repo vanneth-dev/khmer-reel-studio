@@ -283,7 +283,7 @@ func (h *Handler) handleAutoStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
-	info := updater.Check(r.Context())
+	info := updater.CheckForRoot(r.Context(), h.cfg.StudioRoot)
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":     info.Error == "",
 		"update": info,

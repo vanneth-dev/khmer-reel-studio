@@ -46,6 +46,8 @@ type UpdateInfo struct {
 	CurrentVersion  string `json:"currentVersion"`
 	LatestVersion   string `json:"latestVersion"`
 	UpdateAvailable bool   `json:"updateAvailable"`
+	Mode            string `json:"mode,omitempty"`
+	BehindCount     int    `json:"behindCount,omitempty"`
 	ReleaseName     string `json:"releaseName"`
 	ReleaseNotes    string `json:"releaseNotes"`
 	ReleaseURL      string `json:"releaseUrl"`
@@ -79,8 +81,89 @@ type PendingUpdateState struct {
 }
 
 func Check(ctx context.Context) UpdateInfo {
+	return CheckForRoot(ctx, "")
+}
+
+func CheckForRoot(ctx context.Context, studioRoot string) UpdateInfo {
+	if isGitRepo(studioRoot) {
+		return checkGitUpdate(ctx, studioRoot)
+	}
+	return checkGitHubRelease(ctx)
+}
+
+func isGitRepo(root string) bool {
+	if strings.TrimSpace(root) == "" {
+		return false
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(root, ".git"))
+	return err == nil
+}
+
+func runGitCmd(ctx context.Context, dir string, args ...string) (string, error) {
+	c := exec.CommandContext(ctx, "git", args...)
+	c.Dir = dir
+	out, err := c.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func checkGitUpdate(ctx context.Context, root string) UpdateInfo {
 	info := UpdateInfo{
 		CurrentVersion: Version,
+		Mode:           "git",
+		Platform:       runtime.GOOS + "-" + runtime.GOARCH,
+		CheckedAt:      time.Now().UTC().Format(time.RFC3339),
+		ReleaseURL:     fmt.Sprintf("https://github.com/%s/%s/commits/main", RepoOwner, RepoName),
+	}
+
+	gitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	localSHA, err := runGitCmd(gitCtx, root, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		info.Error = "Could not read local Git commit: " + err.Error()
+		return info
+	}
+	info.CurrentVersion = localSHA
+
+	branch, err := runGitCmd(gitCtx, root, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil || branch == "" || branch == "HEAD" {
+		branch = "main"
+	}
+
+	if _, fetchErr := runGitCmd(gitCtx, root, "fetch", "--quiet", "origin", branch); fetchErr != nil {
+		info.Error = "Could not fetch updates from Git origin: " + fetchErr.Error()
+		return info
+	}
+
+	upstream := "origin/" + branch
+	remoteSHA, err := runGitCmd(gitCtx, root, "rev-parse", "--short", upstream)
+	if err != nil {
+		info.LatestVersion = localSHA
+		return info
+	}
+	info.LatestVersion = remoteSHA
+
+	behindStr, err := runGitCmd(gitCtx, root, "rev-list", "--count", "HEAD.."+upstream)
+	if err == nil {
+		info.BehindCount, _ = strconv.Atoi(strings.TrimSpace(behindStr))
+	}
+	info.UpdateAvailable = info.BehindCount > 0
+	if info.UpdateAvailable {
+		info.ReleaseName = fmt.Sprintf("%d new commit(s) on %s", info.BehindCount, upstream)
+		if notes, nErr := runGitCmd(gitCtx, root, "log", "--oneline", "-n", "5", "HEAD.."+upstream); nErr == nil {
+			info.ReleaseNotes = notes
+		}
+	}
+	return info
+}
+
+func checkGitHubRelease(ctx context.Context) UpdateInfo {
+	info := UpdateInfo{
+		CurrentVersion: Version,
+		Mode:           "release",
 		Platform:       runtime.GOOS + "-" + runtime.GOARCH,
 		CheckedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
@@ -93,6 +176,11 @@ func Check(ctx context.Context) UpdateInfo {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "Khmer-Reel-Studio-Updater/"+Version)
+	if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	} else if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
@@ -106,6 +194,9 @@ func Check(ctx context.Context) UpdateInfo {
 		info.LatestVersion = Version
 		info.ReleaseURL = fmt.Sprintf("https://github.com/%s/%s/releases", RepoOwner, RepoName)
 		return info
+	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return checkGitHubReleaseWebFallback(ctx, info)
 	}
 	if resp.StatusCode != http.StatusOK {
 		info.Error = fmt.Sprintf("GitHub API returned HTTP %d", resp.StatusCode)
@@ -135,11 +226,54 @@ func Check(ctx context.Context) UpdateInfo {
 	return info
 }
 
+// checkGitHubReleaseWebFallback resolves the latest release tag via github.com redirect
+// when api.github.com returns HTTP 403/429 (unauthenticated rate limit).
+func checkGitHubReleaseWebFallback(ctx context.Context, info UpdateInfo) UpdateInfo {
+	webURL := fmt.Sprintf("https://github.com/%s/%s/releases/latest", RepoOwner, RepoName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, webURL, nil)
+	if err != nil {
+		info.Error = err.Error()
+		return info
+	}
+	req.Header.Set("User-Agent", "Khmer-Reel-Studio-Updater/"+Version)
+
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		info.Error = "Unable to reach GitHub Releases: " + err.Error()
+		return info
+	}
+	defer resp.Body.Close()
+
+	loc := strings.TrimSpace(resp.Header.Get("Location"))
+	if idx := strings.LastIndex(loc, "/releases/tag/"); idx >= 0 {
+		tag := strings.TrimSpace(loc[idx+len("/releases/tag/"):])
+		info.LatestVersion = tag
+		info.ReleaseURL = loc
+		info.UpdateAvailable = isNewerVersion(tag, Version)
+		return info
+	}
+
+	// No published releases yet or non-tag redirect — treat as up to date without error.
+	info.LatestVersion = Version
+	info.ReleaseURL = fmt.Sprintf("https://github.com/%s/%s/releases", RepoOwner, RepoName)
+	info.UpdateAvailable = false
+	return info
+}
+
 func Apply(ctx context.Context) (ApplyResult, error) {
 	return ApplyWithBackup(ctx, "")
 }
 
 func ApplyWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error) {
+	if isGitRepo(studioRoot) {
+		return applyGitUpdateWithBackup(ctx, studioRoot)
+	}
 	info := Check(ctx)
 	if info.Error != "" {
 		return ApplyResult{}, errors.New(info.Error)
@@ -221,6 +355,131 @@ func ApplyWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error
 		BackupZip:      backupZip,
 		RestartPending: true,
 		Message:        fmt.Sprintf("Data backed up and updated to %s. Restarting Khmer Reel Studio...", info.LatestVersion),
+	}, nil
+}
+
+func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error) {
+	info := checkGitUpdate(ctx, studioRoot)
+	if info.Error != "" {
+		return ApplyResult{}, errors.New(info.Error)
+	}
+	if !info.UpdateAvailable {
+		return ApplyResult{
+			Updated:    false,
+			Previous:   info.CurrentVersion,
+			NewVersion: info.LatestVersion,
+			Message:    fmt.Sprintf("You are already on the latest version (%s).", info.CurrentVersion),
+		}, nil
+	}
+
+	backupZip := ""
+	if zp, bErr := BackupStudioData(studioRoot); bErr == nil {
+		backupZip = zp
+	}
+
+	if out, err := runGitCmd(ctx, studioRoot, "pull", "--ff-only"); err != nil {
+		return ApplyResult{}, fmt.Errorf("git pull failed (%s): please commit or stash local changes first", strings.TrimSpace(out))
+	}
+
+	newSHA, _ := runGitCmd(ctx, studioRoot, "rev-parse", "--short", "HEAD")
+	if newSHA == "" {
+		newSHA = info.LatestVersion
+	}
+
+	// Rebuild frontend bundle if npm + node_modules exist
+	feDir := filepath.Join(studioRoot, "frontend")
+	if _, err := os.Stat(filepath.Join(feDir, "node_modules")); err == nil {
+		if npmBin, nErr := exec.LookPath("npm"); nErr == nil {
+			feCmd := exec.CommandContext(ctx, npmBin, "run", "build")
+			feCmd.Dir = feDir
+			_ = feCmd.Run()
+		}
+	}
+
+	// Rebuild Go binary if go toolchain is available
+	goBin, goErr := exec.LookPath("go")
+	if goErr != nil {
+		return ApplyResult{
+			Updated:        true,
+			Previous:       info.CurrentVersion,
+			NewVersion:     newSHA,
+			BackupZip:      backupZip,
+			RestartPending: false,
+			Message:        fmt.Sprintf("Pulled latest code (%s → %s). Go is not in PATH to auto-rebuild.", info.CurrentVersion, newSHA),
+		}, nil
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	if resolved, rErr := filepath.EvalSymlinks(exePath); rErr == nil {
+		exePath = resolved
+	}
+
+	tmpDir, err := os.MkdirTemp("", "khmer-reel-rebuild-*")
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	binName := "khmer-reel-studio"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	builtBin := filepath.Join(tmpDir, binName)
+
+	buildCmd := exec.CommandContext(ctx, goBin, "build", "-o", builtBin, "./cmd/server")
+	buildCmd.Dir = studioRoot
+	if strings.Contains(strings.ToLower(filepath.Base(exePath)), "desktop") {
+		desktopDir := filepath.Join(studioRoot, "desktop")
+		if _, sErr := os.Stat(filepath.Join(desktopDir, "go.mod")); sErr == nil {
+			buildCmd = exec.CommandContext(ctx, goBin, "build", "-tags", "desktop,production", "-o", builtBin, ".")
+			buildCmd.Dir = desktopDir
+		}
+	}
+	if out, bErr := buildCmd.CombinedOutput(); bErr != nil {
+		return ApplyResult{}, fmt.Errorf("pulled %s but rebuild failed: %s", newSHA, strings.TrimSpace(string(out)))
+	}
+
+	// If running via `go run` (temporary go-build binary), don't replace temp binary
+	if strings.Contains(exePath, "go-build") {
+		return ApplyResult{
+			Updated:        true,
+			Previous:       info.CurrentVersion,
+			NewVersion:     newSHA,
+			BackupZip:      backupZip,
+			RestartPending: false,
+			Message:        fmt.Sprintf("Backed up data, pulled %s → %s, and verified rebuild. Restart your dev server to use it.", info.CurrentVersion, newSHA),
+		}, nil
+	}
+
+	if err := replaceExecutable(exePath, builtBin); err != nil {
+		return ApplyResult{}, fmt.Errorf("rebuilt %s but failed to replace binary: %w", newSHA, err)
+	}
+
+	_ = writePendingUpdate(studioRoot, PendingUpdateState{
+		PreviousVersion:  info.CurrentVersion,
+		NewVersion:       newSHA,
+		BackupZip:        backupZip,
+		BinaryPath:       exePath,
+		BinaryBackupPath: exePath + ".old",
+		CreatedAt:        time.Now().UTC().Format(time.RFC3339),
+		Attempts:         0,
+	})
+
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		relaunchSelf(exePath)
+	}()
+
+	return ApplyResult{
+		Updated:        true,
+		Previous:       info.CurrentVersion,
+		NewVersion:     newSHA,
+		BackupZip:      backupZip,
+		RestartPending: true,
+		Message:        fmt.Sprintf("Backed up data, pulled %s → %s, rebuilt, and restarting Khmer Reel Studio...", info.CurrentVersion, newSHA),
 	}, nil
 }
 
