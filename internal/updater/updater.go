@@ -484,7 +484,7 @@ func findBinaryInDir(root string) (string, error) {
 			best = path
 			return filepath.SkipAll
 		}
-		if name == "khmer-reel-studio" || name == "khmer-reel-studio" || name == "khmer reel studio" {
+		if name == "khmer-reel-studio" || name == "khmer reel studio" {
 			best = path
 			return filepath.SkipAll
 		}

@@ -40,7 +40,8 @@ func TestResearchAPIFallbackAndChatHistory(t *testing.T) {
 	var cfg config.AppConfig
 	cfg.GeminiBaseURL = mockGemini.URL
 	cfg.APIKeys = []string{"test-gemini-key"}
-	_, mux := newTestChannelHub(t, cfg)
+	h, mux := newTestChannelHub(t, cfg)
+	h.socialDB.InitResearchSchema()
 
 	req := httptest.NewRequest(http.MethodPost, "/api/research/cambodia-topics", bytes.NewBufferString(`{"niche":"Khmer AI Tips"}`))
 	rec := httptest.NewRecorder()
