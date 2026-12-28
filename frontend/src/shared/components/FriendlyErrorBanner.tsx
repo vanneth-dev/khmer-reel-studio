@@ -101,7 +101,7 @@ export const FriendlyErrorBanner: React.FC<FriendlyErrorBannerProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
-  const [showDetails, setShowDetails] = useState(true);
+  const [showDetails, setShowDetails] = useState(false);
 
   const resolvedError = (rawError ?? error ?? "").trim();
   if (!resolvedError) return null;

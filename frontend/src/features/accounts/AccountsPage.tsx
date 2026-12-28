@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { extractErrorMessage } from "../../shared/types/studio";
+import { ChannelConnectGrid } from "../../shared/components/ChannelConnectGrid";
 import {
   SafeDeleteModal,
   type SafeDeleteTarget,
@@ -408,6 +409,8 @@ export const AccountsPage: React.FC = () => {
           </button>
         </div>
       </header>
+
+      <ChannelConnectGrid onChanged={() => void loadAll()} />
 
       <div className="studio-card grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--studio-border)] overflow-hidden">
         <article className="p-4">

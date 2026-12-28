@@ -170,6 +170,25 @@ func resolveRequestedChromeProfile(requested string, profiles []ChromeProfile) *
 	return nil
 }
 
+// shouldSeedExternalChromeProfile reports whether copying an existing Chrome
+// profile into an isolated studio profile is safe on the given OS.
+// On Windows, Chrome locks Network/Cookies and uses DPAPI/App-Bound encryption
+// tied to Local State, so copying external profile files breaks isolated launch.
+func shouldSeedExternalChromeProfile(goos string) bool {
+	return goos != "windows"
+}
+
+// cleanStaleProfileLocks removes leftover Chromium singleton lock files in an
+// isolated studio profile directory before launching a fresh browser instance.
+func cleanStaleProfileLocks(profileDir string) {
+	if strings.TrimSpace(profileDir) == "" {
+		return
+	}
+	for _, name := range []string{"SingletonLock", "SingletonSocket", "SingletonCookie", "lockfile"} {
+		_ = os.Remove(filepath.Join(profileDir, name))
+	}
+}
+
 // seedProfileFromChrome copies lightweight session/cookie files from an existing
 // Chrome profile into our isolated studio profile directory so the sign-in window
 // opens already signed in while still supporting CDP remote debugging alongside

@@ -7,7 +7,7 @@ import {
   ExternalLink,
   Globe,
   Loader2,
-  Play,
+  Monitor,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -22,12 +22,17 @@ import {
   type AppSettingsResponse,
 } from "../../features/settings/api";
 import {
+  cancelGeminiLogin,
   createGeminiAccount,
   getGeminiAuthStatus,
   getGeminiLoginStatus,
+  openGeminiDefaultBrowser,
   startGeminiLogin,
   type GeminiAuthStatus,
+  type GeminiLoginSession,
 } from "../../features/gemini-auth/api";
+import { SignInProgressCard } from "../../features/gemini-auth/SignInProgressCard";
+import { ChannelConnectGrid } from "./ChannelConnectGrid";
 import { FriendlyErrorBanner } from "./FriendlyErrorBanner";
 
 interface SetupWizardModalProps {
@@ -49,6 +54,8 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
   const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [activeLoginAccountId, setActiveLoginAccountId] = useState<string | null>(null);
+  const [activeSession, setActiveSession] = useState<GeminiLoginSession | null>(null);
+  const [lastLoginMode, setLastLoginMode] = useState<"chrome" | "desktop">("chrome");
   const [testingTarget, setTestingTarget] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{
     target: string;
@@ -58,8 +65,6 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
   } | null>(null);
   const [errorText, setErrorText] = useState("");
 
-  const [fbPageId, setFbPageId] = useState("");
-  const [fbPageToken, setFbPageToken] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [showAdvancedApiKey, setShowAdvancedApiKey] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -73,7 +78,6 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
       ]);
       setSettings(s);
       setGeminiStatus(g);
-      setFbPageId(s.values.facebook_page_id || "");
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : "Failed to load setup state");
     } finally {
@@ -87,6 +91,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
       setErrorText("");
       setTestResult(null);
       setActiveLoginAccountId(null);
+      setActiveSession(null);
       void loadState();
     }
   }, [open, loadState]);
@@ -96,22 +101,12 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
     const timer = window.setInterval(async () => {
       try {
         const res = await getGeminiLoginStatus(activeLoginAccountId);
-        if (res.session && res.session.status !== "waiting_browser") {
-          window.clearInterval(timer);
-          setActiveLoginAccountId(null);
-          await loadState();
-          if (res.session.status === "authenticated") {
-            setTestResult({
-              target: "gemini_web",
-              ok: true,
-              message: res.session.output || "Gemini connected!",
-            });
-          } else if (res.session.error) {
-            setTestResult({
-              target: "gemini_web",
-              ok: false,
-              message: res.session.error,
-            });
+        if (res.session) {
+          setActiveSession(res.session);
+          if (res.session.status !== "waiting_browser") {
+            window.clearInterval(timer);
+            setActiveLoginAccountId(null);
+            await loadState();
           }
         } else if (res.account && (res.account.status === "healthy" || res.account.status === "expiring")) {
           window.clearInterval(timer);
@@ -122,7 +117,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
         window.clearInterval(timer);
         setActiveLoginAccountId(null);
       }
-    }, 1500);
+    }, 1200);
     return () => window.clearInterval(timer);
   }, [open, activeLoginAccountId, loadState]);
 
@@ -153,22 +148,47 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
     }
   };
 
-  const handleOneClickSignIn = async () => {
+  const handleOneClickSignIn = async (mode: "chrome" | "desktop" = "chrome") => {
     setSigningIn(true);
+    setLastLoginMode(mode);
     setErrorText("");
     setTestResult(null);
+    setActiveSession(null);
     try {
       let accountId = primaryAccount?.id || "";
       if (!accountId) {
         const created = await createGeminiAccount("Main Gemini Pro", true);
         accountId = created.id;
       }
-      await startGeminiLogin(accountId);
+      const sess = await startGeminiLogin(accountId, { mode });
+      setActiveSession(sess);
       setActiveLoginAccountId(accountId);
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : "Could not launch browser sign-in");
+      setErrorText(err instanceof Error ? err.message : "Could not open sign-in window");
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleCancelSignIn = async () => {
+    const id = activeLoginAccountId || activeSession?.accountId;
+    if (id) {
+      await cancelGeminiLogin(id).catch(() => {});
+    }
+    setActiveLoginAccountId(null);
+    setActiveSession(null);
+  };
+
+  const handleOpenDefaultBrowser = async () => {
+    try {
+      await openGeminiDefaultBrowser();
+      setTestResult({
+        target: "gemini_web",
+        ok: true,
+        message: t("gemini.defaultBrowserHint"),
+      });
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : "Could not open default browser");
     }
   };
 
@@ -182,10 +202,6 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
       const overrides: Record<string, string> = {};
       if (target === "gemini_api_key" && geminiApiKey.trim()) {
         overrides.gemini_api_key = geminiApiKey.trim();
-      }
-      if (target === "facebook") {
-        if (fbPageId.trim()) overrides.facebook_page_id = fbPageId.trim();
-        if (fbPageToken.trim()) overrides.facebook_page_token = fbPageToken.trim();
       }
       const res = await testSettingsConnection(target, overrides);
       setTestResult({
@@ -217,8 +233,6 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
         timezone: settings?.values.timezone || "Asia/Phnom_Penh",
       };
       if (geminiApiKey.trim()) values.gemini_api_key = geminiApiKey.trim();
-      if (fbPageId.trim()) values.facebook_page_id = fbPageId.trim();
-      if (fbPageToken.trim()) values.facebook_page_token = fbPageToken.trim();
       await saveAppSettings({ values });
       onCompleted?.();
       onClose();
@@ -469,21 +483,22 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
           {step === 3 && (
             <div className="space-y-4">
               <div className="rounded-[3px] border border-slate-200 p-4 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-[14px] font-semibold text-slate-900 khmer-safe">
-                      {lang === "km"
-                        ? "ភ្ជាប់គណនី Google របស់អ្នក"
-                        : "Connect your Google Account"}
+                      {t("gemini.title")}
                     </h3>
                     <p className="text-[12px] text-slate-500 khmer-safe mt-0.5">
-                      {lang === "km"
-                        ? "ចុចប៊ូតុងខាងក្រោមដើម្បីបើក Chrome និងចូលគណនី Google Gemini របស់អ្នក។"
-                        : "Click below to open Chrome and sign in to Google Gemini. Once signed in, come right back here."}
+                      {t("gemini.subtitle")}
                     </p>
+                    {readiness?.geminiReady && primaryAccount?.email && (
+                      <p className="text-[12px] font-medium text-emerald-700 mt-1">
+                        {primaryAccount.email}
+                      </p>
+                    )}
                   </div>
                   <span
-                    className={`inline-flex items-center gap-1.5 text-[12px] font-medium ${
+                    className={`inline-flex items-center gap-1.5 text-[12px] font-medium shrink-0 ${
                       readiness?.geminiReady ? "text-emerald-700" : "text-amber-700"
                     }`}
                   >
@@ -497,44 +512,58 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                       : t("status.notConnected")}
                   </span>
                 </div>
+
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void handleOneClickSignIn()}
+                    onClick={() => void handleOneClickSignIn("chrome")}
                     disabled={signingIn || Boolean(activeLoginAccountId)}
-                    className="inline-flex items-center gap-2 bg-[#4F46E5] px-4 py-2.5 text-[13px] font-medium text-white hover:bg-indigo-700 disabled:opacity-60 rounded-[3px]"
+                    className="inline-flex items-center gap-2 bg-[#4F46E5] px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-700 disabled:opacity-60 rounded-[3px]"
                   >
-                    {signingIn || activeLoginAccountId ? (
+                    {signingIn && lastLoginMode === "chrome" ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <ExternalLink className="h-4 w-4" />
                     )}
                     <span className="khmer-safe">
-                      {activeLoginAccountId
-                        ? lang === "km"
-                          ? "កំពុងរង់ចាំការចូលគណនីក្នុង Chrome..."
-                          : "Waiting for Chrome sign-in..."
-                        : lang === "km"
-                          ? "ចូលគណនី Google"
-                          : "Sign in with Google"}
+                      {t("gemini.signInChrome")}
+                      {geminiStatus?.browserName ? ` (${geminiStatus.browserName})` : ""}
                     </span>
                   </button>
-                  {activeLoginAccountId && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveLoginAccountId(null)}
-                      className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-[12px] font-medium text-slate-600 hover:bg-slate-50 rounded-[3px]"
-                    >
-                      <span className="khmer-safe">{lang === "km" ? "បោះបង់" : "Cancel"}</span>
-                    </button>
-                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void handleOneClickSignIn("desktop")}
+                    disabled={signingIn || Boolean(activeLoginAccountId)}
+                    className="inline-flex items-center gap-2 border border-slate-300 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 rounded-[3px]"
+                  >
+                    {signingIn && lastLoginMode === "desktop" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Monitor className="h-4 w-4 text-[#4F46E5]" />
+                    )}
+                    <span className="khmer-safe">{t("gemini.signInDesktop")}</span>
+                    {(geminiStatus?.desktopAppInstalled || geminiStatus?.desktopAppRunning) && (
+                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    )}
+                  </button>
                 </div>
-                {activeLoginAccountId && (
-                  <p className="text-[12px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-[2px] px-3 py-2 khmer-safe">
-                    {lang === "km"
-                      ? "ផ្ទាំង Chrome បានបើកហើយ — សូមចូលគណនី Google របស់អ្នកក្នុងផ្ទាំងនោះ ហើយវានឹងភ្ជាប់ដោយស្វ័យប្រវត្តិ។"
-                      : "Chrome sign-in window opened — finish signing into your Google account in the browser window and this screen will connect automatically."}
+
+                {(geminiStatus?.desktopAppInstalled || geminiStatus?.desktopAppRunning) && (
+                  <p className="text-[11px] text-emerald-700 khmer-safe">
+                    {geminiStatus.desktopAppRunning
+                      ? `${t("gemini.desktopDetected")} · ${t("gemini.desktopRunning")}`
+                      : t("gemini.desktopDetected")}
                   </p>
+                )}
+
+                {activeSession && (
+                  <SignInProgressCard
+                    session={activeSession}
+                    onCancel={() => void handleCancelSignIn()}
+                    onRetry={() => void handleOneClickSignIn(lastLoginMode)}
+                    onOpenDefaultBrowser={() => void handleOpenDefaultBrowser()}
+                  />
                 )}
               </div>
 
@@ -546,11 +575,11 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                 >
                   {showAdvancedApiKey
                     ? lang === "km"
-                      ? "▾ លាក់ជម្រើស API Key"
-                      : "▾ Hide API Key option"
+                      ? "▾ លាក់ការកំណត់កម្រិតខ្ពស់"
+                      : "▾ Hide Advanced"
                     : lang === "km"
-                      ? "▸ ជម្រើសបន្ថែម៖ ប្រើ Gemini API Key ជំនួសវិញ"
-                      : "▸ Advanced: Use a Gemini API Key instead"}
+                      ? "▸ ការកំណត់កម្រិតខ្ពស់ (ជម្រើសបន្ថែម)"
+                      : "▸ Advanced (Optional)"}
                 </button>
                 {showAdvancedApiKey && (
                   <div className="mt-2.5 flex gap-2">
@@ -604,64 +633,13 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
           )}
 
           {step === 4 && (
-            <div className="space-y-4">
-              <p className="text-[13px] text-slate-600 khmer-safe">
+            <div className="space-y-3">
+              <p className="text-[12px] text-slate-600 khmer-safe">
                 {lang === "km"
-                  ? "ជំហាននេះជាជម្រើសបន្ថែម។ អ្នកអាចរំលងវាឥឡូវនេះ ហើយភ្ជាប់ Facebook ឬ YouTube ពេលក្រោយក្នុងទំព័រការកំណត់។"
-                  : "This step is optional. You can skip it now and connect Facebook or YouTube later in Settings."}
+                  ? "ជំហាននេះជាជម្រើសបន្ថែម។ អ្នកអាចភ្ជាប់ឆានែលឥឡូវនេះដោយ ១ ចុច ឬរំលងវាសិនហើយភ្ជាប់ពេលក្រោយ។"
+                  : "This step is optional. Connect any channel in 1 click now, or skip and connect later in Channels."}
               </p>
-
-              <div className="rounded-[3px] border border-slate-200 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-semibold text-slate-900">
-                    Facebook Page
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleTest("facebook")}
-                    disabled={testingTarget === "facebook"}
-                    className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-2.5 py-1 text-[12px] font-medium text-slate-700 hover:bg-slate-50 rounded-[2px]"
-                  >
-                    {testingTarget === "facebook" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" />
-                    )}
-                    <span className="khmer-safe">{t("wizard.testConnection")}</span>
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    value={fbPageId}
-                    onChange={(e) => setFbPageId(e.target.value)}
-                    placeholder="Facebook Page ID"
-                    className="border border-slate-300 bg-white px-3 py-1.5 text-[12px] rounded-[2px] focus:border-[#4F46E5] focus:outline-none"
-                  />
-                  <input
-                    type="password"
-                    value={fbPageToken}
-                    onChange={(e) => setFbPageToken(e.target.value)}
-                    placeholder={
-                      settings?.secretsSet?.facebook_page_token
-                        ? settings.maskedSecrets.facebook_page_token
-                        : "Page Access Token"
-                    }
-                    className="border border-slate-300 bg-white px-3 py-1.5 text-[12px] rounded-[2px] focus:border-[#4F46E5] focus:outline-none"
-                  />
-                </div>
-                {testResult && testResult.target === "facebook" && (
-                  <div
-                    className={`rounded-[2px] border px-3 py-2 text-[12px] ${
-                      testResult.ok
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                        : "border-amber-200 bg-amber-50 text-amber-900"
-                    }`}
-                  >
-                    {testResult.message}
-                  </div>
-                )}
-              </div>
+              <ChannelConnectGrid compact onChanged={() => void loadState()} />
             </div>
           )}
         </div>

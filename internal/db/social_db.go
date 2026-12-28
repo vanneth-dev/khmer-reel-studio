@@ -138,6 +138,13 @@ CREATE INDEX IF NOT EXISTS idx_publish_logs_platform_created
 	return db
 }
 
+func (db *SocialDB) Close() error {
+	if db == nil || db.sqlDB == nil {
+		return nil
+	}
+	return db.sqlDB.Close()
+}
+
 func sqlQuote(s string) string {
 	clean := strings.ReplaceAll(s, "\x00", "")
 	clean = strings.ReplaceAll(clean, "'", "''")

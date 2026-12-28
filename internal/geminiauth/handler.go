@@ -32,6 +32,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gemini-auth/engine", h.handleSaveEngine)
 	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/import-cookies", h.handleImportCookies)
 	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/open-desktop", h.handleOpenDesktopApp)
+	mux.HandleFunc("POST /api/gemini-auth/open-browser", h.handleOpenDefaultBrowser)
 }
 
 func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -99,11 +100,12 @@ func (h *Handler) handleStartLogin(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	var body struct {
 		ChromeProfile string `json:"chromeProfile"`
+		Mode          string `json:"mode"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body)
 	}
-	sess, err := h.mgr.StartBrowserLogin(id, body.ChromeProfile)
+	sess, err := h.mgr.StartLoginWithMode(id, body.Mode, body.ChromeProfile)
 	if err != nil {
 		httpjson.Error(w, http.StatusBadRequest, err.Error())
 		return
@@ -221,6 +223,14 @@ func (h *Handler) handleImportCookies(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleOpenDesktopApp(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if err := h.mgr.OpenDesktopApp(id); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) handleOpenDefaultBrowser(w http.ResponseWriter, r *http.Request) {
+	if err := h.mgr.OpenDefaultBrowserLogin(); err != nil {
 		httpjson.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

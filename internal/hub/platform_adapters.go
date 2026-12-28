@@ -51,17 +51,17 @@ type AdapterPublishResult struct {
 }
 
 func (h *Handler) telegramBase() (string, error) {
-	if h.cfg.TelegramAPIBase != "" {
-		return h.cfg.TelegramAPIBase, nil
+	if v := strings.TrimRight(firstNonEmpty(h.cfg.TelegramAPIBase, os.Getenv("TELEGRAM_API_BASE_URL")), "/"); v != "" {
+		return v, nil
 	}
-	return "", fmt.Errorf("TELEGRAM_API_BASE_URL is not configured in .env")
+	return "https://api.telegram.org", nil
 }
 
 func (h *Handler) tiktokBase() (string, error) {
-	if h.cfg.TikTokAPIBase != "" {
-		return h.cfg.TikTokAPIBase, nil
+	if v := strings.TrimRight(firstNonEmpty(h.cfg.TikTokAPIBase, os.Getenv("TIKTOK_API_BASE_URL")), "/"); v != "" {
+		return v, nil
 	}
-	return "", fmt.Errorf("TIKTOK_API_BASE_URL is not configured in .env")
+	return "https://open.tiktokapis.com", nil
 }
 
 // --- Connection & Permission Verification ---
@@ -207,25 +207,103 @@ func (h *Handler) checkTelegramDest(ctx context.Context, d db.SocialDestination,
 	}
 }
 
+func (h *Handler) refreshTikTokAccessToken(ctx context.Context, clientKey, clientSecret, refreshToken string) (string, string, int64, error) {
+	if strings.TrimSpace(clientKey) == "" || strings.TrimSpace(clientSecret) == "" || strings.TrimSpace(refreshToken) == "" {
+		return "", "", 0, fmt.Errorf("missing TikTok refresh credentials")
+	}
+	base, err := h.tiktokBase()
+	if err != nil {
+		return "", "", 0, err
+	}
+	form := url.Values{}
+	form.Set("client_key", clientKey)
+	form.Set("client_secret", clientSecret)
+	form.Set("grant_type", "refresh_token")
+	form.Set("refresh_token", refreshToken)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v2/oauth/token/", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := h.httpClient.Do(req)
+	if err != nil {
+		return "", "", 0, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	var tok struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+	}
+	_ = json.Unmarshal(raw, &tok)
+	if resp.StatusCode >= 300 || strings.TrimSpace(tok.AccessToken) == "" {
+		return "", "", 0, fmt.Errorf("TikTok token refresh failed (HTTP %d)", resp.StatusCode)
+	}
+	return strings.TrimSpace(tok.AccessToken), firstNonEmpty(tok.RefreshToken, refreshToken), tok.ExpiresIn, nil
+}
+
 func (h *Handler) checkTikTokDest(ctx context.Context, d db.SocialDestination, creds map[string]string) AdapterCheckResult {
+	if creds["authMode"] == "browser_session" && strings.TrimSpace(creds["sessionCookies"]) != "" {
+		if expStr := strings.TrimSpace(creds["expiresAt"]); expStr != "" {
+			if exp, err := time.Parse(time.RFC3339, expStr); err == nil && time.Now().UTC().After(exp) {
+				return AdapterCheckResult{
+					Status:       "needs_reconnect",
+					Handle:       d.Handle,
+					ErrorMessage: "TikTok browser session expired — click Reconnect to sign in again.",
+				}
+			}
+		}
+		return AdapterCheckResult{
+			Status:             "connected",
+			Handle:             firstNonEmpty(d.Handle, "@tiktok"),
+			PermissionsSummary: "TikTok browser session connected (encrypted locally)",
+		}
+	}
+
 	accessToken := creds["accessToken"]
 	if accessToken == "" {
-		return AdapterCheckResult{Status: "needs_reconnect", ErrorMessage: "Missing TikTok OAuth accessToken (video.publish or video.upload scope)"}
+		return AdapterCheckResult{Status: "needs_reconnect", ErrorMessage: "Missing TikTok access — click Connect TikTok."}
 	}
 	base, err := h.tiktokBase()
 	if err != nil {
 		return AdapterCheckResult{Status: "error", ErrorMessage: err.Error()}
 	}
-	endpoint := fmt.Sprintf("%s/v2/post/publish/creator_info/query/", base)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader([]byte("{}")))
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Content-Type", "application/json; charset=UTF-8")
-	resp, err := h.httpClient.Do(req)
+	queryCreator := func(tok string) (int, []byte, error) {
+		endpoint := fmt.Sprintf("%s/v2/post/publish/creator_info/query/", base)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader([]byte("{}")))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json; charset=UTF-8")
+		resp, err := h.httpClient.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return resp.StatusCode, raw, nil
+	}
+
+	statusCode, raw, err := queryCreator(accessToken)
 	if err != nil {
 		return AdapterCheckResult{Status: "error", ErrorMessage: err.Error()}
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+
+	// Automatic refresh-token renewal if TikTok access token expired.
+	if (statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden) && creds["refreshToken"] != "" {
+		if newTok, newRef, expIn, rErr := h.refreshTikTokAccessToken(ctx, creds["clientKey"], creds["clientSecret"], creds["refreshToken"]); rErr == nil && newTok != "" {
+			creds["accessToken"] = newTok
+			creds["refreshToken"] = newRef
+			if expIn > 0 {
+				creds["expiresAt"] = time.Now().UTC().Add(time.Duration(expIn) * time.Second).Format(time.RFC3339)
+			}
+			if enc, eErr := h.cipher.EncryptMap(creds); eErr == nil {
+				d.EncryptedCreds = enc
+				_ = h.socialDB.UpsertDestination(d)
+			}
+			statusCode, raw, err = queryCreator(newTok)
+			if err != nil {
+				return AdapterCheckResult{Status: "error", ErrorMessage: err.Error()}
+			}
+		}
+	}
+
 	var payload struct {
 		Data struct {
 			CreatorUsername     string   `json:"creator_username"`
@@ -238,7 +316,7 @@ func (h *Handler) checkTikTokDest(ctx context.Context, d db.SocialDestination, c
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(raw, &payload)
-	if resp.StatusCode >= 300 || (payload.Error.Code != "" && payload.Error.Code != "ok") {
+	if statusCode >= 300 || (payload.Error.Code != "" && payload.Error.Code != "ok") {
 		return AdapterCheckResult{Status: "needs_reconnect", ErrorMessage: fmt.Sprintf("TikTok API (%s): %s", payload.Error.Code, firstNonEmpty(payload.Error.Message, truncateErr(raw)))}
 	}
 	handle := payload.Data.CreatorUsername
@@ -248,7 +326,7 @@ func (h *Handler) checkTikTokDest(ctx context.Context, d db.SocialDestination, c
 	return AdapterCheckResult{
 		Status:             "connected",
 		Handle:             firstNonEmpty(handle, payload.Data.CreatorNickname, d.Handle),
-		PermissionsSummary: fmt.Sprintf("TikTok Content Posting API v2 verified · privacy options: %s", strings.Join(payload.Data.PrivacyLevelOptions, ", ")),
+		PermissionsSummary: fmt.Sprintf("TikTok verified · privacy options: %s", strings.Join(payload.Data.PrivacyLevelOptions, ", ")),
 	}
 }
 

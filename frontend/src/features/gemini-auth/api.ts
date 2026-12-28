@@ -29,9 +29,14 @@ export interface ChromeProfileOption {
 
 export interface GeminiAuthStatus {
   ok: boolean;
+  platform?: string;
   inDocker?: boolean;
   browserInstalled: boolean;
+  browserName?: string;
   browserPath: string;
+  desktopAppInstalled?: boolean;
+  desktopAppRunning?: boolean;
+  desktopAppPath?: string;
   obscuraInstalled: boolean;
   obscuraPath: string;
   savedBrowserPath?: string;
@@ -48,10 +53,13 @@ export interface GeminiAuthStatus {
 
 export interface GeminiLoginSession {
   accountId: string;
+  mode?: "chrome" | "desktop" | string;
+  stage?: "launching" | "waiting_signin" | "capturing" | "verifying" | "authenticated" | "error" | string;
   status: "waiting_browser" | "authenticated" | "error" | string;
   currentUrl?: string;
   output: string;
   error?: string;
+  errorCode?: string;
   startedAt: string;
   endedAt?: string;
 }
@@ -93,11 +101,17 @@ export async function activateGeminiAccount(id: string): Promise<void> {
 
 export async function startGeminiLogin(
   id: string,
-  chromeProfile?: string,
+  options?: string | { chromeProfile?: string; mode?: "chrome" | "desktop" },
 ): Promise<GeminiLoginSession> {
+  const payload =
+    typeof options === "string"
+      ? options
+        ? { chromeProfile: options }
+        : {}
+      : options ?? {};
   const res = await publicApi.post<{ ok: boolean; session: GeminiLoginSession }>(
     `/gemini-auth/accounts/${encodeURIComponent(id)}/login`,
-    chromeProfile ? { chromeProfile } : {},
+    payload,
   );
   return res.data.session;
 }
@@ -183,4 +197,8 @@ export async function openGeminiDesktopApp(id: string): Promise<void> {
   await publicApi.post(
     `/gemini-auth/accounts/${encodeURIComponent(id)}/open-desktop`,
   );
+}
+
+export async function openGeminiDefaultBrowser(): Promise<void> {
+  await publicApi.post("/gemini-auth/open-browser");
 }

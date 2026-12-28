@@ -213,6 +213,24 @@ func FindBrowserBinary(studioRoot string) string {
 	return ""
 }
 
+func BrowserDisplayName(browserPath string) string {
+	lower := strings.ToLower(strings.TrimSpace(browserPath))
+	switch {
+	case lower == "":
+		return ""
+	case strings.Contains(lower, "chrome"):
+		return "Google Chrome"
+	case strings.Contains(lower, "msedge") || strings.Contains(lower, "edge"):
+		return "Microsoft Edge"
+	case strings.Contains(lower, "brave"):
+		return "Brave"
+	case strings.Contains(lower, "chromium"):
+		return "Chromium"
+	default:
+		return "Browser"
+	}
+}
+
 func FindGeminiDesktopApp() string {
 	if custom := strings.TrimSpace(os.Getenv("GEMINI_DESKTOP_APP_PATH")); custom != "" {
 		if _, err := os.Stat(custom); err == nil {
@@ -225,7 +243,10 @@ func FindGeminiDesktopApp() string {
 	case "darwin":
 		candidates = []string{
 			"/Applications/Gemini.app",
+			"/Applications/Google Gemini.app",
 			filepath.Join(home, "Applications", "Gemini.app"),
+			filepath.Join(home, "Applications", "Google Gemini.app"),
+			filepath.Join(home, "Applications", "Chrome Apps.localized", "Gemini.app"),
 		}
 		for _, p := range candidates {
 			if info, err := os.Stat(p); err == nil && info.IsDir() {
@@ -235,10 +256,15 @@ func FindGeminiDesktopApp() string {
 	case "windows":
 		localAppData := os.Getenv("LOCALAPPDATA")
 		programFiles := os.Getenv("ProgramFiles")
+		programFilesX86 := os.Getenv("ProgramFiles(x86)")
 		candidates = []string{
 			filepath.Join(localAppData, "Programs", "Gemini", "Gemini.exe"),
+			filepath.Join(localAppData, "Programs", "Google", "Gemini", "Gemini.exe"),
 			filepath.Join(localAppData, "Google", "Gemini", "Gemini.exe"),
+			filepath.Join(localAppData, "Gemini", "Gemini.exe"),
 			filepath.Join(programFiles, "Google", "Gemini", "Gemini.exe"),
+			filepath.Join(programFiles, "Gemini", "Gemini.exe"),
+			filepath.Join(programFilesX86, "Google", "Gemini", "Gemini.exe"),
 		}
 		for _, p := range candidates {
 			if p != "" && isExecutableFile(p) {
@@ -275,7 +301,15 @@ func SaveCookiesFile(path string, cookies []cdpCookie) error {
 		return err
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	return os.WriteFile(path, raw, 0o600)
+	tmpPath := path + ".tmp"
+	if err := os.WriteFile(tmpPath, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return os.WriteFile(path, raw, 0o600)
+	}
+	return nil
 }
 
 func LoadCookiesFile(path string) ([]cdpCookie, error) {
@@ -355,11 +389,58 @@ func fetchCDPVersionWS(ctx context.Context, port int) string {
 	return ""
 }
 
+func fetchCDPNewTarget(ctx context.Context, port int, targetURL string) *cdpTarget {
+	u := &url.URL{
+		Scheme: "http",
+		Host:   fmt.Sprintf("127.0.0.1:%d", port),
+		Path:   "/json/new",
+	}
+	if strings.TrimSpace(targetURL) != "" {
+		u.RawQuery = targetURL
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	var t cdpTarget
+	if json.Unmarshal(body, &t) == nil && t.WebSocketDebuggerURL != "" {
+		return &t
+	}
+	return nil
+}
+
 func waitForPageTarget(ctx context.Context, port int) (*cdpTarget, error) {
-	deadline := time.Now().Add(20 * time.Second)
+	return waitForPageTargetWithExit(ctx, port, 20*time.Second, nil)
+}
+
+func waitForPageTargetWithExit(ctx context.Context, port int, timeout time.Duration, procDone <-chan error) (*cdpTarget, error) {
+	if timeout <= 0 {
+		timeout = 20 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	var exitGraceDeadline time.Time
 	for time.Now().Before(deadline) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if procDone != nil {
+			select {
+			case <-procDone:
+				procDone = nil
+				// On Windows, chrome.exe launcher may exit while handing off to the real browser process.
+				grace := 1500 * time.Millisecond
+				if runtime.GOOS == "windows" {
+					grace = 8 * time.Second
+				}
+				exitGraceDeadline = time.Now().Add(grace)
+			default:
+			}
 		}
 		targets, err := fetchCDPTargets(ctx, port)
 		if err == nil {
@@ -373,11 +454,20 @@ func waitForPageTarget(ctx context.Context, port int) (*cdpTarget, error) {
 					return &targets[i], nil
 				}
 			}
+			if created := fetchCDPNewTarget(ctx, port, "about:blank"); created != nil {
+				return created, nil
+			}
 		}
 		if ws := fetchCDPVersionWS(ctx, port); ws != "" {
+			if created := fetchCDPNewTarget(ctx, port, "about:blank"); created != nil {
+				return created, nil
+			}
 			return &cdpTarget{Type: "page", WebSocketDebuggerURL: ws}, nil
 		}
-		time.Sleep(200 * time.Millisecond)
+		if !exitGraceDeadline.IsZero() && time.Now().After(exitGraceDeadline) {
+			return nil, fmt.Errorf("browser exited before DevTools port %d became ready", port)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	return nil, fmt.Errorf("timed out waiting for browser DevTools target on port %d", port)
 }
@@ -751,4 +841,18 @@ func (c *cdpClient) Navigate(ctx context.Context, targetURL string) error {
 		"url": targetURL,
 	})
 	return err
+}
+
+func (c *cdpClient) BringToFront(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	_, _ = c.Call(ctx, "Page.bringToFront", nil)
+}
+
+func (c *cdpClient) CloseBrowser(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	_, _ = c.Call(ctx, "Browser.close", nil)
 }

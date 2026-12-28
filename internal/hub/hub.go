@@ -27,6 +27,9 @@ type Handler struct {
 
 	autoGenMu   sync.Mutex
 	autoGenLive AutoGenLiveState
+
+	channelAuthMu   sync.Mutex
+	channelSessions map[string]*ChannelConnectSession
 }
 
 func NewHandler(
@@ -48,8 +51,9 @@ func NewHandler(
 		video:      vid,
 		facebook:   fb,
 		youtube:    yt,
-		geminiAuth: geminiAuth,
-		httpClient: httpClient,
+		geminiAuth:      geminiAuth,
+		httpClient:      httpClient,
+		channelSessions: make(map[string]*ChannelConnectSession),
 	}
 }
 
@@ -67,6 +71,22 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/destinations/{id}", h.handleUpdateDestination)
 	mux.HandleFunc("DELETE /api/destinations/{id}", h.handleDeleteDestination)
 	mux.HandleFunc("POST /api/destinations/{id}/check", h.handleCheckDestination)
+
+	// Unified 1-click multi-platform channel connect & discovery
+	mux.HandleFunc("GET /api/channels/overview", h.handleChannelsOverview)
+	mux.HandleFunc("POST /api/channels/refresh-all", h.handleChannelsRefreshAll)
+	mux.HandleFunc("GET /api/channels/connect/{sessionId}/status", h.handleChannelConnectStatus)
+	mux.HandleFunc("POST /api/channels/connect/{sessionId}/cancel", h.handleChannelConnectCancel)
+	mux.HandleFunc("POST /api/channels/connect/youtube/start", h.handleStartYouTubeConnect)
+	mux.HandleFunc("GET /api/channels/connect/youtube/callback", h.handleYouTubeOAuthCallback)
+	mux.HandleFunc("POST /api/channels/connect/youtube/save", h.handleSaveDiscoveredChannels)
+	mux.HandleFunc("POST /api/channels/connect/meta/start", h.handleStartMetaConnect)
+	mux.HandleFunc("GET /api/channels/connect/meta/callback", h.handleMetaOAuthCallback)
+	mux.HandleFunc("POST /api/channels/connect/meta/save", h.handleSaveDiscoveredChannels)
+	mux.HandleFunc("POST /api/channels/connect/tiktok/start", h.handleStartTikTokConnect)
+	mux.HandleFunc("GET /api/channels/connect/tiktok/callback", h.handleTikTokOAuthCallback)
+	mux.HandleFunc("POST /api/channels/connect/tiktok/save", h.handleSaveDiscoveredChannels)
+	mux.HandleFunc("POST /api/channels/connect/telegram/verify-save", h.handleTelegramVerifyAndSave)
 
 	mux.HandleFunc("GET /api/destination-groups", h.handleListDestinationGroups)
 	mux.HandleFunc("POST /api/destination-groups", h.handleSaveDestinationGroup)
