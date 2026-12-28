@@ -689,6 +689,12 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 			saveChromeProfileSource(filepath.Join(m.authRoot, id), chosenChrome)
 			args = append(args, "--profile-directory="+chosenChrome.ProfileDir)
 		} else {
+			if runtime.GOOS == "windows" {
+				if _, cStat := os.Stat(m.cookiesPath(id)); cStat != nil {
+					_ = os.RemoveAll(profileDir)
+					_ = os.MkdirAll(profileDir, 0o700)
+				}
+			}
 			saveProfileDirName(profileDir, "")
 			saveChromeProfileSource(filepath.Join(m.authRoot, id), nil)
 		}
@@ -715,6 +721,14 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 		for {
 			select {
 			case <-doneCh:
+				// On Windows, chrome.exe can hand off to a child process and exit while the window + CDP port are still open.
+				if runtime.GOOS == "windows" {
+					time.Sleep(1500 * time.Millisecond)
+					if targets, tErr := fetchCDPTargets(ctx, port); tErr == nil && len(targets) > 0 {
+						doneCh = nil
+						continue
+					}
+				}
 				checked, cErr := m.checkAccountLocked(id)
 				if cErr == nil && checked != nil && (checked.Status == "healthy" || checked.Status == "expiring") {
 					m.finishLogin(id, "authenticated", "Browser closed — Gemini web session saved and verified healthy.", "")

@@ -61,6 +61,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
   const [fbPageId, setFbPageId] = useState("");
   const [fbPageToken, setFbPageToken] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
+  const [showAdvancedApiKey, setShowAdvancedApiKey] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const loadState = useCallback(async () => {
@@ -470,15 +471,15 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
               <div className="rounded-[3px] border border-slate-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-[13px] font-semibold text-slate-900 khmer-safe">
+                    <h3 className="text-[14px] font-semibold text-slate-900 khmer-safe">
                       {lang === "km"
-                        ? "ភ្ជាប់គណនី Google Gemini (ណែនាំ)"
-                        : "Sign in with Google Gemini (Recommended)"}
+                        ? "ភ្ជាប់គណនី Google របស់អ្នក"
+                        : "Connect your Google Account"}
                     </h3>
-                    <p className="text-[12px] text-slate-500 khmer-safe">
+                    <p className="text-[12px] text-slate-500 khmer-safe mt-0.5">
                       {lang === "km"
-                        ? "ចូលដោយគណនី Google ផ្ទាល់របស់អ្នក — មិនបាច់ប្រើ API Key ទេ។"
-                        : "Sign in directly with your Google account — no API key required."}
+                        ? "ចុចប៊ូតុងខាងក្រោមដើម្បីបើក Chrome និងចូលគណនី Google Gemini របស់អ្នក។"
+                        : "Click below to open Chrome and sign in to Google Gemini. Once signed in, come right back here."}
                     </p>
                   </div>
                   <span
@@ -501,12 +502,12 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                     type="button"
                     onClick={() => void handleOneClickSignIn()}
                     disabled={signingIn || Boolean(activeLoginAccountId)}
-                    className="inline-flex items-center gap-1.5 bg-[#4F46E5] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-indigo-700 disabled:opacity-60 rounded-[2px]"
+                    className="inline-flex items-center gap-2 bg-[#4F46E5] px-4 py-2.5 text-[13px] font-medium text-white hover:bg-indigo-700 disabled:opacity-60 rounded-[3px]"
                   >
                     {signingIn || activeLoginAccountId ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <ExternalLink className="h-4 w-4" />
                     )}
                     <span className="khmer-safe">
                       {activeLoginAccountId
@@ -514,23 +515,19 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                           ? "កំពុងរង់ចាំការចូលគណនីក្នុង Chrome..."
                           : "Waiting for Chrome sign-in..."
                         : lang === "km"
-                          ? "ចូលគណនី Gemini"
-                          : "Sign In with Gemini"}
+                          ? "ចូលគណនី Google"
+                          : "Sign in with Google"}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleTest("gemini_web")}
-                    disabled={testingTarget === "gemini_web"}
-                    className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50 rounded-[2px]"
-                  >
-                    {testingTarget === "gemini_web" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" />
-                    )}
-                    <span className="khmer-safe">{t("wizard.testConnection")}</span>
-                  </button>
+                  {activeLoginAccountId && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveLoginAccountId(null)}
+                      className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-2 text-[12px] font-medium text-slate-600 hover:bg-slate-50 rounded-[3px]"
+                    >
+                      <span className="khmer-safe">{lang === "km" ? "បោះបង់" : "Cancel"}</span>
+                    </button>
+                  )}
                 </div>
                 {activeLoginAccountId && (
                   <p className="text-[12px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-[2px] px-3 py-2 khmer-safe">
@@ -541,38 +538,48 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                 )}
               </div>
 
-              <div className="rounded-[3px] border border-slate-200 p-4 space-y-2.5 bg-slate-50/60">
-                <label className="block text-[12px] font-medium text-slate-700 khmer-safe">
-                  {lang === "km"
-                    ? "ឬបញ្ចូល Gemini API Key (ជម្រើសបន្ថែម)"
-                    : "Or enter an optional Gemini API Key (optional fallback)"}
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    value={geminiApiKey}
-                    onChange={(e) => setGeminiApiKey(e.target.value)}
-                    placeholder={
-                      settings?.secretsSet?.gemini_api_key
-                        ? settings.maskedSecrets.gemini_api_key
-                        : "AIza..."
-                    }
-                    className="flex-1 border border-slate-300 bg-white px-3 py-1.5 text-[12px] rounded-[2px] focus:border-[#4F46E5] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleTest("gemini_api_key")}
-                    disabled={testingTarget === "gemini_api_key"}
-                    className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-100 rounded-[2px]"
-                  >
-                    {testingTarget === "gemini_api_key" ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    )}
-                    <span className="khmer-safe">{t("wizard.testConnection")}</span>
-                  </button>
-                </div>
+              <div className="rounded-[3px] border border-slate-200/80 bg-slate-50/50 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedApiKey((v) => !v)}
+                  className="text-[12px] font-medium text-slate-600 hover:text-slate-900 khmer-safe"
+                >
+                  {showAdvancedApiKey
+                    ? lang === "km"
+                      ? "▾ លាក់ជម្រើស API Key"
+                      : "▾ Hide API Key option"
+                    : lang === "km"
+                      ? "▸ ជម្រើសបន្ថែម៖ ប្រើ Gemini API Key ជំនួសវិញ"
+                      : "▸ Advanced: Use a Gemini API Key instead"}
+                </button>
+                {showAdvancedApiKey && (
+                  <div className="mt-2.5 flex gap-2">
+                    <input
+                      type="password"
+                      value={geminiApiKey}
+                      onChange={(e) => setGeminiApiKey(e.target.value)}
+                      placeholder={
+                        settings?.secretsSet?.gemini_api_key
+                          ? settings.maskedSecrets.gemini_api_key
+                          : "AIza..."
+                      }
+                      className="flex-1 border border-slate-300 bg-white px-3 py-1.5 text-[12px] rounded-[2px] focus:border-[#4F46E5] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleTest("gemini_api_key")}
+                      disabled={testingTarget === "gemini_api_key"}
+                      className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-100 rounded-[2px]"
+                    >
+                      {testingTarget === "gemini_api_key" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      )}
+                      <span className="khmer-safe">{t("wizard.testConnection")}</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {testResult &&
