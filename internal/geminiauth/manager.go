@@ -590,28 +590,156 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 }
 
 func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	// Tier 1: Attach to user's live Chrome if CDP is directly reachable (zero extra process).
 	m.mu.Lock()
 	preferredID := m.studioGeminiTargetID
 	m.mu.Unlock()
 
-	cdp, _, targetID, targetURL, err := attachOrOpenDedicatedLiveChromeTab(ctx, preferredID, geminiAppURL, false)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	m.mu.Lock()
-	m.studioGeminiTargetID = targetID
-	m.mu.Unlock()
+	liveCtx, liveCancel := context.WithTimeout(ctx, 2*time.Second)
+	cdp, _, targetID, targetURL, liveErr := attachOrOpenDedicatedLiveChromeTab(liveCtx, preferredID, geminiAppURL, false)
+	liveCancel()
+	if liveErr == nil && cdp != nil {
+		m.mu.Lock()
+		m.studioGeminiTargetID = targetID
+		m.mu.Unlock()
 
-	// Always start on a clean /app new chat (never reuse an existing conversation thread)
-	trimmedURL := strings.TrimRight(strings.TrimSpace(targetURL), "/")
-	if trimmedURL != geminiAppURL {
-		if navErr := cdp.Navigate(ctx, geminiAppURL); navErr != nil {
+		trimmedURL := strings.TrimRight(strings.TrimSpace(targetURL), "/")
+		if trimmedURL != geminiAppURL {
+			if navErr := cdp.Navigate(ctx, geminiAppURL); navErr != nil {
+				cdp.Close()
+				goto studioFallback
+			}
+		}
+		return cdp, "live-chrome", func() {
 			cdp.Close()
-			return nil, "", nil, navErr
+		}, nil
+	}
+
+studioFallback:
+	// Tier 2: Zero-TCC automatic Studio Chrome using the saved account profile & cookies.json.
+	// Never requires macOS Full Disk Access and never breaks after app rebuilds/updates.
+	return m.openStudioChromeEngine(ctx, headless, profileDir, cookiesFile)
+}
+
+func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	browserPath := ""
+	usingHeadlessShell := false
+	if headless {
+		if shellPath := FindHeadlessShellBinary(m.cfg.StudioRoot); shellPath != "" {
+			browserPath = shellPath
+			usingHeadlessShell = true
 		}
 	}
-	return cdp, "live-chrome", func() {
+	if browserPath == "" {
+		browserPath = m.FindBrowser()
+	}
+	if browserPath == "" {
+		return nil, "", nil, fmt.Errorf("no Chrome/Chromium browser binary found")
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+
+	launchChrome := func(targetProfileDir string, useHeadless bool) (*exec.Cmd, chan error, int, error) {
+		p, pErr := allocateFreePort()
+		if pErr != nil {
+			return nil, nil, 0, pErr
+		}
+		cleanStaleProfileLocks(targetProfileDir)
+		args := []string{
+			"--no-sandbox",
+			"--disable-dev-shm-usage",
+			"--disable-blink-features=AutomationControlled",
+			"--disable-component-update",
+			"--disable-background-networking",
+			"--no-service-autorun",
+			"--user-data-dir=" + targetProfileDir,
+			"--remote-debugging-address=127.0.0.1",
+			fmt.Sprintf("--remote-debugging-port=%d", p),
+			"--no-first-run",
+			"--no-default-browser-check",
+			"--window-size=1280,900",
+		}
+		if useHeadless {
+			if !usingHeadlessShell {
+				args = append(args, "--headless=new")
+			}
+			args = append(args,
+				"--disable-gpu",
+				"--disable-extensions",
+				"--blink-settings=imagesEnabled=false",
+			)
+		} else {
+			args = append(args, "--window-position=-2400,-2400")
+		}
+		if targetProfileDir == profileDir {
+			if sub := detectProfileDirName(profileDir); sub != "" {
+				args = append(args, "--profile-directory="+sub)
+			}
+		}
+		args = append(args, "about:blank")
+		c := exec.CommandContext(runCtx, browserPath, args...)
+		if sErr := c.Start(); sErr != nil {
+			return nil, nil, 0, sErr
+		}
+		ch := make(chan error, 1)
+		go func() { ch <- c.Wait() }()
+		return c, ch, p, nil
+	}
+
+	_, doneCh, activePort, err := launchChrome(profileDir, headless)
+	if err != nil {
+		cancel()
+		return nil, "", nil, err
+	}
+	var tempProfileDir string
+	cleanup := func() {
+		cancel()
+		select {
+		case <-doneCh:
+		case <-time.After(3 * time.Second):
+		}
+		if tempProfileDir != "" {
+			_ = os.RemoveAll(tempProfileDir)
+		}
+	}
+
+	target, err := waitForPageTargetWithExit(runCtx, activePort, 20*time.Second, doneCh)
+	if err != nil && strings.Contains(err.Error(), "browser exited before DevTools port") {
+		if tmpDir, mkErr := os.MkdirTemp("", "krs-cdp-*"); mkErr == nil {
+			tempProfileDir = tmpDir
+			if _, retryDone, retryPort, retryStartErr := launchChrome(tempProfileDir, headless); retryStartErr == nil {
+				doneCh = retryDone
+				activePort = retryPort
+				target, err = waitForPageTargetWithExit(runCtx, activePort, 20*time.Second, doneCh)
+			}
+		}
+	}
+	if err != nil {
+		cleanup()
+		return nil, "", nil, err
+	}
+	cdp, err := dialCDP(runCtx, target.WebSocketDebuggerURL)
+	if err != nil {
+		cleanup()
+		return nil, "", nil, err
+	}
+	cdp.ApplyStealth(runCtx)
+
+	// Always inject saved cookies.json so headless Chrome never falls back to stale/signed-out profile cookies
+	if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
+		_ = cdp.SetCookies(runCtx, cookies)
+	}
+	if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
 		cdp.Close()
+		cleanup()
+		return nil, "", nil, err
+	}
+	engName := "chrome-headless"
+	if !headless {
+		engName = "chrome-window"
+	}
+	return cdp, engName, func() {
+		cdp.Close()
+		cleanup()
 	}, nil
 }
 
@@ -714,38 +842,45 @@ func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSess
 	checkCtx, checkCancel := context.WithTimeout(context.Background(), 2*time.Second)
 	liveEp, liveErr := DiscoverLiveChrome(checkCtx)
 	checkCancel()
-	if liveErr != nil || liveEp == nil {
-		now := time.Now().UTC().Format(time.RFC3339)
-		errMsg := ErrLiveChromeUnavailable.Error()
-		errCode := "chrome_remote_debugging_required"
-		if liveErr != nil {
-			errMsg, errCode = friendlyAuthError(liveErr.Error())
-		}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	if liveErr == nil && liveEp != nil {
 		sess := &LoginSession{
 			AccountID: id,
 			Mode:      mode,
-			Stage:     "error",
-			Status:    "error",
-			Output:    errMsg,
-			Error:     errMsg,
-			ErrorCode: errCode,
-			StartedAt: now,
-			EndedAt:   now,
+			Stage:     "launching",
+			Status:    "waiting_browser",
+			Output:    fmt.Sprintf("Opening Gemini in your %s...", liveEp.Browser),
+			StartedAt: time.Now().UTC().Format(time.RFC3339),
+			cancel:    cancel,
 		}
 		m.mu.Lock()
 		m.loginSessions[id] = sess
 		m.mu.Unlock()
+
+		go m.runLiveChromeLoginFlow(ctx, cancel, id, liveEp)
 		cp := *sess
+		cp.cancel = nil
 		return &cp, nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	// Tier 2: Zero-TCC automatic Chrome sign-in window (no macOS Full Disk Access needed)
+	browserPath := m.FindBrowser()
+	if browserPath == "" {
+		cancel()
+		msg, _ := friendlyAuthError("no Chrome browser binary found")
+		return nil, fmt.Errorf("%s", msg)
+	}
+	openMsg := "Opening Google Chrome sign-in window..."
+	if name := BrowserDisplayName(browserPath); name != "" {
+		openMsg = fmt.Sprintf("Opening %s sign-in window...", name)
+	}
 	sess := &LoginSession{
 		AccountID: id,
 		Mode:      mode,
 		Stage:     "launching",
 		Status:    "waiting_browser",
-		Output:    fmt.Sprintf("Opening Gemini in your %s...", liveEp.Browser),
+		Output:    openMsg,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 		cancel:    cancel,
 	}
@@ -753,11 +888,59 @@ func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSess
 	m.loginSessions[id] = sess
 	m.mu.Unlock()
 
-	go m.runLiveChromeLoginFlow(ctx, cancel, id, liveEp)
-
+	go m.runStudioChromeLoginFlow(ctx, cancel, id, mode, profileDir, browserPath)
 	cp := *sess
 	cp.cancel = nil
 	return &cp, nil
+}
+
+func (m *Manager) runStudioChromeLoginFlow(ctx context.Context, cancel context.CancelFunc, id, mode, profileDir, browserPath string) {
+	unlock := m.lockProfile(id)
+	defer unlock()
+	defer cancel()
+
+	cleanStaleProfileLocks(profileDir)
+	port, err := allocateFreePort()
+	if err != nil {
+		userMsg, code := friendlyAuthError(err.Error())
+		m.finishLogin(id, "error", userMsg, userMsg, code)
+		return
+	}
+	args := buildLoginChromeArgs(profileDir, port, mode, nil)
+	cmd := exec.CommandContext(ctx, browserPath, args...)
+	if err := cmd.Start(); err != nil {
+		userMsg, code := friendlyAuthError(err.Error())
+		m.finishLogin(id, "error", userMsg, userMsg, code)
+		return
+	}
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
+	doneCh := make(chan error, 1)
+	go func() { doneCh <- cmd.Wait() }()
+
+	initTarget, initErr := waitForPageTargetWithExit(ctx, port, 14*time.Second, doneCh)
+	if initErr != nil {
+		userMsg, code := friendlyAuthError(initErr.Error())
+		m.finishLogin(id, "error", userMsg, userMsg, code)
+		return
+	}
+	go bringProcessWindowToFront(pid, "Gemini")
+	cdp, dErr := dialCDP(ctx, initTarget.WebSocketDebuggerURL)
+	if dErr != nil {
+		userMsg, code := friendlyAuthError(dErr.Error())
+		m.finishLogin(id, "error", userMsg, userMsg, code)
+		return
+	}
+	defer func() {
+		cdp.CloseBrowser(ctx)
+		cdp.Close()
+	}()
+	cdp.BringToFront(ctx)
+
+	m.updateLoginProgress(id, "waiting_signin", "Sign-in window is open — sign in to your Google account and this screen will connect automatically.", initTarget.URL)
+	m.monitorLiveChromeAuthLoop(ctx, id, cdp)
 }
 
 func (m *Manager) runLiveChromeLoginFlow(
@@ -1163,30 +1346,11 @@ func (m *Manager) StartKeepAliveWorker() {
 	m.mu.Unlock()
 
 	go func() {
-		// Pre-warm headless Chrome right after app startup so the first Gemini Web request is instant
-		time.Sleep(3 * time.Second)
-		if acc, err := m.ResolveHealthyAccount(""); err == nil && acc != nil {
-			unlock := m.lockProfile(acc.ID)
-			pDir := m.ensureProfileDir(acc)
-			cFile := m.cookiesPath(acc.ID)
-			preCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-			if _, eng, wErr := m.acquireWarmEngine(preCtx, acc.ID, pDir, cFile); wErr == nil {
-				log.Printf("Gemini Web Session pre-warmed (%s) for %s", eng, acc.Email)
-			}
-			cancel()
-			unlock()
-		}
-		time.Sleep(12 * time.Second)
-		if accounts, err := m.CheckAll(true); err == nil && len(accounts) > 0 {
-			log.Printf("Gemini Web Session keep-alive initial sweep checked %d account(s)", len(accounts))
-		}
+		// Wait until needed instead of spawning extra Chrome icons in the Dock on app startup.
 		ticker := time.NewTicker(keepAliveInterval)
 		defer ticker.Stop()
 		for range ticker.C {
-			m.evictIdleWarmEngines(15 * time.Minute)
-			if accounts, err := m.CheckAll(true); err == nil && len(accounts) > 0 {
-				log.Printf("Gemini Web Session keep-alive sweep refreshed %d account(s)", len(accounts))
-			}
+			m.evictIdleWarmEngines(2 * time.Minute)
 		}
 	}()
 }
@@ -1681,7 +1845,7 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 		err        error
 		usingWarm  bool
 	)
-	if !useObscura && headless {
+	if !useObscura && headless && runtime.GOOS != "darwin" {
 		cdp, eng, err = m.acquireWarmEngine(ctx, acc.ID, profileDir, cookiesFile)
 		usingWarm = true
 	} else {
@@ -1766,16 +1930,48 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 		}
 	}
 
-	// Snapshot existing response count & text BEFORE sending so we never return an old reply
-	beforeRaw, _ := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
-		const nodes = deepQueryAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content, [data-test-id*="task-response" i], [data-message-author-role="model"], .markdown');
+	const extractGeminiResponsesJS = `(() => {` + deepQueryAllJS + `
+		const stopBtn = deepQueryAll('button[aria-label*="Stop" i]').find((b) => {
+			const r = b.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		});
+		const selectors = [
+			'model-response message-content',
+			'.model-response-text',
+			'message-content.model-response-text',
+			'.response-content',
+			'[data-test-id*="task-response" i]',
+			'[data-message-author-role="model"]',
+			'.markdown',
+			'message-content',
+			'model-response',
+			'response-container .response-container-content',
+			'structured-content-container',
+			'turn-container model-response',
+			'[data-turn-role="model"]'
+		];
+		const readText = (node) => {
+			if (!node) return '';
+			return (node.innerText || node.textContent || '').trim();
+		};
+		let nodes = [];
+		for (const sel of selectors) {
+			const found = deepQueryAll(sel).filter((el) => readText(el).length > 0);
+			if (found.length > 0) {
+				nodes = found;
+				break;
+			}
+		}
 		let latest = "";
 		for (let idx = nodes.length - 1; idx >= 0; idx--) {
-			const txt = (nodes[idx].innerText || "").trim();
+			const txt = readText(nodes[idx]);
 			if (txt) { latest = txt; break; }
 		}
-		return JSON.stringify({ count: nodes.length, text: latest });
-	})()`)
+		return JSON.stringify({ generating: !!stopBtn, count: nodes.length, text: latest });
+	})()`
+
+	// Snapshot existing response count & text BEFORE sending so we never return an old reply
+	beforeRaw, _ := cdp.EvalString(ctx, extractGeminiResponsesJS)
 	var beforeSnap struct {
 		Count int    `json:"count"`
 		Text  string `json:"text"`
@@ -1842,61 +2038,60 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 		return "", fmt.Errorf("failed to type prompt into Gemini Web (%s %v)", typedRes, err)
 	}
 
-	clickSendJS := `(() => {` + deepQueryAllJS + `
+	// Give Angular/Quill a brief beat to register the input and enable the Send button
+	time.Sleep(250 * time.Millisecond)
+
+	clickSendBtnJS := `(() => {` + deepQueryAllJS + `
 		const isVisible = (el) => {
 			if (!el) return false;
 			const r = el.getBoundingClientRect();
 			return r.width > 0 && r.height > 0;
 		};
 		const sendBtn = deepQueryAll(
-			'button[aria-label*="Send" i], button[aria-label*="Submit" i], button.send-button, button[data-test-id="send-button"], .send-button-container button'
+			'button[aria-label*="Send" i], button[aria-label*="Submit" i], button[aria-label*="ផ្ញើ" i], button.send-button, button[data-test-id="send-button"], .send-button-container button'
 		).find((b) => isVisible(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
 		if (sendBtn) {
 			sendBtn.click();
 			return "CLICKED";
 		}
-		const editor = deepQueryAll('rich-textarea .ql-editor, div[role="textbox"], textarea').find((el) => isVisible(el));
-		if (editor) {
-			editor.focus();
-			editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-			editor.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-			return "ENTER";
-		}
-		return "NO_SEND";
+		return "NO_BTN";
 	})()`
 
-	sentOK := false
-	for attempt := 0; attempt < 5; attempt++ {
+	sentMethod := ""
+	for attempt := 0; attempt < 6; attempt++ {
 		if attempt > 0 {
-			time.Sleep(250 * time.Millisecond)
+			time.Sleep(300 * time.Millisecond)
 		}
-		res, _ := cdp.EvalString(ctx, clickSendJS)
-		if res == "CLICKED" || res == "ENTER" {
-			sentOK = true
+		res, _ := cdp.EvalString(ctx, clickSendBtnJS)
+		if res == "CLICKED" {
+			sentMethod = "CLICKED"
 			break
 		}
 	}
-	if !sentOK {
-		return "", fmt.Errorf("failed to click Send button on Gemini Web")
+	if sentMethod == "" {
+		// Real CDP keyboard Enter (unlike synthetic JS KeyboardEvent, Chrome's Input domain triggers Angular/Quill submit)
+		_, _ = cdp.Call(ctx, "Input.dispatchKeyEvent", map[string]any{
+			"type":                  "rawKeyDown",
+			"key":                   "Enter",
+			"code":                  "Enter",
+			"windowsVirtualKeyCode": 13,
+			"nativeVirtualKeyCode":  13,
+		})
+		_, _ = cdp.Call(ctx, "Input.dispatchKeyEvent", map[string]any{
+			"type":                  "keyUp",
+			"key":                   "Enter",
+			"code":                  "Enter",
+			"windowsVirtualKeyCode": 13,
+			"nativeVirtualKeyCode":  13,
+		})
+		sentMethod = "CDP_ENTER"
 	}
 
 	var lastText string
 	stableTicks := 0
 	for i := 0; i < 300; i++ {
 		time.Sleep(300 * time.Millisecond)
-		rawState, eErr := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
-			const stopBtn = deepQueryAll('button[aria-label*="Stop" i]').find((b) => {
-				const r = b.getBoundingClientRect();
-				return r.width > 0 && r.height > 0;
-			});
-			const nodes = deepQueryAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content, [data-test-id*="task-response" i], [data-message-author-role="model"], .markdown');
-			let latest = "";
-			for (let idx = nodes.length - 1; idx >= 0; idx--) {
-				const txt = (nodes[idx].innerText || "").trim();
-				if (txt) { latest = txt; break; }
-			}
-			return JSON.stringify({ generating: !!stopBtn, count: nodes.length, text: latest });
-		})()`)
+		rawState, eErr := cdp.EvalString(ctx, extractGeminiResponsesJS)
 		if eErr != nil || rawState == "" {
 			continue
 		}
@@ -1935,8 +2130,15 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 	if lastText != "" {
 		return SanitizeKhmerEnglish(lastText), nil
 	}
+	diag, _ := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
+		const ed = deepQueryAll('rich-textarea .ql-editor, div[role="textbox"], textarea')[0];
+		const main = document.querySelector('main, chat-window, [role="main"]') || document.body;
+		const mainTxt = (main ? (main.innerText || '') : '').replace(/\s+/g, ' ').trim().slice(0, 260);
+		const tags = Array.from(new Set(deepQueryAll('*').map((e) => e.tagName.toLowerCase()).filter((t) => t.includes('-')))).slice(0, 25);
+		return JSON.stringify({ url: location.href, editorLen: ed ? (ed.innerText || ed.value || '').trim().length : -1, title: document.title, mainTxt, tags });
+	})()`)
 	dropWarmOnErr()
-	return "", fmt.Errorf("timed out waiting for Gemini Web response")
+	return "", fmt.Errorf("timed out waiting for Gemini Web response (sent=%s, diag=%s)", sentMethod, diag)
 }
 
 func (m *Manager) recordChatHistory(acc *db.GeminiAuthAccount, prompt, reply string, callErr error) {

@@ -6,9 +6,9 @@ replace khmer-reel-studio/go => ..
 
 require (
 	fyne.io/systray v1.11.0
-	khmer-reel-studio/go v0.0.0
 	github.com/wailsapp/wails/v2 v2.17.5
 	golang.org/x/sys v0.49.0
+	khmer-reel-studio/go v0.0.0
 )
 
 require (

@@ -148,6 +148,50 @@ func FindObscuraBinary(studioRoot string) string {
 	return ""
 }
 
+func FindHeadlessShellBinary(studioRoot string) string {
+	binName := "chrome-headless-shell"
+	if runtime.GOOS == "windows" {
+		binName = "chrome-headless-shell.exe"
+	}
+	if custom := strings.TrimSpace(os.Getenv("GEMINI_HEADLESS_SHELL_PATH")); custom != "" && isExecutableFile(custom) {
+		return custom
+	}
+	if p, err := exec.LookPath(binName); err == nil {
+		return p
+	}
+	searchRoots := []string{
+		filepath.Join(studioRoot, "studio", "bin", "chrome-headless-shell"),
+		filepath.Join(studioRoot, "bin", "chrome-headless-shell"),
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		searchRoots = append(searchRoots,
+			filepath.Join(home, "Library", "Caches", "ms-playwright"),
+			filepath.Join(home, ".cache", "ms-playwright"),
+		)
+	}
+	for _, root := range searchRoots {
+		info, err := os.Stat(root)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		var found string
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
+			if walkErr != nil || found != "" {
+				return nil
+			}
+			if !d.IsDir() && (d.Name() == binName || d.Name() == "headless_shell") && isExecutableFile(path) {
+				found = path
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if found != "" {
+			return found
+		}
+	}
+	return ""
+}
+
 func FindBrowserBinary(studioRoot string) string {
 	saved := loadEngineConfig(filepath.Join(studioRoot, "studio", "gemini-auth"))
 	if v := strings.TrimSpace(saved.BrowserPath); v != "" && isExecutableFile(v) {

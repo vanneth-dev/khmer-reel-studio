@@ -509,30 +509,11 @@ export const GeminiAuthPage: React.FC = () => {
                   : t("gemini.desktopDetected")}
               </p>
             )}
-            {status?.liveChromeConnected ? (
+            {status?.liveChromeConnected && (
               <p className="text-[11px] text-emerald-700 khmer-safe">
                 {status.liveChromeBrowser || "Google Chrome"} · {t("gemini.liveChromeReady")}
               </p>
-            ) : status?.liveChromePermissionDenied ? (
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-amber-800 khmer-safe">
-                <span>{t("gemini.liveChromePermissionHint")}</span>
-                <button
-                  type="button"
-                  onClick={() => void openMacPrivacySettings()}
-                  className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
-                >
-                  <ExternalLink className="h-3 w-3" />
-                  <span>{t("gemini.openPrivacySettings")}</span>
-                </button>
-              </div>
-            ) : !loading && status ? (
-              <p className="text-[11px] text-amber-800 khmer-safe">
-                {t("gemini.liveChromeNeededTitle")}:{" "}
-                <code className="rounded-[2px] border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px]">
-                  {status.liveChromeHintUrl || "chrome://inspect/#remote-debugging"}
-                </code>
-              </p>
-            ) : null}
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
