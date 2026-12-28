@@ -202,6 +202,9 @@ func (h *Handler) handleFacebookSyncPages(w http.ResponseWriter, r *http.Request
 			"pageId":      pid,
 			"accessToken": tok,
 		}
+		if pic := strings.TrimSpace(p.PictureURL); pic != "" {
+			creds["avatarUrl"] = pic
+		}
 		enc, err := h.cipher.EncryptMap(creds)
 		if err != nil {
 			httpjson.Error(w, http.StatusInternalServerError, "Failed to encrypt Page token: "+err.Error())

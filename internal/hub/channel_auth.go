@@ -165,6 +165,25 @@ func friendlyChannelError(platform, raw string) string {
 	}
 }
 
+func (h *Handler) resolveDestinationAvatarURL(d db.SocialDestination, creds map[string]string) string {
+	if creds != nil {
+		if u := strings.TrimSpace(creds["avatarUrl"]); u != "" {
+			return u
+		}
+	}
+	if d.Platform == "facebook" {
+		pid := strings.TrimSpace(d.AccountIdentifier)
+		if pid == "" && creds != nil {
+			pid = strings.TrimSpace(creds["pageId"])
+		}
+		if pid != "" {
+			graphBase := strings.TrimRight(firstNonEmpty(h.cfg.Facebook.GraphBaseURL, "https://graph.facebook.com"), "/")
+			return fmt.Sprintf("%s/%s/picture?type=normal", graphBase, url.PathEscape(pid))
+		}
+	}
+	return ""
+}
+
 // --- Unified Overview & Auto-Refresh ---
 
 func (h *Handler) handleChannelsOverview(w http.ResponseWriter, r *http.Request) {
@@ -181,12 +200,13 @@ func (h *Handler) handleChannelsOverview(w http.ResponseWriter, r *http.Request)
 	}
 
 	for _, d := range dests {
-		avatar := ""
+		var creds map[string]string
 		if strings.TrimSpace(d.EncryptedCreds) != "" {
-			if creds, cErr := h.cipher.DecryptMap(d.EncryptedCreds); cErr == nil {
-				avatar = strings.TrimSpace(creds["avatarUrl"])
+			if c, cErr := h.cipher.DecryptMap(d.EncryptedCreds); cErr == nil {
+				creds = c
 			}
 		}
+		avatar := h.resolveDestinationAvatarURL(d, creds)
 		normStatus := normalizeChannelStatus(d.Status)
 		friendly := d.PermissionsSummary
 		if normStatus == "needs_reconnect" {
@@ -232,9 +252,10 @@ func (h *Handler) handleChannelsOverview(w http.ResponseWriter, r *http.Request)
 		connected := 0
 		needsReconnect := 0
 		for _, a := range accs {
-			if a.Status == "connected" {
+			switch a.Status {
+			case "connected":
 				connected++
-			} else if a.Status == "needs_reconnect" {
+			case "needs_reconnect":
 				needsReconnect++
 			}
 		}

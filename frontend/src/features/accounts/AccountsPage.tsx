@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { extractErrorMessage } from "../../shared/types/studio";
 import { ChannelConnectGrid } from "../../shared/components/ChannelConnectGrid";
+import { PlatformIcon } from "../../shared/components/PlatformIcon";
 import {
   SafeDeleteModal,
   type SafeDeleteTarget,
@@ -51,6 +52,42 @@ const PLATFORMS: SocialPlatform[] = [
   "tiktok",
   "instagram",
 ];
+
+function DestinationLogo({
+  url,
+  name,
+  platform,
+}: {
+  url?: string;
+  name: string;
+  platform: SocialPlatform;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+
+  if (url && !failed) {
+    return (
+      <img
+        src={url}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="h-9 w-9 rounded-full object-cover border border-[var(--studio-border)] shrink-0"
+      />
+    );
+  }
+  return (
+    <span
+      className="h-9 w-9 rounded-full bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] inline-flex items-center justify-center shrink-0"
+      title={name}
+    >
+      <PlatformIcon platform={platform} size={18} />
+    </span>
+  );
+}
 
 const CREDENTIAL_FIELDS: Record<
   SocialPlatform,
@@ -789,25 +826,32 @@ export const AccountsPage: React.FC = () => {
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border ${meta.badgeClass}`}
-                        >
-                          {meta.label}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--studio-secondary)]">
-                          <span className={`h-2 w-2 rounded-full ${statusDotClass(d.status)}`} />
-                          {d.status}
-                        </span>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <DestinationLogo
+                        url={d.avatarUrl}
+                        name={d.name}
+                        platform={d.platform}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--studio-secondary)]">
+                            <span className={`h-2 w-2 rounded-full ${statusDotClass(d.status)}`} />
+                            {d.status}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-semibold text-[var(--studio-ink)] mt-1 truncate">
+                          {d.name}
+                        </h3>
+                        <p className="text-[11px] text-[var(--studio-muted)] font-mono truncate">
+                          {d.handle || d.accountIdentifier || d.id}
+                          {d.credentialHint ? ` · token ${d.credentialHint}` : ""}
+                        </p>
                       </div>
-                      <h3 className="text-sm font-semibold text-[var(--studio-ink)] mt-1.5 truncate">
-                        {d.name}
-                      </h3>
-                      <p className="text-[11px] text-[var(--studio-muted)] font-mono truncate">
-                        {d.handle || d.accountIdentifier || d.id}
-                        {d.credentialHint ? ` · token ${d.credentialHint}` : ""}
-                      </p>
                     </div>
 
                     <label className="inline-flex items-center gap-1.5 text-xs text-[var(--studio-secondary)] cursor-pointer shrink-0 select-none">

@@ -191,9 +191,10 @@ func (h *Handler) buildPostedProjectsMap(allProjects []projects.Summary) map[str
 			continue
 		}
 		for _, j := range c.Jobs {
-			if j.Status == "published" {
+			switch j.Status {
+			case "published":
 				mark(c.ProjectSlug, j.Platform, "published")
-			} else if j.Status == "scheduled_remote" || j.Status == "queued" || j.Status == "publishing" {
+			case "scheduled_remote", "queued", "publishing":
 				mark(c.ProjectSlug, j.Platform, "scheduled")
 			}
 		}

@@ -123,7 +123,7 @@ func (h *Handler) checkFacebookDest(ctx context.Context, d db.SocialDestination,
 	}
 }
 
-func (h *Handler) checkYouTubeDest(ctx context.Context, d db.SocialDestination, creds map[string]string) AdapterCheckResult {
+func (h *Handler) checkYouTubeDest(ctx context.Context, _ db.SocialDestination, creds map[string]string) AdapterCheckResult {
 	accessToken, err := h.exchangeYouTubeRefreshToken(ctx, creds["clientId"], creds["clientSecret"], creds["refreshToken"])
 	if err != nil {
 		return AdapterCheckResult{Status: "needs_reconnect", ErrorMessage: err.Error()}
@@ -812,7 +812,7 @@ func (h *Handler) publishTelegramVideo(ctx context.Context, d db.SocialDestinati
 }
 
 // 4. TikTok Content Posting API v2 (Direct Post with Inbox fallback when video.publish is unaudited)
-func (h *Handler) publishTikTokVideo(ctx context.Context, d db.SocialDestination, creds map[string]string, req AdapterPublishRequest) (AdapterPublishResult, error) {
+func (h *Handler) publishTikTokVideo(ctx context.Context, _ db.SocialDestination, creds map[string]string, req AdapterPublishRequest) (AdapterPublishResult, error) {
 	accessToken := creds["accessToken"]
 	if accessToken == "" {
 		return AdapterPublishResult{}, fmt.Errorf("missing TikTok OAuth accessToken")

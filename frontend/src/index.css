@@ -76,7 +76,8 @@
   code,
   pre,
   .font-mono {
-    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: "JetBrains Mono", "Kantumruy Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
+    line-height: 1.65;
   }
 
   button:not(:disabled),

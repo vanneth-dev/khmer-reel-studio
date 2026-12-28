@@ -17,6 +17,7 @@ type SocialDestination struct {
 	Platform           string            `json:"platform"` // facebook | youtube | telegram | tiktok | instagram
 	Name               string            `json:"name"`
 	Handle             string            `json:"handle"`
+	AvatarURL          string            `json:"avatarUrl,omitempty"`
 	AccountIdentifier  string            `json:"accountIdentifier"` // Page ID, Channel ID, Chat ID, IG User ID, TikTok Open ID
 	EncryptedCreds     string            `json:"-"`
 	Credentials        map[string]string `json:"credentials,omitempty"` // Decrypted on demand for UI display; never stored plaintext in SQLite

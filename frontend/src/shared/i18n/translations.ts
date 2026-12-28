@@ -238,6 +238,10 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "research.openSettings": "Open Settings",
     "research.promptLabel": "Prompt",
     "research.responseLabel": "AI Response",
+    "video.editContinue": "Edit / Continue",
+    "video.continueIncomplete": "Continue Incomplete Videos",
+    "video.editPrompt": "Edit Topic / Script",
+    "video.retryGenerate": "Continue / Retry",
   },
   km: {
     "app.name": "Khmer Reel Studio",
@@ -476,5 +480,9 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "research.openSettings": "បើកការកំណត់",
     "research.promptLabel": "សំណួរ (Prompt)",
     "research.responseLabel": "ចម្លើយ AI",
+    "video.editContinue": "កែសម្រួល / បន្តបង្កើត",
+    "video.continueIncomplete": "បន្តវីដេអូមិនទាន់រួចរាល់",
+    "video.editPrompt": "កែប្រធានបទ / Script",
+    "video.retryGenerate": "បន្ត / សាកល្បងម្តងទៀត",
   },
 };

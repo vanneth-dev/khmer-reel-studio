@@ -25,11 +25,16 @@ func (h *Handler) handleListDestinations(w http.ResponseWriter, r *http.Request)
 	src := h.cipher.Source()
 	for i := range items {
 		items[i].EncryptionSource = src
-		if includeCreds && strings.TrimSpace(items[i].EncryptedCreds) != "" {
-			if creds, err := h.cipher.DecryptMap(items[i].EncryptedCreds); err == nil {
-				items[i].Credentials = creds
+		var creds map[string]string
+		if strings.TrimSpace(items[i].EncryptedCreds) != "" {
+			if c, err := h.cipher.DecryptMap(items[i].EncryptedCreds); err == nil {
+				creds = c
+				if includeCreds {
+					items[i].Credentials = creds
+				}
 			}
 		}
+		items[i].AvatarURL = h.resolveDestinationAvatarURL(items[i], creds)
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":               true,

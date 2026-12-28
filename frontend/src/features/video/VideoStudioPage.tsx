@@ -120,7 +120,13 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const { lang, t } = useI18n();
   const [searchParams] = useSearchParams();
   const [guidedMode, setGuidedMode] = useState(true);
-  const [guidedStep, setGuidedStep] = useState<1 | 2 | 3 | 4>(1);
+  const initialStepParam = Number(searchParams.get("step") || "0");
+  const initialProjectParam = searchParams.get("project") || "";
+  const [guidedStep, setGuidedStep] = useState<1 | 2 | 3 | 4>(() => {
+    if (initialStepParam === 2 || initialProjectParam) return 2;
+    if (initialStepParam === 3) return 3;
+    return 1;
+  });
   const [showRawLog, setShowRawLog] = useState(false);
   const initialStyleParam = searchParams.get("style") || "";
   const matchedStyle = VIDEO_STYLES.find(
@@ -136,7 +142,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   );
   const [activeExampleSlug, setActiveExampleSlug] = useState<string>("");
   const [topic, setTopic] = useState(() => searchParams.get("topic") || "");
-  const [projectName, setProjectName] = useState("");
+  const [projectName, setProjectName] = useState(() => initialProjectParam);
   const [script, setScript] = useState("");
   const [format, setFormat] = useState<"9:16" | "16:9">(
     matchedStyle ? matchedStyle.defaultFormat : VIDEO_STYLES[0].defaultFormat,
@@ -282,8 +288,27 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     return () => window.clearInterval(timer);
   }, [job, onJobDone]);
 
-  const handleStart = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const incompleteProjects = useMemo(
+    () => projects.filter((p) => !p.hasVideo).slice(0, 4),
+    [projects],
+  );
+
+  const handleLoadIncompleteProject = (proj: StudioProject) => {
+    setProjectName(proj.slug);
+    setTopic(proj.name || proj.slug);
+    if (proj.styleId) {
+      const found = VIDEO_STYLES.find((s) => s.id === proj.styleId);
+      if (found) {
+        setSelectedStyleId(found.id);
+        setFormat(found.defaultFormat);
+        setDuration(found.defaultDuration);
+      }
+    }
+    setError(null);
+    if (guidedMode) setGuidedStep(2);
+  };
+
+  const runVideoJob = async () => {
     if (!topic.trim() && !script.trim()) {
       setError("សូមបញ្ចូលប្រធានបទ ឬ Script ជាមុនសិន។");
       return;
@@ -314,6 +339,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleStart = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await runVideoJob();
   };
 
   const handleCancel = async () => {
@@ -415,6 +445,34 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           </button>
         </div>
       </div>
+
+      {incompleteProjects.length > 0 && (
+        <div className="studio-card p-3 flex flex-wrap items-center justify-between gap-2 bg-amber-50/40 border-amber-200/80">
+          <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 khmer-safe">
+            <Film className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+            <span>{t("video.continueIncomplete")}:</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {incompleteProjects.map((proj) => (
+              <button
+                key={proj.slug}
+                type="button"
+                onClick={() => handleLoadIncompleteProject(proj)}
+                className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[2px] border text-[11px] font-medium transition-colors khmer-safe ${
+                  projectName === proj.slug
+                    ? "border-[var(--studio-primary)] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)]"
+                    : "border-amber-200 bg-white text-slate-700 hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)]"
+                }`}
+              >
+                <span className="max-w-[160px] truncate">{proj.name || proj.slug}</span>
+                <span className="text-[10px] text-[var(--studio-primary)] font-semibold">
+                  {t("video.editContinue")}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {guidedMode && (
         <div className="studio-card p-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -814,7 +872,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 {copiedAuto ? "Copied" : "Copy"}
               </button>
             </div>
-            <div className="p-2 rounded-[3px] bg-white border border-[var(--studio-border)] text-[11px] font-mono text-[var(--studio-secondary)] break-words whitespace-pre-wrap">
+            <div className="p-2.5 rounded-[3px] bg-white border border-[var(--studio-border)] text-xs khmer-safe text-[var(--studio-secondary)] break-words whitespace-pre-wrap">
               {autoPrompt}
             </div>
           </div>
@@ -837,7 +895,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 {copiedGuided ? "Copied" : "Copy"}
               </button>
             </div>
-            <div className="p-2 rounded-[3px] bg-white border border-[var(--studio-border)] text-[11px] font-mono text-[var(--studio-secondary)] break-words">
+            <div className="p-2.5 rounded-[3px] bg-white border border-[var(--studio-border)] text-xs khmer-safe text-[var(--studio-secondary)] break-words">
               {guidedPrompt}
             </div>
           </div>
@@ -952,6 +1010,29 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
             <FriendlyErrorBanner
               rawError={job.error || "Video generation failed without an error message."}
             />
+          )}
+
+          {(job.status === "error" || job.status === "canceled") && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (guidedMode) setGuidedStep(2);
+                }}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] text-xs font-medium hover:bg-[var(--studio-surface-subtle)] khmer-safe"
+              >
+                {t("video.editPrompt")}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !canRunJob}
+                onClick={() => void runVideoJob()}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[2px] bg-[var(--studio-primary)] text-white text-xs font-medium hover:bg-[var(--studio-primary-hover)] disabled:opacity-50 khmer-safe"
+              >
+                <Play className="h-3.5 w-3.5" />
+                {t("video.retryGenerate")}
+              </button>
+            </div>
           )}
 
           {(job.status === "done" || job.status === "completed") && (

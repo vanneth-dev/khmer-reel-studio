@@ -10,11 +10,13 @@ import {
   FolderOpen,
   HardDrive,
   MessageSquareText,
+  PencilLine,
   RotateCcw,
   Search,
   Send,
   X,
 } from "lucide-react";
+import { useI18n } from "../../shared/i18n/I18nContext";
 import { formatBytes, type StudioProject } from "../../shared/types/studio";
 import {
   SearchableSelect,
@@ -138,6 +140,7 @@ function compareProjects(
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({ projects }) => {
   const params = useParams();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const routeSlug = params["*"] ?? "";
 
   const [query, setQuery] = useState("");
@@ -273,6 +276,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({ projects }) => {
     setFolderError(null);
     setFolderCommand(null);
   }, [selected?.slug]);
+
+  const handleContinueProject = (project: StudioProject): void => {
+    const q = new URLSearchParams();
+    q.set("project", project.slug);
+    q.set("topic", project.name || project.slug);
+    if (project.styleId) q.set("style", project.styleId);
+    q.set("step", "2");
+    navigate(`/video?${q.toString()}`);
+  };
 
   const handleSelectProject = (project: StudioProject): void => {
     setTab("video");
@@ -413,14 +425,26 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({ projects }) => {
     }
 
     return (
-      <div className="py-16 text-center bg-[#F8F9FD] rounded-[3px] border border-[var(--studio-border)]">
-        <Film className="h-7 w-7 text-[#94A3B8] mx-auto mb-2" />
-        <p className="text-xs font-medium text-[var(--studio-secondary)]">
-          No rendered MP4 yet
-        </p>
-        <p className="text-[11px] text-[var(--studio-muted)] mt-0.5">
-          This project folder does not contain an output/video.mp4 file.
-        </p>
+      <div className="py-16 text-center bg-[#F8F9FD] rounded-[3px] border border-[var(--studio-border)] space-y-3">
+        <Film className="h-7 w-7 text-[#94A3B8] mx-auto" />
+        <div>
+          <p className="text-xs font-medium text-[var(--studio-secondary)]">
+            No rendered MP4 yet
+          </p>
+          <p className="text-[11px] text-[var(--studio-muted)] mt-0.5">
+            This project folder does not contain an output/video.mp4 file.
+          </p>
+        </div>
+        {selected && (
+          <button
+            type="button"
+            onClick={() => handleContinueProject(selected)}
+            className="h-8 inline-flex items-center gap-1.5 px-3.5 text-xs font-medium rounded-[3px] bg-[#4F46E5] hover:bg-[#4338CA] text-white transition-colors khmer-safe"
+          >
+            <PencilLine className="h-3.5 w-3.5" />
+            {t("video.editContinue")}
+          </button>
+        )}
       </div>
     );
   };
@@ -679,7 +703,7 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({ projects }) => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {selected.hasVideo && (
+                    {selected.hasVideo ? (
                       <button
                         type="button"
                         onClick={() => navigate("/publish")}
@@ -687,6 +711,15 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({ projects }) => {
                       >
                         <Send className="h-3.5 w-3.5" />
                         Publish Reel
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleContinueProject(selected)}
+                        className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[#4F46E5] hover:bg-[#4338CA] text-white transition-colors khmer-safe"
+                      >
+                        <PencilLine className="h-3.5 w-3.5" />
+                        {t("video.editContinue")}
                       </button>
                     )}
                     <button

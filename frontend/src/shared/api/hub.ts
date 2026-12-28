@@ -12,6 +12,7 @@ export interface SocialDestination {
   platform: SocialPlatform;
   name: string;
   handle: string;
+  avatarUrl?: string;
   accountIdentifier: string;
   credentials?: Record<string, string>;
   encryptionSource?: "env" | "file" | "fallback" | string;
