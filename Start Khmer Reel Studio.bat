@@ -1,15 +1,19 @@
 @echo off
 cd /d "%~dp0"
-echo ==================================================
-echo   Khmer Reel Studio - Starting (No Docker Needed)
-echo ==================================================
-if not exist "gemini-tts-studio.exe" (
-  echo Error: gemini-tts-studio.exe not found. Please run install or download the Windows release.
-  pause
-  exit /b 1
+if exist "desktop\build\bin\Khmer Reel Studio.exe" (
+  start "" "desktop\build\bin\Khmer Reel Studio.exe"
+  exit /b 0
 )
-start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:8787"
-echo Opening http://localhost:8787 in your browser...
-echo Keep this window open while using Khmer Reel Studio.
-gemini-tts-studio.exe
+if exist "Khmer Reel Studio.exe" (
+  start "" "Khmer Reel Studio.exe"
+  exit /b 0
+)
+if exist "gemini-tts-studio.exe" (
+  start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:8787"
+  gemini-tts-studio.exe
+  pause
+  exit /b 0
+)
+echo Error: Khmer Reel Studio.exe not found. Please rebuild or download the Windows release.
 pause
+exit /b 1

@@ -5,8 +5,6 @@ import (
 	"embed"
 	"log"
 	"os"
-	"runtime"
-	"time"
 
 	"gemini-tts-studio/go/pkg/studioapp"
 	"github.com/wailsapp/wails/v2"
@@ -21,6 +19,7 @@ import (
 var assets embed.FS
 
 func main() {
+	initWindowsDesktopIdentity()
 	studioRoot := resolveStudioRoot()
 	_ = os.Chdir(studioRoot)
 
@@ -43,7 +42,7 @@ func main() {
 		MinHeight:         640,
 		DisableResize:     false,
 		WindowStartState:  options.Maximised,
-		HideWindowOnClose: runtime.GOOS == "darwin",
+		HideWindowOnClose: true,
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "khmer-reel-studio-desktop-v1",
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
@@ -58,15 +57,6 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 248, G: 250, B: 252, A: 1},
 		OnStartup:        app.startup,
 		OnDomReady:       app.domReady,
-		OnBeforeClose: func(_ context.Context) bool {
-			if runtime.GOOS != "darwin" {
-				go func() {
-					time.Sleep(150 * time.Millisecond)
-					app.forceQuit()
-				}()
-			}
-			return false
-		},
 		OnShutdown: func(_ context.Context) {
 			app.forceQuit()
 		},

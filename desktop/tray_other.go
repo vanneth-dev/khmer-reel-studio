@@ -3,13 +3,18 @@
 package main
 
 import (
-	"runtime"
+	"sync/atomic"
 
 	"fyne.io/systray"
 	"gemini-tts-studio/go/pkg/studioapp"
 )
 
+var linuxTrayRunning atomic.Bool
+
 func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {
+	if !linuxTrayRunning.CompareAndSwap(false, true) {
+		return
+	}
 	onReady := func() {
 		systray.SetIcon(buildTrayIconPNG())
 		systray.SetTooltip("Khmer Reel Studio — Running in Background")
@@ -57,16 +62,13 @@ func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func(
 		}()
 	}
 
-	if runtime.GOOS == "windows" {
-		go func() {
-			runtime.LockOSThread()
-			systray.Run(onReady, func() {})
-		}()
-		return
-	}
-	systray.Register(onReady, func() {})
+	systray.Register(onReady, func() {
+		linuxTrayRunning.Store(false)
+	})
 }
 
 func stopTray() {
-	systray.Quit()
+	if linuxTrayRunning.CompareAndSwap(true, false) {
+		systray.Quit()
+	}
 }

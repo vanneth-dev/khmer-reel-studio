@@ -177,7 +177,9 @@ func (a *DesktopApp) showWindow() {
 	if a.ctx != nil {
 		wailsRuntime.WindowUnminimise(a.ctx)
 		wailsRuntime.WindowShow(a.ctx)
-		if runtime.GOOS == "darwin" {
+		if runtime.GOOS == "windows" {
+			bringMainWindowToFront("Khmer Reel Studio")
+		} else if runtime.GOOS == "darwin" {
 			if exe, err := os.Executable(); err == nil {
 				if idx := strings.Index(exe, ".app/Contents/MacOS/"); idx >= 0 {
 					_ = exec.Command("open", exe[:idx+4]).Start()
