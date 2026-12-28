@@ -106,6 +106,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tts/dialogue", h.handleGenerateDialogue)
 	mux.HandleFunc("GET /api/tts/voice-clone/status", h.handleVoiceCloneStatus)
 	mux.HandleFunc("POST /api/tts/voice-clone/upload", h.handleVoiceCloneUpload)
+	mux.HandleFunc("POST /api/tts/voice-clone/seed-google-ref", h.handleVoiceCloneSeedGoogleRef)
 	mux.HandleFunc("DELETE /api/tts/voice-clone/ref/{name}", h.handleVoiceCloneDelete)
 }
 

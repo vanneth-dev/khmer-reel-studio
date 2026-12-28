@@ -165,6 +165,17 @@ export async function uploadVoiceCloneRef(
   return res.data;
 }
 
+export async function seedGoogleVoiceRef(
+  voice: "Charon" | "Kore" = "Charon",
+): Promise<{ ok: boolean; uploaded: string; status: VoiceCloneStatus }> {
+  const res = await publicApi.post<{ ok: boolean; uploaded: string; status: VoiceCloneStatus }>(
+    "/tts/voice-clone/seed-google-ref",
+    { voice },
+    { timeout: 120000 },
+  );
+  return res.data;
+}
+
 export async function deleteVoiceCloneRef(name: string): Promise<VoiceCloneStatus> {
   const res = await publicApi.delete<VoiceCloneStatus>(
     `/tts/voice-clone/ref/${encodeURIComponent(name)}`,

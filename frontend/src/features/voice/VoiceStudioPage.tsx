@@ -47,6 +47,7 @@ import {
   getVoiceCatalog,
   getVoiceCloneStatus,
   renameAudioFile,
+  seedGoogleVoiceRef,
   uploadVoiceCloneRef,
   voicePreviewUrl,
   type DialogueTurn,
@@ -172,7 +173,9 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
 
   const [vcStatus, setVcStatus] = useState<VoiceCloneStatus | null>(null);
   const [vcRef, setVcRef] = useState<string>("");
+  const [vcSteps, setVcSteps] = useState<number>(35);
   const [vcUploading, setVcUploading] = useState(false);
+  const [vcSeedingGoogle, setVcSeedingGoogle] = useState(false);
   const vcFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [libraryQuery, setLibraryQuery] = useState("");
@@ -432,7 +435,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
               sfxLevel,
               apiKey: apiKeyOverride.trim() || undefined,
               voiceCloneRef: vcRef || undefined,
-              voiceCloneSteps: vcRef ? 25 : undefined,
+              voiceCloneSteps: vcRef ? vcSteps : undefined,
             });
 
       setActiveTrack({
@@ -929,6 +932,43 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                             </option>
                           ))}
                         </select>
+
+                        {vcRef && (
+                          <select
+                            value={vcSteps}
+                            onChange={(e) => setVcSteps(Number(e.target.value))}
+                            title="Seed-VC Diffusion Quality"
+                            className="h-7 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
+                          >
+                            <option value={20}>Fast (20)</option>
+                            <option value={35}>Google HD (35)</option>
+                            <option value={50}>Ultra (50)</option>
+                          </select>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={vcSeedingGoogle}
+                          onClick={async () => {
+                            setVcSeedingGoogle(true);
+                            setError(null);
+                            try {
+                              const targetVoice = selectedVoiceId.toLowerCase().includes("sreymom") || selectedVoice?.gender === "female" ? "Kore" : "Charon";
+                              const res = await seedGoogleVoiceRef(targetVoice);
+                              setVcStatus(res.status);
+                              setVcRef(res.uploaded);
+                            } catch (err) {
+                              setError(extractErrorMessage(err));
+                            } finally {
+                              setVcSeedingGoogle(false);
+                            }
+                          }}
+                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)] hover:bg-indigo-100 khmer-safe"
+                          title="Generate a 1-time Google Gemini TTS (Charon/Kore) reference clip so Piseth sounds like Google TTS offline"
+                        >
+                          {vcSeedingGoogle ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                          {lang === "km" ? "បង្កើតគំរូ Google TTS" : "+ Google TTS Ref"}
+                        </button>
 
                         <input
                           ref={vcFileInputRef}
