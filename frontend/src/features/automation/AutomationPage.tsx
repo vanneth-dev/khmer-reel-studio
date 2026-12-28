@@ -28,12 +28,14 @@ import {
 } from "lucide-react";
 import {
   emergencyStopAutomation,
+  generateDevNewsPost,
   getAutoGenStatus,
   getAutomationState,
   listDestinationGroups,
   listDestinations,
   pauseAutomation,
-  researchCambodiaTopics,
+  previewNewsUrl,
+  publishDevNewsPost,
   resumeAutomation,
   runAutoGenNow,
   saveAutomationConfig,
@@ -41,7 +43,9 @@ import {
   type AutomationConfig,
   type AutomationRun,
   type DestinationGroup,
-  type ResearchTopicIdea,
+  type DevNewsHistoryItem,
+  type DevNewsPublishResult,
+  type NewsLinkPreview,
   type SocialDestination,
 } from "../../shared/api/hub";
 import {
@@ -52,6 +56,7 @@ import { AutomationPageSkeleton } from "../../shared/components/PageLoader";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";
 import { useI18n } from "../../shared/i18n/I18nContext";
+import { extractErrorMessage } from "../../shared/types/studio";
 
 interface ScheduleOption {
   id: AutomationConfig["preset"];
@@ -115,6 +120,15 @@ const NEWS_TOPIC_PRESETS = [
   "World trending & viral daily news in Khmer",
 ];
 
+const NEWS_INTERVAL_OPTIONS = [
+  { minutes: 0, labelEn: "✨ Auto (Smart)", labelKm: "✨ ស្វ័យប្រវត្តិឆ្លាតវៃ" },
+  { minutes: 15, labelEn: "Every 15 min", labelKm: "រៀងរាល់ ១៥ នាទី" },
+  { minutes: 30, labelEn: "Every 30 min", labelKm: "រៀងរាល់ ៣០ នាទី" },
+  { minutes: 60, labelEn: "Every 1 hour", labelKm: "រៀងរាល់ ១ ម៉ោង" },
+  { minutes: 120, labelEn: "Every 2 hours", labelKm: "រៀងរាល់ ២ ម៉ោង" },
+  { minutes: 180, labelEn: "Every 3 hours", labelKm: "រៀងរាល់ ៣ ម៉ោង" },
+];
+
 const AUTO_GEN_STYLES = [
   { id: "AI recommendation", label: "AI Recommendation (Best for Topic)" },
   { id: "stickman", label: "#1 Story Stick-Cartoon" },
@@ -162,8 +176,15 @@ export const AutomationPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"overview" | "news">("overview");
   const [geminiStatus, setGeminiStatus] = useState<GeminiAuthStatus | null>(null);
   const [testingNews, setTestingNews] = useState(false);
-  const [newsPreview, setNewsPreview] = useState<ResearchTopicIdea[]>([]);
+  const [loadingDevNews, setLoadingDevNews] = useState(false);
+  const [postingNewsText, setPostingNewsText] = useState(false);
+  const [newsDraftText, setNewsDraftText] = useState("");
+  const [newsDraftUrl, setNewsDraftUrl] = useState("");
+  const [newsLinkPreview, setNewsLinkPreview] = useState<NewsLinkPreview | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
   const [newsSource, setNewsSource] = useState("");
+  const [devNewsHistory, setDevNewsHistory] = useState<DevNewsHistoryItem[]>([]);
+  const [newsPublishResults, setNewsPublishResults] = useState<DevNewsPublishResult[]>([]);
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -199,9 +220,7 @@ export const AutomationPage: React.FC = () => {
       setLive(state.autoGenLive ?? null);
       setGeminiStatus(gemAuth);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load automation state.",
-      );
+      setError(extractErrorMessage(err, "Failed to load automation state."));
     } finally {
       setLoading(false);
     }
@@ -315,39 +334,95 @@ export const AutomationPage: React.FC = () => {
     });
   };
 
-  const handleRunNewsAndPostNow = async () => {
-    if (!config || triggering || live?.running) return;
-    setTriggering(true);
+  useEffect(() => {
+    const u = newsDraftUrl.trim();
+    if (!u || !u.startsWith("http")) {
+      setNewsLinkPreview(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingPreview(true);
+    void previewNewsUrl(u)
+      .then((res) => {
+        if (!cancelled) setNewsLinkPreview(res);
+      })
+      .catch(() => {
+        if (!cancelled) setNewsLinkPreview(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPreview(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [newsDraftUrl]);
+
+  const handleLoadFromDevNewsKH = async () => {
+    if (loadingDevNews) return;
+    setLoadingDevNews(true);
     setError(null);
+    setNewsPublishResults([]);
     try {
-      // Save latest news topics + checked YouTube/Facebook destinations before running
-      const saved = await saveAutomationConfig({
-        ...config,
-        newsResearchEnabled: true,
-        autoGenScheduleAfter: true,
-      });
-      setConfig(saved);
-      setSavedSnapshot(JSON.stringify(saved));
-      const res = await runAutoGenNow({
-        niche: saved.newsResearchTopics || saved.autoGenNiche,
-        style: saved.autoGenStyle,
-      });
-      setLive(res.live);
-      setShowTerminal(true);
-      setActiveTab("overview");
+      const res = await generateDevNewsPost({ source: "devnewskh" });
+      setNewsDraftText(res.postText);
+      setNewsDraftUrl(res.sourceUrl);
+      setNewsSource(res.source);
+      setDevNewsHistory(res.historyList);
       showNotice(
         lang === "km"
-          ? "កំពុងស្រាវជ្រាវព័ត៌មាន បង្កើតវីដេអូ និងបង្ហោះទៅបណ្តាញដែលបានធីក..."
-          : "Started: Research News → Create Video → Post to checked channels!",
+          ? "បានទាញអត្ថបទព័ត៌មានចុងក្រោយពី DevNewsKH រួចរាល់!"
+          : `Loaded latest @devnewskh post (${res.source})!`,
       );
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not start News Research & Post.",
-      );
+      setError(extractErrorMessage(err, "Could not load DevNewsKH history."));
     } finally {
-      setTriggering(false);
+      setLoadingDevNews(false);
+    }
+  };
+
+  const handleRunNewsAndPostNow = async () => {
+    if (!config || postingNewsText) return;
+    setPostingNewsText(true);
+    setError(null);
+    setNewsPublishResults([]);
+    try {
+      let textToPost = newsDraftText.trim();
+      let urlToPost = newsDraftUrl.trim();
+      if (!textToPost) {
+        // Generate fresh @devnewskh text post first if draft box is empty
+        const gen = await generateDevNewsPost({
+          source: "gemini",
+          topics: config.newsResearchTopics || "Software engineering, AI, cybersecurity & dev hardware",
+          useGeminiWeb: config.newsUseGeminiWeb ?? true,
+        });
+        textToPost = gen.postText;
+        urlToPost = gen.sourceUrl;
+        setNewsDraftText(textToPost);
+        setNewsDraftUrl(urlToPost);
+        setNewsSource(gen.source);
+        setDevNewsHistory(gen.historyList);
+      }
+      const res = await publishDevNewsPost({
+        postText: textToPost,
+        sourceUrl: urlToPost,
+        destinationIds: config.defaultDestinationIds ?? [],
+      });
+      setNewsPublishResults(res.results ?? []);
+      if (res.publishedCount > 0) {
+        showNotice(
+          lang === "km"
+            ? `បានបង្ហោះអត្ថបទព័ត៌មានទៅ ${res.publishedCount} បណ្តាញរួចរាល់!`
+            : `Published @devnewskh text post to ${res.publishedCount} channel(s)!`,
+        );
+      } else {
+        setError(
+          "No text post was published — check at least one connected Facebook Page or Telegram Channel.",
+        );
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err, "Could not publish text news post."));
+    } finally {
+      setPostingNewsText(false);
     }
   };
 
@@ -372,27 +447,27 @@ export const AutomationPage: React.FC = () => {
     if (!config || testingNews) return;
     setTestingNews(true);
     setError(null);
+    setNewsPublishResults([]);
     try {
       const query =
         config.newsResearchTopics?.trim() ||
-        "Cambodia breaking news, AI & tech updates today";
-      const res = await researchCambodiaTopics(query, {
-        newsMode: true,
+        "Software engineering, AI/LLM coding agents, cybersecurity CVEs & dev hardware";
+      const res = await generateDevNewsPost({
+        source: "gemini",
+        topics: query,
         useGeminiWeb: config.newsUseGeminiWeb ?? true,
       });
-      setNewsPreview(res.ideas ?? []);
-      setNewsSource(res.source || "Gemini Web Auth");
+      setNewsDraftText(res.postText);
+      setNewsDraftUrl(res.sourceUrl);
+      setNewsSource(res.source);
+      setDevNewsHistory(res.historyList);
       showNotice(
         lang === "km"
-          ? `រកឃើញព័ត៌មានថ្មីៗ ${res.ideas?.length ?? 0} រឿង!`
-          : `Found ${res.ideas?.length ?? 0} fresh news ideas via ${res.source}!`,
+          ? `បានស្រាវជ្រាវអត្ថបទ @devnewskh តាម ${res.source}!`
+          : `Generated @devnewskh text post via ${res.source}!`,
       );
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to run Auto News Research.",
-      );
+      setError(extractErrorMessage(err, "Failed to run Auto News Research."));
     } finally {
       setTestingNews(false);
     }
@@ -423,9 +498,7 @@ export const AutomationPage: React.FC = () => {
           : "Autopilot settings saved!",
       );
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to save automation settings.",
-      );
+      setError(extractErrorMessage(err, "Failed to save automation settings."));
     } finally {
       setSaving(false);
     }
@@ -451,9 +524,7 @@ export const AutomationPage: React.FC = () => {
             : "Autopilot is now Paused.",
       );
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not update Autopilot status.",
-      );
+      setError(extractErrorMessage(err, "Could not update Autopilot status."));
     } finally {
       setToggling(false);
     }
@@ -476,11 +547,7 @@ export const AutomationPage: React.FC = () => {
           : "Started creating 1 video now: Research → Render MP4 → Schedule.",
       );
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not start video generation.",
-      );
+      setError(extractErrorMessage(err, "Could not start video generation."));
     } finally {
       setTriggering(false);
     }
@@ -497,9 +564,7 @@ export const AutomationPage: React.FC = () => {
       showNotice(res.detail);
       void load();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Emergency stop request failed.",
-      );
+      setError(extractErrorMessage(err, "Emergency stop request failed."));
     } finally {
       setStoppingEmergency(false);
     }
@@ -1009,7 +1074,7 @@ export const AutomationPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* When to Research News & Post (Schedule + Custom Time) */}
+                {/* Auto-Post Text News Interval (Minutes / Hours) */}
                 <div className="space-y-3 pt-4 border-t border-[var(--studio-border)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
@@ -1017,73 +1082,129 @@ export const AutomationPage: React.FC = () => {
                       {t("auto.newsWhenTitle")}
                     </span>
                     <span className="text-[11px] font-mono text-[var(--studio-primary)]">
-                      {config.times.map(formatSlotTime).join(" · ")} ICT
+                      {(() => {
+                        const mins = config.newsIntervalMinutes ?? 0;
+                        if (mins === 0) {
+                          return "Smart Auto (60–120m · 2.5h post gap)";
+                        }
+                        return mins >= 60 && mins % 60 === 0
+                          ? `Every ${mins / 60}h (${mins} min)`
+                          : `Every ${mins} min`;
+                      })()}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    {SCHEDULE_OPTIONS.map((opt) => {
-                      const active = config.preset === opt.id;
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                    {NEWS_INTERVAL_OPTIONS.map((opt) => {
+                      const active = (config.newsIntervalMinutes ?? 0) === opt.minutes;
                       return (
                         <button
-                          key={opt.id}
+                          key={opt.minutes}
                           type="button"
-                          onClick={() => applyScheduleOption(opt)}
-                          className={`p-3 rounded-[3px] border text-left transition-colors ${
+                          onClick={() =>
+                            setConfig({ ...config, newsIntervalMinutes: opt.minutes })
+                          }
+                          className={`h-9 px-2.5 rounded-[3px] border text-xs font-medium transition-colors khmer-safe ${
                             active
-                              ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
-                              : "bg-white border-[var(--studio-border-strong)] hover:bg-[var(--studio-surface-subtle)]"
+                              ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-semibold"
+                              : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
                           }`}
                         >
-                          <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
-                            {lang === "km" ? opt.labelKm : opt.labelEn}
-                          </div>
-                          <div className="text-[11px] font-mono text-[var(--studio-primary)] mt-1">
-                            {opt.times.map(formatSlotTime).join(" · ")}
-                          </div>
+                          {lang === "km" ? opt.labelKm : opt.labelEn}
                         </button>
                       );
                     })}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
-                      {t("auto.newsCustomTimeLabel")}:
-                    </span>
-                    {config.times.map((tm, idx) => (
-                      <div key={idx} className="inline-flex items-center gap-1">
-                        <input
-                          type="time"
-                          value={tm}
-                          onChange={(e) => updateSlotTime(idx, e.target.value)}
-                          className="h-8 px-2 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
-                        />
-                        {config.times.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => removeSlotTime(idx)}
-                            className="h-8 px-1.5 rounded-[3px] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] hover:text-[#B91C1C]"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                    {config.times.length < 4 && (
-                      <button
-                        type="button"
-                        onClick={addSlotTime}
-                        className="h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[11px] font-medium text-[var(--studio-ink)] khmer-safe"
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
+                      <span>{t("auto.newsCustomTimeLabel")}:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1440}
+                        step={5}
+                        value={config.newsIntervalMinutes ?? 0}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          const val = Number.isNaN(raw) || raw <= 0 ? 0 : Math.max(10, Math.min(1440, raw));
+                          setConfig({ ...config, newsIntervalMinutes: val });
+                        }}
+                        className="w-20 h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
+                      />
+                      <span className="text-[var(--studio-muted)]">min (0 = Smart Auto)</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
+                      <span>{t("auto.newsMaxPerDayLabel")}:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={config.newsMaxPerDay || 4}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.min(12, Number(e.target.value) || 4));
+                          setConfig({ ...config, newsMaxPerDay: val });
+                        }}
+                        className="w-16 h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
+                      />
+                      <span className="text-[var(--studio-muted)]">/ day</span>
+                    </label>
+
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
+                      <span>{t("auto.newsActiveHoursLabel")}:</span>
+                      <select
+                        value={config.newsActiveStartHour ?? 7}
+                        onChange={(e) =>
+                          setConfig({ ...config, newsActiveStartHour: Number(e.target.value) })
+                        }
+                        className="h-8 px-2 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
                       >
-                        {t("auto.newsAddTime")}
-                      </button>
-                    )}
+                        {Array.from({ length: 24 }, (_, h) => (
+                          <option key={h} value={h}>
+                            {String(h).padStart(2, "0")}:00
+                          </option>
+                        ))}
+                      </select>
+                      <span>–</span>
+                      <select
+                        value={config.newsActiveEndHour ?? 22}
+                        onChange={(e) =>
+                          setConfig({ ...config, newsActiveEndHour: Number(e.target.value) })
+                        }
+                        className="h-8 px-2 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
+                      >
+                        {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => (
+                          <option key={h} value={h}>
+                            {String(h).padStart(2, "0")}:00
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
+
+                  <p className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                    🛡️ {t("auto.newsQualityNote")}
+                  </p>
                 </div>
 
-                {/* Actions: Test News Research Now + Research & Post Now + Save */}
+                {/* Actions: Load DevNewsKH + Research via Gemini Web + Post Text Now + Save */}
                 <div className="pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={loadingDevNews}
+                      onClick={() => void handleLoadFromDevNewsKH()}
+                      className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-semibold text-[var(--studio-ink)] disabled:opacity-50"
+                    >
+                      {loadingDevNews ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--studio-primary)]" />
+                      ) : (
+                        <Newspaper className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                      )}
+                      <span className="khmer-safe">{t("auto.newsLoadDevNews")}</span>
+                    </button>
+
                     <button
                       type="button"
                       disabled={testingNews}
@@ -1104,18 +1225,18 @@ export const AutomationPage: React.FC = () => {
 
                     <button
                       type="button"
-                      disabled={triggering || Boolean(live?.running)}
+                      disabled={postingNewsText || testingNews}
                       onClick={() => void handleRunNewsAndPostNow()}
                       className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-[3px] bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold transition-colors disabled:opacity-50"
                     >
-                      {triggering || live?.running ? (
+                      {postingNewsText ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <Sparkles className="h-3.5 w-3.5" />
                       )}
                       <span className="khmer-safe">
-                        {live?.running
-                          ? t("auto.runningNow")
+                        {postingNewsText
+                          ? t("auto.newsPostingBtn")
                           : t("auto.newsRunPostNow")}
                       </span>
                     </button>
@@ -1149,12 +1270,12 @@ export const AutomationPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Live Researched News Preview */}
-                {newsPreview.length > 0 && (
-                  <div className="pt-4 border-t border-[var(--studio-border)] space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                {/* @devnewskh Text Post Editor & Publish Results */}
+                {(newsDraftText || devNewsHistory.length > 0) && (
+                  <div className="pt-4 border-t border-[var(--studio-border)] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-[var(--studio-ink)] khmer-safe">
-                        {t("auto.newsPreviewTitle")} ({newsPreview.length})
+                        {t("auto.newsDraftLabel")} ({newsDraftText.length} chars)
                       </span>
                       {newsSource && (
                         <span className="px-2 py-0.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)]">
@@ -1162,23 +1283,110 @@ export const AutomationPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="space-y-2">
-                      {newsPreview.map((item, idx) => (
-                        <div
-                          key={item.id || `${item.titleKhmer}-${idx}`}
-                          className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/40 space-y-1"
-                        >
-                          <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
-                            {item.titleKhmer}
-                          </div>
-                          {item.hookKhmer && (
-                            <div className="text-[11px] text-[var(--studio-secondary)] khmer-safe">
-                              {item.hookKhmer}
-                            </div>
+
+                    {devNewsHistory.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {devNewsHistory.slice(0, 5).map((item, idx) => (
+                          <button
+                            key={`${item.runStamp}-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setNewsDraftText(item.postText);
+                              setNewsDraftUrl(item.sourceUrl);
+                              setNewsSource(`DevNewsKH (${item.runStamp})`);
+                            }}
+                            className="h-7 px-2.5 rounded-[3px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[11px] text-[var(--studio-secondary)] max-w-[260px] truncate khmer-safe"
+                          >
+                            {item.title}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Live Link Preview Card at TOP (matches Telegram show_above_text: true) */}
+                    {newsDraftUrl && (
+                      <div className="rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 overflow-hidden">
+                        <div className="px-3 py-2 border-b border-[var(--studio-border)] flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-[var(--studio-ink)]">
+                            Link Preview (Top · Telegram &amp; Facebook)
+                          </span>
+                          {loadingPreview ? (
+                            <span className="inline-flex items-center gap-1 text-[var(--studio-muted)]">
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              Checking preview...
+                            </span>
+                          ) : newsLinkPreview?.available ? (
+                            <span className="px-1.5 py-0.5 rounded-[2px] bg-[#DCFCE7] text-[#15803D] font-medium">
+                              Preview OK (HTTP {newsLinkPreview.status})
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded-[2px] bg-[#FEF3C7] text-[#B45309] font-medium">
+                              No Preview / Blocked{newsLinkPreview?.status ? ` (HTTP ${newsLinkPreview.status})` : ""}
+                            </span>
                           )}
                         </div>
-                      ))}
-                    </div>
+                        {newsLinkPreview?.available && (
+                          <div className="p-3 flex flex-col sm:flex-row gap-3 items-start">
+                            {newsLinkPreview.image && (
+                              <img
+                                src={newsLinkPreview.image}
+                                alt={newsLinkPreview.title || "Link preview"}
+                                className="w-full sm:w-44 h-24 object-cover rounded-[2px] border border-[var(--studio-border)] shrink-0 bg-white"
+                              />
+                            )}
+                            <div className="min-w-0 space-y-1">
+                              {newsLinkPreview.siteName && (
+                                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--studio-primary)]">
+                                  {newsLinkPreview.siteName}
+                                </div>
+                              )}
+                              <div className="text-xs font-semibold text-[var(--studio-ink)] line-clamp-2">
+                                {newsLinkPreview.title || newsDraftUrl}
+                              </div>
+                              {newsLinkPreview.description && (
+                                <div className="text-[11px] text-[var(--studio-secondary)] line-clamp-2">
+                                  {newsLinkPreview.description}
+                                </div>
+                              )}
+                              <div className="text-[10px] font-mono text-[var(--studio-muted)] truncate">
+                                {newsDraftUrl}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <textarea
+                      rows={12}
+                      value={newsDraftText}
+                      onChange={(e) => setNewsDraftText(e.target.value)}
+                      className="w-full p-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] leading-relaxed khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
+                    />
+
+                    {newsPublishResults.length > 0 && (
+                      <div className="space-y-1.5">
+                        {newsPublishResults.map((r) => (
+                          <div
+                            key={r.destinationId}
+                            className={`px-3 py-2 rounded-[3px] border text-xs flex items-center justify-between gap-2 ${
+                              r.status === "published"
+                                ? "bg-[var(--studio-success-bg)] border-[var(--studio-success-border)] text-[var(--studio-success-ink)]"
+                                : r.status === "skipped"
+                                  ? "bg-[var(--studio-surface-subtle)] border-[var(--studio-border)] text-[var(--studio-secondary)]"
+                                  : "bg-[var(--studio-danger-bg)] border-[var(--studio-danger-border)] text-[var(--studio-danger-ink)]"
+                            }`}
+                          >
+                            <span className="font-medium">
+                              {r.destinationName} ({r.platform}) — {r.status}
+                            </span>
+                            <span className="text-[11px] truncate">
+                              {r.remoteUrl || r.message || r.remoteId}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

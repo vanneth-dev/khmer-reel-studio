@@ -148,17 +148,34 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 		}
 	} else {
 		queue, err := memory.ResolveLocalAgentQueue(h.cfg, req.Agent)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			for _, a := range queue {
+				if a.ID == "agy" || a.ID == "codex" || a.ID == "claude" {
+					chosen = a
+					break
+				}
+			}
 		}
-		for _, a := range queue {
-			if a.ID == "agy" || a.ID == "codex" || a.ID == "claude" {
-				chosen = a
-				break
+		// Auto-fallback to connected Gemini Web Session when no local CLI agent is installed
+		if chosen.ID == "" && h.geminiAuth != nil && (h.geminiAuth.FindObscura() != "" || h.geminiAuth.FindBrowser() != "") {
+			if acc, webErr := h.geminiAuth.ResolveHealthyAccount(req.GeminiAccountID); webErr == nil && acc != nil {
+				useWeb = true
+				webAccountID = acc.ID
+				webAccountLabel = acc.Label
+				if acc.Email != "" {
+					webAccountLabel = fmt.Sprintf("%s (%s)", acc.Label, acc.Email)
+				}
+				chosen = config.LocalAgent{
+					ID:    "gemini-web",
+					Label: "Gemini Web Session",
+				}
 			}
 		}
 		if chosen.ID == "" {
-			return nil, fmt.Errorf("no local coding agent (agy, codex, or claude) installed — or enable Gemini Web Session")
+			if err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("no local coding agent (agy, codex, or claude) installed — or sign in to Gemini Web Session")
 		}
 	}
 

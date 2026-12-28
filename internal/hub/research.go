@@ -295,12 +295,9 @@ func (h *Handler) callGeminiAPIResearchFallback(ctx context.Context, niche, prom
 func (h *Handler) callGeminiWebResearchWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
 	var prompt string
 	if newsMode {
-		prompt = fmt.Sprintf(`You are an autonomous Cambodian breaking-news & daily news video editor for YouTube and Facebook Pages.
-Research 5 fresh, verified, trending NEWS stories right now about: %s.
-Focus on timely news updates viewers in Cambodia care about today.
-Return ONLY a valid JSON array (no markdown fences, no extra text before or after the JSON) of 5 objects with these exact keys:
-titleKhmer, category, hookKhmer, summary (1 concise English or Khmer news summary sentence), recommendedSlot (Phnom Penh ICT time like "19:30 ICT" or "12:00 ICT"), suggestedStyle (one of: coding-tutorial, stickman, 2d-story, pixar-3d, camera), whyCambodia (1 concise sentence), relevanceScore (integer 1-100), sourceUrls (array of 1-2 real news reference URLs if known, or empty array []).
-Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) for titleKhmer and hookKhmer.`, niche)
+		prompt = fmt.Sprintf(`Return ONLY a valid JSON array (no markdown fences, no intro text) of 5 trending daily NEWS video ideas for Cambodia right now about: %s.
+Exact JSON keys for each object: titleKhmer, category, hookKhmer, summary, recommendedSlot (e.g. "19:30 ICT"), suggestedStyle (one of: coding-tutorial, stickman, 2d-story, pixar-3d, camera), whyCambodia, relevanceScore (1-100), sourceUrls (array of 0-2 URLs).
+Use natural spoken Phnom Penh Khmer for titleKhmer and hookKhmer. Reply concisely and fast.`, niche)
 	} else {
 		prompt = fmt.Sprintf(`You are an autonomous Cambodian content strategist for Phnom Penh Khmer Reels/Shorts/TikTok.
 Research 5 high-CTR, current, practical short-video topic ideas for Cambodia right now in this niche: %s.
@@ -345,7 +342,21 @@ Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) f
 		return topics, sourceLabel, nil
 	}
 
-	finalErr := fmt.Errorf("AI Topic Research needs an active Gemini Web Auth session (open Gemini Auth to sign in) or a Gemini API key in Settings. Details: %v", webErr)
+	var finalErr error
+	webErrStr := ""
+	if webErr != nil {
+		webErrStr = strings.ToLower(webErr.Error())
+	}
+	isAuthError := strings.Contains(webErrStr, "not signed in") ||
+		strings.Contains(webErrStr, "expired") ||
+		strings.Contains(webErrStr, "login in browser") ||
+		strings.Contains(webErrStr, "no healthy gemini") ||
+		strings.Contains(webErrStr, "no gemini web account")
+	if isAuthError {
+		finalErr = fmt.Errorf("AI Topic Research needs an active Gemini Web Auth session (open Gemini Auth to sign in) or a Gemini API key in Settings. Details: %v", webErr)
+	} else {
+		finalErr = fmt.Errorf("AI News Research did not get a reply in time — please click Try Again. Details: %v", webErr)
+	}
 	_ = h.socialDB.InsertAIChatHistory(db.AIChatHistoryEntry{
 		ProjectRemark: "Khmer Reel Studio Project",
 		Category:      "topic_research",

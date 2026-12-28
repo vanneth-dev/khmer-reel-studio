@@ -94,7 +94,7 @@ func FindObscuraBinary(studioRoot string) string {
 			return v
 		}
 	}
-	for _, binName := range []string{"obscura", "obscura-plugin"} {
+	for _, binName := range []string{"obscura", "obscura.exe", "obscura-plugin", "obscura-plugin.exe"} {
 		if p, err := exec.LookPath(binName); err == nil {
 			return p
 		}

@@ -1,0 +1,809 @@
+package hub
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/httpjson"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type DevNewsHistoryItem struct {
+	RunStamp  string `json:"runStamp"`
+	Title     string `json:"title"`
+	SourceURL string `json:"sourceUrl"`
+	PostText  string `json:"postText"`
+}
+
+var (
+	urlExtractRE = regexp.MustCompile(`https?://[^\s<>"]+`)
+	metaTagRE    = regexp.MustCompile(`(?is)<meta\s+[^>]*>`)
+	attrPropRE   = regexp.MustCompile(`(?i)(?:property|name)=["']([^"']+)["']`)
+	attrContRE   = regexp.MustCompile(`(?i)content=["']([^"']+)["']`)
+)
+
+func (h *Handler) handlePreviewNewsURL(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
+		return
+	}
+	rawURL := strings.TrimSpace(req.URL)
+	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "available": false, "status": 0})
+		return
+	}
+
+	client := telegramIPv4Client()
+	client.Timeout = 8 * time.Second
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rawURL, nil)
+	if err != nil {
+		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "available": false, "status": 0})
+		return
+	}
+	httpReq.Header.Set("User-Agent", "TelegramBot (like TwitterBot)")
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "available": false, "status": 0, "error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	page := string(body)
+	meta := map[string]string{}
+	for _, tag := range metaTagRE.FindAllString(page, 120) {
+		pm := attrPropRE.FindStringSubmatch(tag)
+		cm := attrContRE.FindStringSubmatch(tag)
+		if len(pm) == 2 && len(cm) == 2 {
+			k := strings.ToLower(strings.TrimSpace(pm[1]))
+			if _, exists := meta[k]; !exists {
+				meta[k] = html.UnescapeString(strings.TrimSpace(cm[1]))
+			}
+		}
+	}
+	ogImage := firstNonEmpty(meta["og:image"], meta["twitter:image"])
+	ogTitle := firstNonEmpty(meta["og:title"], meta["twitter:title"])
+	ogDesc := firstNonEmpty(meta["og:description"], meta["twitter:description"], meta["description"])
+	siteName := meta["og:site_name"]
+	available := resp.StatusCode >= 200 && resp.StatusCode < 300 && (ogImage != "" || ogTitle != "")
+
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"available":   available,
+		"status":      resp.StatusCode,
+		"url":         rawURL,
+		"title":       ogTitle,
+		"description": ogDesc,
+		"image":       ogImage,
+		"siteName":    siteName,
+	})
+}
+
+func devNewsHistoryPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "config", "sidecars", "important-tech-news-5h", "sent-history.txt")
+}
+
+// readDevNewsHistory parses the latest posts from the DevNewsKH (Every 3h, 7AM-10PM) sidecar sent-history.txt.
+func readDevNewsHistory(limit int) []DevNewsHistoryItem {
+	p := devNewsHistoryPath()
+	if p == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	parts := strings.Split(text, "=== RUN ")
+	var items []DevNewsHistoryItem
+	for i := len(parts) - 1; i >= 0 && len(items) < limit; i-- {
+		chunk := strings.TrimSpace(parts[i])
+		if chunk == "" {
+			continue
+		}
+		nl := strings.IndexByte(chunk, '\n')
+		if nl < 0 {
+			continue
+		}
+		header := strings.TrimSpace(strings.TrimSuffix(chunk[:nl], "==="))
+		body := strings.TrimSpace(chunk[nl+1:])
+		if body == "" {
+			continue
+		}
+		firstLine := body
+		if idx := strings.IndexByte(body, '\n'); idx > 0 {
+			firstLine = strings.TrimSpace(body[:idx])
+		}
+		srcURL := ""
+		if m := urlExtractRE.FindString(body); m != "" {
+			srcURL = strings.TrimRight(m, ".,)")
+		}
+		items = append(items, DevNewsHistoryItem{
+			RunStamp:  header,
+			Title:     firstLine,
+			SourceURL: srcURL,
+			PostText:  body,
+		})
+	}
+	return items
+}
+
+func (h *Handler) handleGenerateDevNewsPost(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Topics       string `json:"topics"`
+		Source       string `json:"source"` // "devnewskh" | "gemini"
+		UseGeminiWeb *bool  `json:"useGeminiWeb"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
+
+	history := readDevNewsHistory(8)
+	source := strings.ToLower(strings.TrimSpace(req.Source))
+	if source == "devnewskh" {
+		if len(history) == 0 {
+			httpjson.Error(w, http.StatusNotFound, "No posts found yet in DevNewsKH (Every 3h, 7AM-10PM) history (~/.gemini/config/sidecars/important-tech-news-5h/sent-history.txt).")
+			return
+		}
+		latest := history[0]
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"source":      "DevNewsKH Automation (" + latest.RunStamp + ")",
+			"title":       latest.Title,
+			"sourceUrl":   latest.SourceURL,
+			"postText":    latest.PostText,
+			"historyList": history,
+		})
+		return
+	}
+
+	topics := strings.TrimSpace(req.Topics)
+	if topics == "" {
+		topics = "Software engineering, AI/LLM coding agents, cybersecurity CVEs, and developer hardware"
+	}
+	useGeminiWeb := true
+	if req.UseGeminiWeb != nil {
+		useGeminiWeb = *req.UseGeminiWeb
+	}
+
+	var recentTitles []string
+	for i := 0; i < len(history) && i < 6; i++ {
+		recentTitles = append(recentTitles, "- "+history[i].Title)
+	}
+	dedupBlock := ""
+	if len(recentTitles) > 0 {
+		dedupBlock = "\nDo NOT repeat any of these recently posted stories:\n" + strings.Join(recentTitles, "\n") + "\n"
+	}
+
+	todayICT := time.Now().In(time.FixedZone("ICT", 7*3600)).Format("02 Jan 2006")
+	prompt := fmt.Sprintf(`Act as the lead Cambodian tech editor for @devnewskh — an original, credible Khmer IT developer, AI & dev-hardware newsletter.
+Research 1 genuinely important, fresh, verified developer/AI/cybersecurity/hardware news story about: %s (today is %s).%s
+Write ONLY the final ready-to-post plain text message in clean, easy-to-read Cambodian Khmer (keep key English tech terms intact). NO Markdown symbols (no **, no *, no #, no backticks), NO intro or explanation before/after the post.
+Use this exact @devnewskh layout (under 3,500 characters):
+(1) One category emoji + sharp, authoritative Khmer headline
+(2) Blank line + 2-3 sentences lead (what happened, who is behind it, why it matters now)
+(3) Blank line + 1 short context sentence on background/trend
+(4) Blank line + 3-4 lines starting with '🔹 ', each a short clear paragraph with concrete facts/numbers/specs
+(5) Blank line + '💡 សម្រាប់អ្នកអភិវឌ្ឍន៍' followed on the next line by 2-3 concrete actionable sentences
+(6) Blank line + '🔗 <Source Name> — <Direct verified URL>'
+(7) '🗓 <Verified date in Khmer>'
+(8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock)
+
+	var postText string
+	var sourceLabel string
+	var webErr error
+
+	if useGeminiWeb && h.geminiAuth != nil {
+		reply, acct, err := h.geminiAuth.AskGeminiWeb(r.Context(), "", prompt)
+		if err == nil && strings.TrimSpace(reply) != "" {
+			postText = strings.TrimSpace(reply)
+			sourceLabel = "Gemini Web Auth"
+			if acct != nil && strings.TrimSpace(acct.Label) != "" {
+				sourceLabel = fmt.Sprintf("Gemini Web (%s)", acct.Label)
+			}
+		} else {
+			webErr = err
+		}
+	} else if !useGeminiWeb {
+		webErr = fmt.Errorf("Gemini Web Auth disabled")
+	} else {
+		webErr = fmt.Errorf("Gemini Web Auth is not signed in")
+	}
+
+	if postText == "" {
+		errMsg := "Could not generate @devnewskh text post via Gemini Web Session."
+		if webErr != nil {
+			errMsg = fmt.Sprintf("%s Details: %v", errMsg, webErr)
+		}
+		httpjson.Error(w, http.StatusServiceUnavailable, errMsg)
+		return
+	}
+
+	// Clean accidental markdown fences if any
+	postText = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(postText, "```"), "```"))
+	firstLine := postText
+	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
+		firstLine = strings.TrimSpace(postText[:idx])
+	}
+	srcURL := ""
+	if m := urlExtractRE.FindString(postText); m != "" {
+		srcURL = strings.TrimRight(m, ".,)")
+	}
+
+	_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+		RunType:    "news_text_research",
+		Topic:      firstLine,
+		Status:     "ok",
+		StartedAt:  time.Now().UTC().Format(time.RFC3339),
+		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+	})
+
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"source":      sourceLabel,
+		"title":       firstLine,
+		"sourceUrl":   srcURL,
+		"postText":    postText,
+		"historyList": history,
+	})
+}
+
+func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PostText       string   `json:"postText"`
+		SourceURL      string   `json:"sourceUrl"`
+		DestinationIDs []string `json:"destinationIds"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
+		return
+	}
+	postText := strings.TrimSpace(req.PostText)
+	if postText == "" {
+		httpjson.Error(w, http.StatusBadRequest, "postText is required")
+		return
+	}
+
+	allDests, err := h.socialDB.ListDestinations()
+	if err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	selected := map[string]bool{}
+	for _, id := range req.DestinationIDs {
+		selected[strings.TrimSpace(id)] = true
+	}
+
+	var targets []db.SocialDestination
+	for _, d := range allDests {
+		if !d.Enabled {
+			continue
+		}
+		if len(selected) > 0 && !selected[d.ID] {
+			continue
+		}
+		targets = append(targets, d)
+	}
+	if len(targets) == 0 {
+		httpjson.Error(w, http.StatusBadRequest, "No enabled destinations selected — check at least one Facebook Page or Telegram Channel.")
+		return
+	}
+
+	type publishResultItem struct {
+		DestinationID   string `json:"destinationId"`
+		DestinationName string `json:"destinationName"`
+		Platform        string `json:"platform"`
+		Status          string `json:"status"` // published | skipped | failed
+		RemoteID        string `json:"remoteId,omitempty"`
+		RemoteURL       string `json:"remoteUrl,omitempty"`
+		Message         string `json:"message,omitempty"`
+	}
+
+	var results []publishResultItem
+	publishedCount := 0
+	for _, d := range targets {
+		creds, decErr := h.cipher.DecryptMap(d.EncryptedCreds)
+		if decErr != nil {
+			results = append(results, publishResultItem{
+				DestinationID:   d.ID,
+				DestinationName: d.Name,
+				Platform:        d.Platform,
+				Status:          "failed",
+				Message:         "Failed to decrypt credentials: " + decErr.Error(),
+			})
+			continue
+		}
+
+		switch d.Platform {
+		case "facebook":
+			res, pubErr := h.publishFacebookTextFeed(r.Context(), d, creds, postText, req.SourceURL)
+			if pubErr != nil {
+				results = append(results, publishResultItem{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "failed",
+					Message:         pubErr.Error(),
+				})
+			} else {
+				publishedCount++
+				results = append(results, publishResultItem{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "published",
+					RemoteID:        res.RemoteID,
+					RemoteURL:       res.RemoteURL,
+				})
+			}
+		case "telegram":
+			res, pubErr := h.publishTelegramTextMessage(r.Context(), d, creds, postText, req.SourceURL)
+			if pubErr != nil {
+				results = append(results, publishResultItem{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "failed",
+					Message:         pubErr.Error(),
+				})
+			} else {
+				publishedCount++
+				results = append(results, publishResultItem{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "published",
+					RemoteID:        res.RemoteID,
+					RemoteURL:       res.RemoteURL,
+				})
+			}
+		default:
+			results = append(results, publishResultItem{
+				DestinationID:   d.ID,
+				DestinationName: d.Name,
+				Platform:        d.Platform,
+				Status:          "skipped",
+				Message:         fmt.Sprintf("%s only supports video uploads via API (text news posts publish to Facebook Pages & Telegram).", d.Platform),
+			})
+		}
+	}
+
+	title := postText
+	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
+		title = strings.TrimSpace(postText[:idx])
+	}
+	status := "ok"
+	if publishedCount == 0 {
+		status = "error"
+	}
+	_ = h.socialDB.InsertLog(db.PublishLogEntry{
+		Platform: "multi",
+		Action:   "news_text_post",
+		Title:    title,
+		Caption:  postText,
+		Status:   status,
+		Detail:   fmt.Sprintf("Published @devnewskh text post to %d/%d destination(s)", publishedCount, len(targets)),
+	})
+
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":             publishedCount > 0,
+		"publishedCount": publishedCount,
+		"results":        results,
+	})
+}
+
+func (h *Handler) publishFacebookTextFeed(ctx context.Context, d db.SocialDestination, creds map[string]string, message, link string) (AdapterPublishResult, error) {
+	pageID := firstNonEmpty(creds["pageId"], d.AccountIdentifier)
+	token := strings.TrimSpace(creds["accessToken"])
+	if pageID == "" || token == "" {
+		return AdapterPublishResult{}, fmt.Errorf("missing Facebook pageId or accessToken")
+	}
+	graphVer := "v21.0"
+	endpoint := fmt.Sprintf("https://graph.facebook.com/%s/%s/feed", graphVer, url.PathEscape(pageID))
+	form := url.Values{}
+	form.Set("message", message)
+	if strings.HasPrefix(strings.TrimSpace(link), "http") {
+		form.Set("link", strings.TrimSpace(link))
+	}
+	form.Set("access_token", token)
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return AdapterPublishResult{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := h.httpClient.Do(httpReq)
+	if err != nil {
+		return AdapterPublishResult{}, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		return AdapterPublishResult{}, fmt.Errorf("Facebook /feed HTTP %d: %s", resp.StatusCode, truncateErr(raw))
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &out)
+	remoteURL := ""
+	if out.ID != "" {
+		remoteURL = "https://www.facebook.com/" + out.ID
+	}
+	return AdapterPublishResult{Status: "published", RemoteID: out.ID, RemoteURL: remoteURL}, nil
+}
+
+func telegramIPv4Client() *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   15 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp4", addr)
+		},
+		TLSHandshakeTimeout:   20 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: 2 * time.Second,
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   45 * time.Second,
+	}
+}
+
+func redactBotToken(errStr, token string) string {
+	if token == "" {
+		return errStr
+	}
+	return strings.ReplaceAll(errStr, token, "<REDACTED>")
+}
+
+func (h *Handler) publishTelegramTextMessage(ctx context.Context, d db.SocialDestination, creds map[string]string, message, sourceURL string) (AdapterPublishResult, error) {
+	botToken := strings.TrimSpace(creds["botToken"])
+	chatID := firstNonEmpty(creds["chatId"], d.AccountIdentifier)
+	if botToken == "" || chatID == "" {
+		return AdapterPublishResult{}, fmt.Errorf("missing Telegram botToken or chatId")
+	}
+	base, err := h.telegramBase()
+	if err != nil {
+		return AdapterPublishResult{}, err
+	}
+	endpoint := fmt.Sprintf("%s/bot%s/sendMessage", strings.TrimRight(base, "/"), url.PathEscape(botToken))
+	bodyMap := map[string]any{
+		"chat_id": chatID,
+		"text":    message,
+	}
+	if strings.HasPrefix(strings.TrimSpace(sourceURL), "http") {
+		bodyMap["link_preview_options"] = map[string]any{
+			"is_disabled":        false,
+			"url":                strings.TrimSpace(sourceURL),
+			"prefer_large_media": true,
+			"show_above_text":    true,
+		}
+	}
+	payload, _ := json.Marshal(bodyMap)
+
+	client := telegramIPv4Client()
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+		if reqErr != nil {
+			return AdapterPublishResult{}, fmt.Errorf("%s", redactBotToken(reqErr.Error(), botToken))
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		resp, doErr := client.Do(httpReq)
+		if doErr != nil {
+			lastErr = fmt.Errorf("%s", redactBotToken(doErr.Error(), botToken))
+			time.Sleep(600 * time.Millisecond)
+			continue
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return AdapterPublishResult{}, fmt.Errorf("Telegram sendMessage HTTP %d: %s", resp.StatusCode, truncateErr(raw))
+		}
+		var out struct {
+			OK     bool `json:"ok"`
+			Result struct {
+				MessageID int64 `json:"message_id"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal(raw, &out)
+		return AdapterPublishResult{
+			Status:   "published",
+			RemoteID: fmt.Sprintf("%d", out.Result.MessageID),
+		}, nil
+	}
+	return AdapterPublishResult{}, lastErr
+}
+
+// tickAutoNewsTextPost checks if it's time to automatically research & post a @devnewskh text post.
+func (h *Handler) tickAutoNewsTextPost() {
+	if h.socialDB == nil || !h.socialDB.Ready() {
+		return
+	}
+	cfg, err := h.socialDB.GetAutomationConfig()
+	if err != nil || !cfg.Enabled || !cfg.NewsResearchEnabled {
+		return
+	}
+
+	h.newsAutoMu.Lock()
+	if h.newsAutoRunning {
+		h.newsAutoMu.Unlock()
+		return
+	}
+	h.newsAutoMu.Unlock()
+
+	// Guard 1: Sleep-time protection (Asia/Phnom_Penh active hours only, default 07:00–22:00)
+	ictLoc, err := time.LoadLocation("Asia/Phnom_Penh")
+	if err != nil {
+		ictLoc = time.FixedZone("ICT", 7*3600)
+	}
+	nowICT := time.Now().In(ictLoc)
+	startH := cfg.NewsActiveStartHour
+	endH := cfg.NewsActiveEndHour
+	if startH < 0 || startH > 23 {
+		startH = 7
+	}
+	if endH <= 0 || endH > 24 {
+		endH = 22
+	}
+	if nowICT.Hour() < startH || nowICT.Hour() >= endH {
+		return
+	}
+
+	// Smart Auto pacing (newsIntervalMinutes == 0): adapts check speed to Cambodia ICT hours
+	// and enforces a minimum 2.5h cooldown between actual published posts so the channel stays clean.
+	smartAuto := cfg.NewsIntervalMinutes == 0
+	intervalMin := cfg.NewsIntervalMinutes
+	minPublishGap := time.Duration(0)
+	if smartAuto {
+		minPublishGap = 150 * time.Minute // 2.5h minimum gap between published posts
+		switch hICT := nowICT.Hour(); {
+		case hICT >= 7 && hICT < 10:
+			intervalMin = 60 // Morning catch-up for overnight US/global launches
+		case hICT >= 10 && hICT < 14:
+			intervalMin = 90 // Lunch peak
+		case hICT >= 14 && hICT < 18:
+			intervalMin = 120 // Calm afternoon
+		default:
+			intervalMin = 90 // Evening prime time (18:00–22:00)
+		}
+	} else if intervalMin < 10 {
+		intervalMin = 10
+	}
+
+	maxPerDay := cfg.NewsMaxPerDay
+	if maxPerDay <= 0 {
+		maxPerDay = 4
+	}
+
+	todayKey := nowICT.Format("2006-01-02")
+	runs, err := h.socialDB.ListAutomationRuns(60)
+	if err == nil {
+		todayPublished := 0
+		checkedLastRun := false
+		checkedLastPublished := false
+		for _, r := range runs {
+			if r.RunType != "news_text_auto_post" {
+				continue
+			}
+			if t, pErr := time.Parse(time.RFC3339, r.StartedAt); pErr == nil {
+				if !checkedLastRun {
+					checkedLastRun = true
+					if time.Since(t) < time.Duration(intervalMin)*time.Minute {
+						return
+					}
+				}
+				if r.Status == "completed" {
+					if !checkedLastPublished {
+						checkedLastPublished = true
+						if minPublishGap > 0 && time.Since(t) < minPublishGap {
+							return
+						}
+					}
+					if t.In(ictLoc).Format("2006-01-02") == todayKey {
+						todayPublished++
+					}
+				}
+			}
+		}
+		// Guard 2: Daily max post cap so channel never gets flooded or messy
+		if todayPublished >= maxPerDay {
+			return
+		}
+	}
+
+	go h.runAutoNewsTextPipeline(cfg)
+}
+
+func (h *Handler) runAutoNewsTextPipeline(cfg db.AutomationConfig) {
+	h.newsAutoMu.Lock()
+	if h.newsAutoRunning {
+		h.newsAutoMu.Unlock()
+		return
+	}
+	h.newsAutoRunning = true
+	h.newsAutoMu.Unlock()
+	defer func() {
+		h.newsAutoMu.Lock()
+		h.newsAutoRunning = false
+		h.newsAutoMu.Unlock()
+	}()
+
+	started := time.Now().UTC().Format(time.RFC3339)
+	topics := strings.TrimSpace(cfg.NewsResearchTopics)
+	if topics == "" {
+		topics = "Software engineering, AI/LLM coding agents, cybersecurity CVEs & dev hardware"
+	}
+
+	history := readDevNewsHistory(8)
+	var recentTitles []string
+	for i := 0; i < len(history) && i < 6; i++ {
+		recentTitles = append(recentTitles, "- "+history[i].Title)
+	}
+	// Include recent auto-posted titles for strict dedup
+	seenNorm := map[string]bool{}
+	for i := 0; i < len(history) && i < 12; i++ {
+		seenNorm[strings.ToLower(strings.TrimSpace(history[i].Title))] = true
+	}
+	if recentRuns, rErr := h.socialDB.ListAutomationRuns(40); rErr == nil {
+		for _, rr := range recentRuns {
+			if rr.RunType == "news_text_auto_post" && rr.Status == "completed" && strings.TrimSpace(rr.Topic) != "" {
+				seenNorm[strings.ToLower(strings.TrimSpace(rr.Topic))] = true
+				if len(recentTitles) < 10 {
+					recentTitles = append(recentTitles, "- "+strings.TrimSpace(rr.Topic))
+				}
+			}
+		}
+	}
+	dedupBlock := ""
+	if len(recentTitles) > 0 {
+		dedupBlock = "\nDo NOT repeat any of these recently posted stories:\n" + strings.Join(recentTitles, "\n") + "\n"
+	}
+	todayICT := time.Now().In(time.FixedZone("ICT", 7*3600)).Format("02 Jan 2006")
+	prompt := fmt.Sprintf(`Act as the lead Cambodian tech editor for @devnewskh — an original, credible Khmer IT developer, AI & dev-hardware newsletter.
+STRICT QUALITY GATE: Check for 1 GENUINELY IMPORTANT, high-signal, verified news story from the last 12 hours about: %s (today is %s).
+Skip minor patch notes, rumors, fluff, coupons, or duplicates. If there is NO genuinely important fresh unseen story right now, reply with ONLY this exact word: SKIP_NO_IMPORTANT_NEWS
+%s
+Otherwise, write ONLY the final ready-to-post plain text message in clean, easy-to-read Cambodian Khmer (keep key English tech terms intact). NO Markdown symbols (no **, no *, no #, no backticks), NO intro or explanation before/after the post.
+Use this exact @devnewskh layout (under 3,500 characters):
+(1) One category emoji + sharp, authoritative Khmer headline
+(2) Blank line + 2-3 sentences lead (what happened, who is behind it, why it matters now)
+(3) Blank line + 1 short context sentence on background/trend
+(4) Blank line + 3-4 lines starting with '🔹 ', each a short clear paragraph with concrete facts/numbers/specs
+(5) Blank line + '💡 សម្រាប់អ្នកអភិវឌ្ឍន៍' followed on the next line by 2-3 concrete actionable sentences
+(6) Blank line + '🔗 <Source Name> — <Direct verified URL>'
+(7) '🗓 <Verified date in Khmer>'
+(8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	if h.geminiAuth == nil || !cfg.NewsUseGeminiWeb {
+		log.Printf("[Auto-News Worker] Skipped: Gemini Web Session not enabled")
+		return
+	}
+	reply, _, err := h.geminiAuth.AskGeminiWeb(ctx, "", prompt)
+	if err != nil || strings.TrimSpace(reply) == "" {
+		errMsg := "Gemini Web returned empty news post"
+		if err != nil {
+			errMsg = err.Error()
+		}
+		log.Printf("[Auto-News Worker] Research failed: %s", errMsg)
+		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+			RunType:      "news_text_auto_post",
+			Topic:        topics,
+			Status:       "error",
+			ErrorMessage: errMsg,
+			StartedAt:    started,
+			FinishedAt:   time.Now().UTC().Format(time.RFC3339),
+		})
+		return
+	}
+
+	postText := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reply), "```"), "```"))
+	// Guard 3: Skip low-signal / duplicate stories so channel stays clean
+	if strings.Contains(strings.ToUpper(postText), "SKIP_NO_IMPORTANT_NEWS") || len([]rune(postText)) < 120 {
+		log.Printf("[Auto-News Worker] No high-signal story in this cycle; skipped cleanly.")
+		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+			RunType:    "news_text_auto_post",
+			Topic:      "Skipped: no high-signal story in this cycle",
+			Status:     "skipped",
+			StartedAt:  started,
+			FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		})
+		return
+	}
+	firstLine := postText
+	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
+		firstLine = strings.TrimSpace(postText[:idx])
+	}
+	if seenNorm[strings.ToLower(firstLine)] {
+		log.Printf("[Auto-News Worker] Duplicate story detected (%s); skipped.", firstLine)
+		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+			RunType:    "news_text_auto_post",
+			Topic:      "Skipped duplicate: " + firstLine,
+			Status:     "skipped",
+			StartedAt:  started,
+			FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		})
+		return
+	}
+	srcURL := ""
+	if m := urlExtractRE.FindString(postText); m != "" {
+		srcURL = strings.TrimRight(m, ".,)")
+	}
+
+	allDests, _ := h.socialDB.ListDestinations()
+	selected := map[string]bool{}
+	for _, id := range cfg.DefaultDestinationIDs {
+		selected[strings.TrimSpace(id)] = true
+	}
+
+	published := 0
+	for _, d := range allDests {
+		if !d.Enabled {
+			continue
+		}
+		if len(selected) > 0 && !selected[d.ID] {
+			continue
+		}
+		if d.Platform != "facebook" && d.Platform != "telegram" {
+			continue
+		}
+		creds, decErr := h.cipher.DecryptMap(d.EncryptedCreds)
+		if decErr != nil {
+			continue
+		}
+		switch d.Platform {
+		case "facebook":
+			if _, pErr := h.publishFacebookTextFeed(ctx, d, creds, postText, srcURL); pErr == nil {
+				published++
+			}
+		case "telegram":
+			if _, pErr := h.publishTelegramTextMessage(ctx, d, creds, postText, srcURL); pErr == nil {
+				published++
+			}
+		}
+	}
+
+	status := "completed"
+	if published == 0 {
+		status = "error"
+	}
+	_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+		RunType:    "news_text_auto_post",
+		Topic:      firstLine,
+		Status:     status,
+		StartedAt:  started,
+		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+	})
+	_ = h.socialDB.InsertLog(db.PublishLogEntry{
+		Platform: "multi",
+		Action:   "news_text_auto_post",
+		Title:    firstLine,
+		Caption:  postText,
+		Status:   status,
+		Detail:   fmt.Sprintf("Auto-posted @devnewskh text news to %d channel(s) (every %d min)", published, cfg.NewsIntervalMinutes),
+	})
+	log.Printf("[Auto-News Worker] Published @devnewskh text post to %d channel(s): %s", published, firstLine)
+}

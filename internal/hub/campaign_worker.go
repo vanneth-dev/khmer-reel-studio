@@ -45,6 +45,7 @@ func (h *Handler) startCampaignWorker() {
 			h.tickScheduledCampaigns()
 			h.reconcileRemoteScheduledJobs()
 			h.tickAutoVideoGeneration()
+			h.tickAutoNewsTextPost()
 		}
 	}()
 	log.Printf("Multi-platform campaign & auto-video worker started (15s poll, Asia/Phnom_Penh aware)")

@@ -46,7 +46,7 @@ func (h *Handler) tickAutoVideoGeneration() {
 		return
 	}
 	cfg, err := h.socialDB.GetAutomationConfig()
-	if err != nil || !cfg.Enabled || (!cfg.AutoGenEnabled && !cfg.NewsResearchEnabled) {
+	if err != nil || !cfg.Enabled || !cfg.AutoGenEnabled {
 		return
 	}
 
@@ -255,13 +255,14 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 		st.ProjectSlug = projectName
 	})
 
-	// Step 2: Launch local video generation job
+	// Step 2: Launch video generation job (uses Gemini Web Session when enabled or no local CLI agent exists)
 	job, err := h.video.StartJob(video.VideoGenRequest{
 		Topic:       topicPrompt,
 		VisualStyle: style,
 		Format:      format,
 		Duration:    duration,
 		ProjectName: projectName,
+		UseWebAuth:  cfg.NewsUseGeminiWeb,
 	})
 	if err != nil {
 		errMsg := "Failed to start auto video job: " + err.Error()

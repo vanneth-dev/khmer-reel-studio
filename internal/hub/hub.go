@@ -28,6 +28,9 @@ type Handler struct {
 	autoGenMu   sync.Mutex
 	autoGenLive AutoGenLiveState
 
+	newsAutoMu      sync.Mutex
+	newsAutoRunning bool
+
 	channelAuthMu   sync.Mutex
 	channelSessions map[string]*ChannelConnectSession
 }
@@ -113,6 +116,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/automation/auto-gen/run", h.handleRunAutoGenNow)
 	mux.HandleFunc("GET /api/automation/auto-gen/status", h.handleAutoGenStatus)
 	mux.HandleFunc("POST /api/research/cambodia-topics", h.handleCambodiaTopicResearch)
+	mux.HandleFunc("POST /api/news/generate-post", h.handleGenerateDevNewsPost)
+	mux.HandleFunc("POST /api/news/publish-post", h.handlePublishDevNewsTextPost)
+	mux.HandleFunc("POST /api/news/preview-url", h.handlePreviewNewsURL)
 	mux.HandleFunc("GET /api/research/topics", h.handleListResearchTopics)
 	mux.HandleFunc("PATCH /api/research/topics/{id}", h.handleUpdateResearchTopicStatus)
 	mux.HandleFunc("GET /api/research/chat-history", h.handleListAIChatHistory)

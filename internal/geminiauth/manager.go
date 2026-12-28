@@ -38,6 +38,13 @@ type LoginSession struct {
 	cancel     context.CancelFunc
 }
 
+type warmEngine struct {
+	cdp      *cdpClient
+	eng      string
+	cleanup  func()
+	lastUsed time.Time
+}
+
 type Manager struct {
 	cfg        config.AppConfig
 	db         *db.SocialDB
@@ -47,6 +54,7 @@ type Manager struct {
 	mu                 sync.Mutex
 	loginSessions      map[string]*LoginSession
 	profileLocks       map[string]*sync.Mutex
+	warmEngines        map[string]*warmEngine
 	workerStarted      bool
 	lastSweepAt        string
 	obscuraCDPDisabled bool
@@ -66,7 +74,97 @@ func NewManager(cfg config.AppConfig, socialDB *db.SocialDB, httpClient *http.Cl
 		authRoot:      authRoot,
 		loginSessions: make(map[string]*LoginSession),
 		profileLocks:  make(map[string]*sync.Mutex),
+		warmEngines:   make(map[string]*warmEngine),
 	}
+}
+
+func (m *Manager) closeWarmEngine(accountID string) {
+	m.mu.Lock()
+	we, ok := m.warmEngines[accountID]
+	if ok {
+		delete(m.warmEngines, accountID)
+	}
+	m.mu.Unlock()
+	if ok && we != nil && we.cleanup != nil {
+		we.cleanup()
+	}
+}
+
+func (m *Manager) evictIdleWarmEngines(maxIdle time.Duration) {
+	now := time.Now()
+	var toClose []*warmEngine
+	m.mu.Lock()
+	for id, we := range m.warmEngines {
+		if we == nil || now.Sub(we.lastUsed) >= maxIdle {
+			delete(m.warmEngines, id)
+			if we != nil {
+				toClose = append(toClose, we)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, we := range toClose {
+		if we.cleanup != nil {
+			we.cleanup()
+		}
+	}
+}
+
+// acquireWarmEngine reuses an already-running headless Chrome CDP session for this account
+// so subsequent Gemini Web requests skip the 8-15s cold browser startup.
+func (m *Manager) acquireWarmEngine(ctx context.Context, accountID, profileDir, cookiesFile string) (*cdpClient, string, error) {
+	m.mu.Lock()
+	we := m.warmEngines[accountID]
+	m.mu.Unlock()
+
+	if we != nil && we.cdp != nil {
+		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		curURL, pingErr := we.cdp.EvalString(pingCtx, "location.href")
+		cancel()
+		if pingErr == nil {
+			// Fast in-SPA "New chat" reset (~150ms) instead of full 5s page reload when already on /app
+			if strings.Contains(curURL, "gemini.google.com/app") {
+				resetRes, _ := we.cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
+					const btn = deepQueryAll('button[aria-label*="New chat" i], a[aria-label*="New chat" i], a[href="/app"], [data-test-id="new-chat-button"]').find((el) => {
+						const r = el.getBoundingClientRect();
+						return r.width > 0 && r.height > 0 && !el.disabled;
+					});
+					if (btn) { btn.click(); return "CLICKED"; }
+					return "NO_BTN";
+				})()`)
+				if resetRes == "CLICKED" {
+					time.Sleep(250 * time.Millisecond)
+					m.mu.Lock()
+					we.lastUsed = time.Now()
+					m.mu.Unlock()
+					return we.cdp, we.eng + "-warm-spa", nil
+				}
+			}
+			// Fallback: navigate cleanly on the already-warm renderer
+			if navErr := we.cdp.Navigate(ctx, geminiAppURL); navErr == nil {
+				m.mu.Lock()
+				we.lastUsed = time.Now()
+				m.mu.Unlock()
+				return we.cdp, we.eng + "-warm", nil
+			}
+		}
+		m.closeWarmEngine(accountID)
+	}
+
+	// Launch persistent headless Chrome using a background context so it stays warm across requests
+	cdp, eng, cleanup, err := m.openBrowserEngine(context.Background(), false, true, profileDir, cookiesFile)
+	if err != nil {
+		return nil, "", err
+	}
+	m.mu.Lock()
+	m.warmEngines[accountID] = &warmEngine{
+		cdp:      cdp,
+		eng:      eng,
+		cleanup:  cleanup,
+		lastUsed: time.Now(),
+	}
+	m.mu.Unlock()
+	return cdp, eng, nil
 }
 
 func (m *Manager) lockProfile(id string) func() {
@@ -575,7 +673,12 @@ func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bo
 			"--window-size=1280,900",
 		}
 		if useHeadless {
-			args = append(args, "--headless=new", "--disable-gpu")
+			args = append(args,
+				"--headless=new",
+				"--disable-gpu",
+				"--disable-extensions",
+				"--blink-settings=imagesEnabled=false",
+			)
 		} else {
 			args = append(args, "--window-position=-2400,-2400")
 		}
@@ -735,6 +838,8 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 }
 
 func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSession, error) {
+	// Release any warm headless Chrome using this profile before opening interactive login
+	m.closeWarmEngine(id)
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode != "desktop" {
 		mode = "chrome"
@@ -1373,13 +1478,27 @@ func (m *Manager) StartKeepAliveWorker() {
 	m.mu.Unlock()
 
 	go func() {
-		time.Sleep(15 * time.Second)
+		// Pre-warm headless Chrome right after app startup so the first Gemini Web request is instant
+		time.Sleep(3 * time.Second)
+		if acc, err := m.ResolveHealthyAccount(""); err == nil && acc != nil {
+			unlock := m.lockProfile(acc.ID)
+			pDir := m.ensureProfileDir(acc)
+			cFile := m.cookiesPath(acc.ID)
+			preCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+			if _, eng, wErr := m.acquireWarmEngine(preCtx, acc.ID, pDir, cFile); wErr == nil {
+				log.Printf("Gemini Web Session pre-warmed (%s) for %s", eng, acc.Email)
+			}
+			cancel()
+			unlock()
+		}
+		time.Sleep(12 * time.Second)
 		if accounts, err := m.CheckAll(true); err == nil && len(accounts) > 0 {
 			log.Printf("Gemini Web Session keep-alive initial sweep checked %d account(s)", len(accounts))
 		}
 		ticker := time.NewTicker(keepAliveInterval)
 		defer ticker.Stop()
 		for range ticker.C {
+			m.evictIdleWarmEngines(15 * time.Minute)
 			if accounts, err := m.CheckAll(true); err == nil && len(accounts) > 0 {
 				log.Printf("Gemini Web Session keep-alive sweep refreshed %d account(s)", len(accounts))
 			}
@@ -1866,21 +1985,43 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 }
 
 func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
-	cdp, eng, cleanup, err := m.openBrowserEngine(ctx, useObscura, headless, profileDir, cookiesFile)
+	return m.runPromptOnEngineWithMode(ctx, useObscura, headless, false, acc, profileDir, cookiesFile, prompt, projectPath)
+}
+
+func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, headless, useTaskMode bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
+	var (
+		cdp        *cdpClient
+		eng        string
+		cleanup    func()
+		err        error
+		usingWarm  bool
+	)
+	if !useObscura && headless {
+		cdp, eng, err = m.acquireWarmEngine(ctx, acc.ID, profileDir, cookiesFile)
+		usingWarm = true
+	} else {
+		cdp, eng, cleanup, err = m.openBrowserEngine(ctx, useObscura, headless, profileDir, cookiesFile)
+	}
 	if err != nil {
 		return "", err
 	}
-	defer cleanup()
+	if cleanup != nil {
+		defer cleanup()
+	}
+	dropWarmOnErr := func() {
+		if usingWarm {
+			m.closeWarmEngine(acc.ID)
+		}
+	}
 
 	ready := false
-	maxWait := 18
-	waitStep := 1 * time.Second
+	maxWait := 40
+	waitStep := 350 * time.Millisecond
 	if useObscura {
-		maxWait = 12
-		waitStep = 600 * time.Millisecond
+		maxWait = 28
+		waitStep = 300 * time.Millisecond
 	}
 	for i := 0; i < maxWait; i++ {
-		time.Sleep(waitStep)
 		u, _, hasComposer := extractPageSessionInfo(ctx, cdp)
 		if strings.Contains(u, "accounts.google.com") {
 			errMsg := "Session expired during request — please Login in Browser again."
@@ -1895,43 +2036,49 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 			ready = true
 			break
 		}
+		time.Sleep(waitStep)
 	}
 	if !ready {
+		dropWarmOnErr()
 		return "", fmt.Errorf("Gemini web composer did not load in time")
 	}
 
-	taskState, taskErr := activateGeminiTaskMode(ctx, cdp, projectPath)
-	if taskErr != nil {
-		if strings.Contains(taskState.URL, "accounts.google.com") {
-			if !headless {
-				acc.Status = "expired"
-				acc.LastError = taskErr.Error()
-				_ = m.db.UpsertGeminiAuthAccount(*acc)
-			}
-			return "", taskErr
-		}
-		// Graceful fallback: if Gemini Tasks is not enabled on this account, use standard Gemini Web Chat (/app).
-		log.Printf("Gemini Web (%s): Tasks mode unavailable (%v) — falling back to standard Gemini Web Chat", eng, taskErr)
-		if !taskState.HasComposer || !strings.Contains(taskState.URL, "/app") {
-			_ = cdp.Navigate(ctx, geminiAppURL)
-			for i := 0; i < 12; i++ {
-				time.Sleep(700 * time.Millisecond)
-				u, _, hasComp := extractPageSessionInfo(ctx, cdp)
-				if strings.Contains(u, "accounts.google.com") {
-					return "", fmt.Errorf("Session expired during request — please Login in Browser again.")
+	// Only enter slow Gemini Tasks mode when explicitly requested; standard /app chat is 5-10x faster.
+	if useTaskMode {
+		taskState, taskErr := activateGeminiTaskMode(ctx, cdp, projectPath)
+		if taskErr != nil {
+			if strings.Contains(taskState.URL, "accounts.google.com") {
+				if !headless {
+					acc.Status = "expired"
+					acc.LastError = taskErr.Error()
+					_ = m.db.UpsertGeminiAuthAccount(*acc)
 				}
-				if hasComp {
-					break
+				return "", taskErr
+			}
+			log.Printf("Gemini Web (%s): Tasks mode unavailable (%v) — falling back to standard Gemini Web Chat", eng, taskErr)
+			if !taskState.HasComposer || !strings.Contains(taskState.URL, "/app") {
+				_ = cdp.Navigate(ctx, geminiAppURL)
+				for i := 0; i < 16; i++ {
+					time.Sleep(400 * time.Millisecond)
+					u, _, hasComp := extractPageSessionInfo(ctx, cdp)
+					if strings.Contains(u, "accounts.google.com") {
+						return "", fmt.Errorf("Session expired during request — please Login in Browser again.")
+					}
+					if hasComp {
+						break
+					}
 				}
 			}
+		} else {
+			log.Printf("Gemini Web (%s): verified Tasks mode (url=%s, hint=%s)", eng, taskState.URL, taskState.MatchedHint)
 		}
-	} else {
-		log.Printf("Gemini Web (%s): verified Tasks mode (url=%s, hint=%s)", eng, taskState.URL, taskState.MatchedHint)
 	}
 
-	if detectedModel := extractActiveModel(ctx, cdp); detectedModel != "" {
-		acc.ActiveModel = detectedModel
-		_ = m.db.UpsertGeminiAuthAccount(*acc)
+	if acc.ActiveModel == "" {
+		if detectedModel := extractActiveModel(ctx, cdp); detectedModel != "" {
+			acc.ActiveModel = detectedModel
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+		}
 	}
 
 	promptJSON, _ := json.Marshal(prompt)
@@ -1990,6 +2137,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 
 	typedRes, err := cdp.EvalString(ctx, submitJS)
 	if err != nil || typedRes != "TYPED" {
+		dropWarmOnErr()
 		return "", fmt.Errorf("failed to type prompt into Gemini Web (%s %v)", typedRes, err)
 	}
 
@@ -2017,8 +2165,10 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 	})()`
 
 	sentOK := false
-	for attempt := 0; attempt < 4; attempt++ {
-		time.Sleep(450 * time.Millisecond)
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(250 * time.Millisecond)
+		}
 		res, _ := cdp.EvalString(ctx, clickSendJS)
 		if res == "CLICKED" || res == "ENTER" {
 			sentOK = true
@@ -2031,8 +2181,8 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 
 	var lastText string
 	stableTicks := 0
-	for i := 0; i < 95; i++ {
-		time.Sleep(1500 * time.Millisecond)
+	for i := 0; i < 300; i++ {
+		time.Sleep(300 * time.Millisecond)
 		rawState, eErr := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
 			const stopBtn = deepQueryAll('button[aria-label*="Stop" i]').find((b) => {
 				const r = b.getBoundingClientRect();
@@ -2059,7 +2209,7 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 		if state.Text != "" {
 			if state.Text == lastText && !state.Generating {
 				stableTicks++
-				if stableTicks >= 2 {
+				if stableTicks >= 1 {
 					if cookies, cErr := cdp.GetCookies(ctx); cErr == nil && len(cookies) > 0 {
 						_ = SaveCookiesFile(cookiesFile, cookies)
 					}
@@ -2081,7 +2231,8 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 	if lastText != "" {
 		return SanitizeKhmerEnglish(lastText), nil
 	}
-	return "", fmt.Errorf("timed out waiting for Gemini Tasks response")
+	dropWarmOnErr()
+	return "", fmt.Errorf("timed out waiting for Gemini Web response")
 }
 
 func (m *Manager) recordChatHistory(acc *db.GeminiAuthAccount, prompt, reply string, callErr error) {
@@ -2144,9 +2295,12 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 	defer unlock()
 
 	profileDir := m.ensureProfileDir(acc)
-	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
 	cookiesFile := m.cookiesPath(acc.ID)
-	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	// Avoid slow Chrome profile copy on every request if cookies were refreshed recently
+	if st, statErr := os.Stat(cookiesFile); statErr != nil || time.Since(st.ModTime()) > 30*time.Minute {
+		m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
 	fullPrompt, projectPath := m.prepareGeminiPrompt(prompt)

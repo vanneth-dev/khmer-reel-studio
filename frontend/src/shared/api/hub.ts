@@ -133,6 +133,10 @@ export interface AutomationConfig {
   newsResearchEnabled?: boolean;
   newsResearchTopics?: string;
   newsUseGeminiWeb?: boolean;
+  newsIntervalMinutes?: number;
+  newsActiveStartHour?: number;
+  newsActiveEndHour?: number;
+  newsMaxPerDay?: number;
   updatedAt?: string;
 }
 
@@ -487,6 +491,94 @@ export async function emergencyStopAutomation(): Promise<{
     canceledJobId?: string;
     detail: string;
   }>("/automation/emergency-stop");
+  return data;
+}
+
+export interface DevNewsHistoryItem {
+  runStamp: string;
+  title: string;
+  sourceUrl: string;
+  postText: string;
+}
+
+export interface DevNewsPublishResult {
+  destinationId: string;
+  destinationName: string;
+  platform: string;
+  status: "published" | "skipped" | "failed" | string;
+  remoteId?: string;
+  remoteUrl?: string;
+  message?: string;
+}
+
+export async function generateDevNewsPost(options: {
+  topics?: string;
+  source: "devnewskh" | "gemini";
+  useGeminiWeb?: boolean;
+}): Promise<{
+  source: string;
+  title: string;
+  sourceUrl: string;
+  postText: string;
+  historyList: DevNewsHistoryItem[];
+}> {
+  const { data } = await publicApi.post<{
+    source: string;
+    title: string;
+    sourceUrl: string;
+    postText: string;
+    historyList?: DevNewsHistoryItem[];
+  }>(
+    "/news/generate-post",
+    {
+      topics: options.topics ?? "",
+      source: options.source,
+      useGeminiWeb: options.useGeminiWeb ?? true,
+    },
+    { timeout: 180000 },
+  );
+  return {
+    source: data.source,
+    title: data.title,
+    sourceUrl: data.sourceUrl,
+    postText: data.postText,
+    historyList: data.historyList ?? [],
+  };
+}
+
+export interface NewsLinkPreview {
+  available: boolean;
+  status: number;
+  url?: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+}
+
+export async function previewNewsUrl(url: string): Promise<NewsLinkPreview> {
+  const { data } = await publicApi.post<NewsLinkPreview>(
+    "/news/preview-url",
+    { url },
+    { timeout: 12000 },
+  );
+  return data;
+}
+
+export async function publishDevNewsPost(payload: {
+  postText: string;
+  sourceUrl?: string;
+  destinationIds: string[];
+}): Promise<{
+  ok: boolean;
+  publishedCount: number;
+  results: DevNewsPublishResult[];
+}> {
+  const { data } = await publicApi.post<{
+    ok: boolean;
+    publishedCount: number;
+    results: DevNewsPublishResult[];
+  }>("/news/publish-post", payload, { timeout: 60000 });
   return data;
 }
 
