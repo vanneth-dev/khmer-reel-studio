@@ -132,10 +132,6 @@ func (h *Handler) handleEmergencyStopAutomation(w http.ResponseWriter, r *http.R
 	})
 }
 
-func (h *Handler) researchCambodiaTopicsPersistent(ctx context.Context, niche string) ([]db.SavedResearchTopic, string, error) {
-	return h.researchCambodiaTopicsPersistentWithOptions(ctx, niche, false, true)
-}
-
 func (h *Handler) researchCambodiaTopicsPersistentWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
 	existing, _ := h.socialDB.ListResearchTopics(100)
 	seenTitles := map[string]bool{}
@@ -294,10 +290,6 @@ func (h *Handler) callGeminiAPIResearchFallback(ctx context.Context, niche, prom
 		lastErr = fmt.Errorf("Gemini API fallback failed")
 	}
 	return nil, "", lastErr
-}
-
-func (h *Handler) callGeminiWebResearch(ctx context.Context, niche string) ([]db.SavedResearchTopic, string, error) {
-	return h.callGeminiWebResearchWithOptions(ctx, niche, false, true)
 }
 
 func (h *Handler) callGeminiWebResearchWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {

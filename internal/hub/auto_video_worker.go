@@ -494,10 +494,6 @@ func nextCambodiaSlotRFC3339(times []string) string {
 	return now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
 }
 
-func (h *Handler) generateCambodiaTopics(ctx context.Context, niche string) ([]ResearchTopicIdea, string) {
-	return h.generateCambodiaTopicsWithMode(ctx, niche, false, true)
-}
-
 func (h *Handler) generateCambodiaTopicsWithMode(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]ResearchTopicIdea, string) {
 	if topics, sourceModel, err := h.callGeminiWebResearchWithOptions(ctx, niche, newsMode, useGeminiWeb); err == nil && len(topics) > 0 {
 		ideas := make([]ResearchTopicIdea, 0, len(topics))
