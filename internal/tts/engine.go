@@ -73,7 +73,7 @@ func (h *Handler) resolveKeys(override string) []string {
 	return h.cfg.APIKeys
 }
 
-func edgeTTSProsody(voice, style string) (rateArg, pitchArg, audioFilter string) {
+func edgeTTSProsody(_, _ string) (rateArg, pitchArg, audioFilter string) {
 	// Pure, untouched native Edge Neural output: no pitch warp, no rate distortion, no EQ/loudnorm pumping.
 	return "+0%", "+0Hz", ""
 }

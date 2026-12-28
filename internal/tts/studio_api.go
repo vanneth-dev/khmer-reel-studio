@@ -705,7 +705,8 @@ func (h *Handler) handleGenerateDialogue(w http.ResponseWriter, r *http.Request)
 			Voice:    turn.Voice,
 			Text:     turn.Text,
 		})
-		fullScriptBuf.WriteString(labeledText + "\n")
+		fullScriptBuf.WriteString(labeledText)
+		fullScriptBuf.WriteByte('\n')
 
 		stitchedPCM = append(stitchedPCM, normPCM...)
 		cursorSec = endSec

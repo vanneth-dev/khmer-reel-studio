@@ -317,7 +317,9 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 	promptBuilder.WriteString(`Exact JSON schema: {"title":"Khmer title","englishSlug":"short-english-kebab-case-filename-from-topic","script":"Clean spoken Khmer narration script with zero stage directions or brackets","scenes":[{"heading":"Scene title","caption":"Short Khmer subtitle line","visualPrompt":"Detailed visual scene prompt","durationSec":6}],"post":"Ready-to-publish Khmer social media caption with hashtags"}` + "\n\n")
 	promptBuilder.WriteString(fmt.Sprintf("Topic: %s\nStyle: %s\nFormat: %s\nTarget Duration: %s\n", req.Topic, style, format, dur))
 	if strings.TrimSpace(req.Script) != "" {
-		promptBuilder.WriteString("Use and polish this draft script:\n" + strings.TrimSpace(req.Script) + "\n")
+		promptBuilder.WriteString("Use and polish this draft script:\n")
+		promptBuilder.WriteString(strings.TrimSpace(req.Script))
+		promptBuilder.WriteString("\n")
 	}
 
 	h.appendJobLog(job.ID, "Sending video brief to Gemini Pro Task session (Khmer & English only)...")
@@ -724,7 +726,7 @@ func buildFullVideoPrompt(req VideoGenRequest, projectDir string, hasVoiceover b
 		b.WriteString(fmt.Sprintf("Generate a clean dry voiceover via http://127.0.0.1:8787/api/generate using model=%q, voice=%q, style=%q, speed=1, enableSfx=false. Keep performance directions out of the spoken script and captions.\n", model, voice, direction))
 	}
 	if t := strings.TrimSpace(req.Topic); t != "" {
-		b.WriteString("Topic: " + t + "\n")
+		fmt.Fprintf(&b, "Topic: %s\n", t)
 	}
 	if strings.TrimSpace(req.Script) != "" {
 		b.WriteString("Script is saved in assets/script.txt — use it directly (clean TTS hygiene).\n")
