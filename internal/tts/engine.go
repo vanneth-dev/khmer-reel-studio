@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -122,6 +123,76 @@ func buildEdgeTTSCommand(ctx context.Context, args []string) *exec.Cmd {
 	return exec.CommandContext(ctx, "python3", append([]string{"-m", "edge_tts"}, args...)...)
 }
 
+func buildEdgeTTSArgs(voice, rateArg, pitchArg, txtPath, mp3Path, srtPath string) []string {
+	args := []string{"--voice", voice}
+	rateArg = strings.TrimSpace(rateArg)
+	if rateArg != "" && rateArg != "+0%" && rateArg != "0%" {
+		args = append(args, "--rate="+rateArg)
+	}
+	pitchArg = strings.TrimSpace(pitchArg)
+	if pitchArg != "" && pitchArg != "+0Hz" && pitchArg != "0Hz" {
+		args = append(args, "--pitch="+pitchArg)
+	}
+	args = append(args,
+		"--file", txtPath,
+		"--write-media", mp3Path,
+		"--write-subtitles", srtPath,
+	)
+	return args
+}
+
+func isRetryableEdgeTTSError(raw string) bool {
+	lower := strings.ToLower(raw)
+	for _, needle := range []string{
+		"connectionclosedbeforeaudio",
+		"close code 1006",
+		"noaudioreceived",
+		"clientconnectorerror",
+		"serverdisconnectederror",
+		"timeouterror",
+		"timed out",
+		"connection reset",
+		"unexpected eof",
+		"502",
+		"503",
+		"429",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func summarizeEdgeTTSError(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "unknown error"
+	}
+	lower := strings.ToLower(raw)
+	if strings.Contains(lower, "connectionclosedbeforeaudio") || strings.Contains(lower, "close code 1006") {
+		return "Microsoft Edge TTS closed the connection before sending audio (code 1006 — temporary server issue or IP rate-limit)"
+	}
+	if strings.Contains(lower, "noaudioreceived") {
+		return "Microsoft Edge TTS returned no audio (temporary service issue or invalid text)"
+	}
+	lines := strings.Split(raw, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		if idx := strings.Index(line, " See https://"); idx > 0 {
+			line = strings.TrimSpace(line[:idx])
+		}
+		if len(line) > 220 {
+			line = line[:217] + "..."
+		}
+		return line
+	}
+	return raw
+}
+
 func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, string, error) {
 	tmpMP3, err := os.CreateTemp("", "edge-tts-*.mp3")
 	if err != nil {
@@ -153,18 +224,37 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 	defer os.Remove(txtPath)
 
 	rateArg, pitchArg, audioFilter := edgeTTSProsody(voice, style)
+	edgeArgs := buildEdgeTTSArgs(voice, rateArg, pitchArg, txtPath, mp3Path, srtTmpPath)
 
-	edgeArgs := []string{
-		"--voice", voice,
-		"--rate=" + rateArg,
-		"--pitch=" + pitchArg,
-		"--file", txtPath,
-		"--write-media", mp3Path,
-		"--write-subtitles", srtTmpPath,
+	const maxAttempts = 3
+	backoffs := []time.Duration{600 * time.Millisecond, 1500 * time.Millisecond}
+	var lastErr error
+	var lastOut string
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		cmd := buildEdgeTTSCommand(ctx, edgeArgs)
+		out, runErr := cmd.CombinedOutput()
+		if runErr == nil {
+			lastErr = nil
+			break
+		}
+		lastErr = runErr
+		lastOut = strings.TrimSpace(string(out))
+		if attempt < maxAttempts && ctx.Err() == nil && isRetryableEdgeTTSError(lastOut) {
+			wait := backoffs[attempt-1]
+			select {
+			case <-ctx.Done():
+				return nil, 0, "", fmt.Errorf("edge_tts canceled: %w", ctx.Err())
+			case <-time.After(wait):
+			}
+			continue
+		}
+		break
 	}
-	cmd := buildEdgeTTSCommand(ctx, edgeArgs)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, 0, "", fmt.Errorf("edge_tts error: %v (%s)", err, strings.TrimSpace(string(out)))
+	if lastErr != nil {
+		if lastOut != "" {
+			return nil, 0, "", fmt.Errorf("edge_tts error: %s", summarizeEdgeTTSError(lastOut))
+		}
+		return nil, 0, "", fmt.Errorf("edge_tts error: %v", lastErr)
 	}
 
 	srtBytes, _ := os.ReadFile(srtTmpPath)

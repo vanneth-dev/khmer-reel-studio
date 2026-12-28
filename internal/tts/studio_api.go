@@ -473,7 +473,7 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 		case "desktop":
 			hint = "Gemini Web Listen did not return an audio stream in headless mode. For fast reliable audio, use Piseth/Sreymom (Free · No API Key) or Charon/Kore (Gemini API Key)."
 		case "edge":
-			hint = "Check internet connection for Free Native Khmer Neural TTS."
+			hint = "Microsoft's free Edge TTS server temporarily dropped the connection (or rate-limited your IP). Try again in a moment, toggle VPN/network, or use Gemini Desktop Listen / Charon (API key)."
 		}
 		httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Preview failed for %s: %v. %s", matched.Name, err, hint))
 		return
