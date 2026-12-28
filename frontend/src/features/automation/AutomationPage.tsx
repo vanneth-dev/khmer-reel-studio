@@ -10,13 +10,16 @@ import {
   ChevronRight,
   Clapperboard,
   Clock,
+  Globe,
   Loader2,
+  Newspaper,
   OctagonAlert,
   Pause,
   Play,
   Plus,
   RefreshCw,
   Save,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -30,6 +33,7 @@ import {
   listDestinationGroups,
   listDestinations,
   pauseAutomation,
+  researchCambodiaTopics,
   resumeAutomation,
   runAutoGenNow,
   saveAutomationConfig,
@@ -37,8 +41,13 @@ import {
   type AutomationConfig,
   type AutomationRun,
   type DestinationGroup,
+  type ResearchTopicIdea,
   type SocialDestination,
 } from "../../shared/api/hub";
+import {
+  getGeminiAuthStatus,
+  type GeminiAuthStatus,
+} from "../gemini-auth/api";
 import { AutomationPageSkeleton } from "../../shared/components/PageLoader";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";
@@ -99,6 +108,13 @@ const QUICK_NICHES = [
   "Cambodia digital safety, Telegram & Facebook tips",
 ];
 
+const NEWS_TOPIC_PRESETS = [
+  "Cambodia breaking news, AI & tech updates today",
+  "Global AI, software & gadget news for Cambodia",
+  "Cambodia business, economy, KHQR & startup news",
+  "World trending & viral daily news in Khmer",
+];
+
 const AUTO_GEN_STYLES = [
   { id: "AI recommendation", label: "AI Recommendation (Best for Topic)" },
   { id: "stickman", label: "#1 Story Stick-Cartoon" },
@@ -143,6 +159,11 @@ export const AutomationPage: React.FC = () => {
   const [destinations, setDestinations] = useState<SocialDestination[]>([]);
   const [live, setLive] = useState<AutoGenLiveState | null>(null);
   const [jobLog, setJobLog] = useState("");
+  const [activeTab, setActiveTab] = useState<"overview" | "news">("overview");
+  const [geminiStatus, setGeminiStatus] = useState<GeminiAuthStatus | null>(null);
+  const [testingNews, setTestingNews] = useState(false);
+  const [newsPreview, setNewsPreview] = useState<ResearchTopicIdea[]>([]);
+  const [newsSource, setNewsSource] = useState("");
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -164,10 +185,11 @@ export const AutomationPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [state, groupList, destList] = await Promise.all([
+      const [state, groupList, destList, gemAuth] = await Promise.all([
         getAutomationState(),
         listDestinationGroups(),
         listDestinations().catch(() => [] as SocialDestination[]),
+        getGeminiAuthStatus().catch(() => null),
       ]);
       setConfig(state.config);
       setSavedSnapshot(JSON.stringify(state.config));
@@ -175,6 +197,7 @@ export const AutomationPage: React.FC = () => {
       setGroups(groupList);
       setDestinations(destList);
       setLive(state.autoGenLive ?? null);
+      setGeminiStatus(gemAuth);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load automation state.",
@@ -223,6 +246,104 @@ export const AutomationPage: React.FC = () => {
       ),
     [destinations],
   );
+
+  const youtubeDestinations = useMemo(
+    () => connectedDestinations.filter((d) => d.platform === "youtube"),
+    [connectedDestinations],
+  );
+
+  const facebookDestinations = useMemo(
+    () => connectedDestinations.filter((d) => d.platform === "facebook"),
+    [connectedDestinations],
+  );
+
+  const otherDestinations = useMemo(
+    () =>
+      connectedDestinations.filter(
+        (d) => d.platform !== "youtube" && d.platform !== "facebook",
+      ),
+    [connectedDestinations],
+  );
+
+  const selectedDestSet = useMemo(
+    () => new Set(config?.defaultDestinationIds ?? []),
+    [config?.defaultDestinationIds],
+  );
+
+  const activeGeminiAccount = useMemo(
+    () =>
+      geminiStatus?.accounts?.find(
+        (a) => a.isActive && (a.status === "healthy" || a.status === "expiring"),
+      ) ??
+      geminiStatus?.accounts?.find(
+        (a) => a.status === "healthy" || a.status === "expiring",
+      ) ??
+      null,
+    [geminiStatus],
+  );
+
+  const toggleDestinationId = (destId: string) => {
+    if (!config) return;
+    const current = new Set(config.defaultDestinationIds ?? []);
+    if (current.has(destId)) {
+      current.delete(destId);
+    } else {
+      current.add(destId);
+    }
+    setConfig({
+      ...config,
+      defaultDestinationIds: Array.from(current),
+    });
+  };
+
+  const togglePlatformDestinations = (
+    items: SocialDestination[],
+    selectAll: boolean,
+  ) => {
+    if (!config) return;
+    const current = new Set(config.defaultDestinationIds ?? []);
+    for (const item of items) {
+      if (selectAll) {
+        current.add(item.id);
+      } else {
+        current.delete(item.id);
+      }
+    }
+    setConfig({
+      ...config,
+      defaultDestinationIds: Array.from(current),
+    });
+  };
+
+  const handleTestNewsResearch = async () => {
+    if (!config || testingNews) return;
+    setTestingNews(true);
+    setError(null);
+    try {
+      const query =
+        config.newsResearchTopics?.trim() ||
+        "Cambodia breaking news, AI & tech updates today";
+      const res = await researchCambodiaTopics(query, {
+        newsMode: true,
+        useGeminiWeb: config.newsUseGeminiWeb ?? true,
+      });
+      setNewsPreview(res.ideas ?? []);
+      setNewsSource(res.source || "Gemini Web Auth");
+      showNotice(
+        lang === "km"
+          ? `រកឃើញព័ត៌មានថ្មីៗ ${res.ideas?.length ?? 0} រឿង!`
+          : `Found ${res.ideas?.length ?? 0} fresh news ideas via ${res.source}!`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to run Auto News Research.",
+      );
+    } finally {
+      setTestingNews(false);
+    }
+  };
 
   const applyScheduleOption = (opt: ScheduleOption) => {
     if (!config) return;
@@ -428,6 +549,499 @@ export const AutomationPage: React.FC = () => {
         <AutomationPageSkeleton />
       ) : (
         <>
+          {/* Autopilot Setup Menu */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--studio-border)] pb-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab("overview")}
+              className={`h-9 inline-flex items-center gap-2 px-3.5 rounded-[3px] text-xs font-semibold border transition-colors ${
+                activeTab === "overview"
+                  ? "bg-[var(--studio-primary)] border-[var(--studio-primary)] text-white"
+                  : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              <span className="khmer-safe">{t("auto.menuOverview")}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("news")}
+              className={`h-9 inline-flex items-center gap-2 px-3.5 rounded-[3px] text-xs font-semibold border transition-colors ${
+                activeTab === "news"
+                  ? "bg-[var(--studio-primary)] border-[var(--studio-primary)] text-white"
+                  : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
+              }`}
+            >
+              <Newspaper className="h-3.5 w-3.5" />
+              <span className="khmer-safe">{t("auto.menuNews")}</span>
+              {config.newsResearchEnabled && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold ${
+                    activeTab === "news"
+                      ? "bg-white/20 text-white"
+                      : "bg-[#DCFCE7] text-[#15803D]"
+                  }`}
+                >
+                  ON
+                </span>
+              )}
+            </button>
+          </div>
+
+          {activeTab === "news" && (
+            <section className="studio-card overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-primary)] text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <Newspaper className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--studio-ink)] khmer-safe">
+                      {t("auto.newsTitle")}
+                    </h2>
+                    <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                      {t("auto.newsDesc")}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-5 text-xs">
+                {/* Gemini Auth Web Session Status Banner */}
+                <div
+                  className={`p-3.5 rounded-[3px] border flex flex-wrap items-center justify-between gap-3 ${
+                    activeGeminiAccount
+                      ? "bg-[#F0FDF4] border-[#BBF7D0]"
+                      : "bg-[#FFFBEB] border-[#FDE68A]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Globe
+                      className={`h-4 w-4 shrink-0 ${
+                        activeGeminiAccount ? "text-[#16A34A]" : "text-[#D97706]"
+                      }`}
+                    />
+                    <div>
+                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {activeGeminiAccount
+                          ? t("auto.newsGeminiConnected")
+                          : t("auto.newsGeminiDisconnected")}
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-secondary)]">
+                        {activeGeminiAccount
+                          ? `${activeGeminiAccount.label || activeGeminiAccount.email}${
+                              activeGeminiAccount.activeModel
+                                ? ` · ${activeGeminiAccount.activeModel}`
+                                : ""
+                            }`
+                          : "Sign in to Gemini Web Auth to research live daily news without API fees."}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/gemini-auth")}
+                    className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)]"
+                  >
+                    <span className="khmer-safe">{t("auto.newsOpenGeminiAuth")}</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
+
+                {/* Enable Auto News Research + Use Gemini Web Session */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {t("auto.newsEnableLabel")}
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                        {t("auto.newsEnableHint")}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(config.newsResearchEnabled)}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          newsResearchEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
+                    />
+                  </label>
+
+                  <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {t("auto.newsUseWebLabel")}
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                        {t("auto.newsUseWebHint")}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={config.newsUseGeminiWeb ?? true}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          newsUseGeminiWeb: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
+                    />
+                  </label>
+                </div>
+
+                {/* News Topics Input + Quick Presets */}
+                <div className="space-y-2">
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                      {t("auto.newsTopicsLabel")}
+                    </span>
+                    <input
+                      type="text"
+                      value={config.newsResearchTopics || ""}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          newsResearchTopics: e.target.value,
+                        })
+                      }
+                      placeholder={t("auto.newsTopicsPlaceholder")}
+                      className="w-full h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {NEWS_TOPIC_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setConfig({ ...config, newsResearchTopics: preset })
+                        }
+                        className={`h-7 px-2.5 rounded-[3px] border text-[11px] transition-colors ${
+                          config.newsResearchTopics === preset
+                            ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-indigo-border)] text-[var(--studio-indigo-ink)] font-medium"
+                            : "bg-white border-[var(--studio-border)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                        }`}
+                      >
+                        + {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Checkboxes: Post to YouTube Channels & Facebook Pages */}
+                <div className="space-y-3 pt-4 border-t border-[var(--studio-border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {t("auto.channelsLabel")} (
+                        {selectedDestSet.size > 0
+                          ? `${selectedDestSet.size} ${t("auto.selectedCount")}`
+                          : t("auto.allEnabledFallback")}
+                        )
+                      </div>
+                      <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                        {t("auto.destCheckHint")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/accounts")}
+                      className="text-xs font-medium text-[var(--studio-primary)] hover:underline khmer-safe"
+                    >
+                      {t("auto.manageChannels")} →
+                    </button>
+                  </div>
+
+                  {connectedDestinations.length === 0 ? (
+                    <div className="p-4 rounded-[3px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-surface-subtle)] flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                          {t("auto.noChannelsTitle")}
+                        </div>
+                        <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                          {t("auto.noChannelsDesc")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate("/accounts")}
+                        className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span className="khmer-safe">{t("auto.connectChannel")}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {/* YouTube Channels Checkboxes */}
+                      <div className="p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
+                            <PlatformIcon platform="youtube" size={14} />
+                            {t("auto.youtubeChannels")} ({youtubeDestinations.length})
+                          </span>
+                          {youtubeDestinations.length > 0 && (
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  togglePlatformDestinations(youtubeDestinations, true)
+                                }
+                                className="text-[var(--studio-primary)] hover:underline"
+                              >
+                                {t("auto.selectAll")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  togglePlatformDestinations(youtubeDestinations, false)
+                                }
+                                className="text-[var(--studio-muted)] hover:underline"
+                              >
+                                {t("auto.clearAll")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {youtubeDestinations.length === 0 ? (
+                          <div className="text-[11px] text-[var(--studio-muted)]">
+                            No YouTube channel connected yet.
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {youtubeDestinations.map((dest) => {
+                              const checked = selectedDestSet.has(dest.id);
+                              return (
+                                <label
+                                  key={dest.id}
+                                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[3px] border cursor-pointer transition-colors ${
+                                    checked
+                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
+                                      : "bg-[var(--studio-surface-subtle)]/40 border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleDestinationId(dest.id)}
+                                      className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)] shrink-0"
+                                    />
+                                    <span className="font-medium text-[var(--studio-ink)] truncate">
+                                      {dest.name}
+                                    </span>
+                                  </span>
+                                  {dest.handle && (
+                                    <span className="text-[11px] text-[var(--studio-muted)] truncate">
+                                      {dest.handle}
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Facebook Pages Checkboxes */}
+                      <div className="p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
+                            <PlatformIcon platform="facebook" size={14} />
+                            {t("auto.facebookPages")} ({facebookDestinations.length})
+                          </span>
+                          {facebookDestinations.length > 0 && (
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  togglePlatformDestinations(facebookDestinations, true)
+                                }
+                                className="text-[var(--studio-primary)] hover:underline"
+                              >
+                                {t("auto.selectAll")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  togglePlatformDestinations(facebookDestinations, false)
+                                }
+                                className="text-[var(--studio-muted)] hover:underline"
+                              >
+                                {t("auto.clearAll")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {facebookDestinations.length === 0 ? (
+                          <div className="text-[11px] text-[var(--studio-muted)]">
+                            No Facebook page connected yet.
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {facebookDestinations.map((dest) => {
+                              const checked = selectedDestSet.has(dest.id);
+                              return (
+                                <label
+                                  key={dest.id}
+                                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[3px] border cursor-pointer transition-colors ${
+                                    checked
+                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
+                                      : "bg-[var(--studio-surface-subtle)]/40 border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleDestinationId(dest.id)}
+                                      className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)] shrink-0"
+                                    />
+                                    <span className="font-medium text-[var(--studio-ink)] truncate">
+                                      {dest.name}
+                                    </span>
+                                  </span>
+                                  {dest.handle && (
+                                    <span className="text-[11px] text-[var(--studio-muted)] truncate">
+                                      {dest.handle}
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {otherDestinations.length > 0 && (
+                        <div className="md:col-span-2 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2">
+                          <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                            {t("auto.otherChannels")} ({otherDestinations.length})
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {otherDestinations.map((dest) => {
+                              const checked = selectedDestSet.has(dest.id);
+                              return (
+                                <label
+                                  key={dest.id}
+                                  className={`h-8 inline-flex items-center gap-2 px-3 rounded-[3px] border text-xs cursor-pointer ${
+                                    checked
+                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-medium"
+                                      : "bg-[var(--studio-surface-subtle)]/40 border-[var(--studio-border)] text-[var(--studio-ink)]"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleDestinationId(dest.id)}
+                                    className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)]"
+                                  />
+                                  <PlatformIcon platform={dest.platform} size={13} />
+                                  <span>{dest.name}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Actions: Test News Research Now + Save */}
+                <div className="pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={testingNews}
+                    onClick={() => void handleTestNewsResearch()}
+                    className="h-9 inline-flex items-center gap-1.5 px-4 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-semibold text-[var(--studio-ink)] disabled:opacity-50"
+                  >
+                    {testingNews ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--studio-primary)]" />
+                    ) : (
+                      <Search className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                    )}
+                    <span className="khmer-safe">
+                      {testingNews
+                        ? t("auto.newsTestingBtn")
+                        : t("auto.newsTestBtn")}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`text-xs font-medium khmer-safe ${
+                        hasUnsavedChanges
+                          ? "text-[#B45309]"
+                          : "text-[var(--studio-muted)]"
+                      }`}
+                    >
+                      {hasUnsavedChanges ? t("auto.unsaved") : t("auto.saved")}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSave()}
+                      className="h-9 inline-flex items-center gap-1.5 px-5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {saving ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Save className="h-3.5 w-3.5" />
+                      )}
+                      <span className="khmer-safe">
+                        {saving ? t("auto.savingBtn") : t("auto.saveBtn")}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Researched News Preview */}
+                {newsPreview.length > 0 && (
+                  <div className="pt-4 border-t border-[var(--studio-border)] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                        {t("auto.newsPreviewTitle")} ({newsPreview.length})
+                      </span>
+                      {newsSource && (
+                        <span className="px-2 py-0.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)]">
+                          {newsSource}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {newsPreview.map((item, idx) => (
+                        <div
+                          key={item.id || `${item.titleKhmer}-${idx}`}
+                          className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/40 space-y-1"
+                        >
+                          <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                            {item.titleKhmer}
+                          </div>
+                          {item.hookKhmer && (
+                            <div className="text-[11px] text-[var(--studio-secondary)] khmer-safe">
+                              {item.hookKhmer}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {activeTab === "overview" && (
+            <>
           <section
             className={`studio-card p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border ${
               config.enabled
@@ -849,17 +1463,34 @@ export const AutomationPage: React.FC = () => {
                     </button>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {connectedDestinations.map((dest) => (
-                      <div
-                        key={dest.id}
-                        className="h-8 inline-flex items-center gap-2 px-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)]"
-                      >
-                        <PlatformIcon platform={dest.platform} size={14} />
-                        <span>{dest.name}</span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
-                      </div>
-                    ))}
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                      {t("auto.destCheckHint")}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {connectedDestinations.map((dest) => {
+                        const checked = selectedDestSet.has(dest.id);
+                        return (
+                          <label
+                            key={dest.id}
+                            className={`h-8 inline-flex items-center gap-2 px-3 rounded-[3px] border text-xs font-medium cursor-pointer transition-colors ${
+                              checked
+                                ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)]"
+                                : "border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] hover:bg-white"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleDestinationId(dest.id)}
+                              className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)]"
+                            />
+                            <PlatformIcon platform={dest.platform} size={14} />
+                            <span>{dest.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1161,6 +1792,8 @@ export const AutomationPage: React.FC = () => {
               </div>
             )}
           </section>
+            </>
+          )}
         </>
       )}
 

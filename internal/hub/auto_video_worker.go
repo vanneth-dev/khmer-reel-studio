@@ -185,15 +185,19 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 	}()
 
 	niche := strings.TrimSpace(cfg.AutoGenNiche)
+	if cfg.NewsResearchEnabled && strings.TrimSpace(cfg.NewsResearchTopics) != "" {
+		niche = strings.TrimSpace(cfg.NewsResearchTopics)
+	}
 	if niche == "" {
 		niche = "Khmer tech, AI tools, coding comedy & digital safety for Cambodia"
 	}
 
-	log.Printf("[Auto-Video Worker] Starting (%s) topic research for niche: %s", trigger, niche)
+	log.Printf("[Auto-Video Worker] Starting (%s) topic research (newsMode=%v, geminiWeb=%v) for: %s",
+		trigger, cfg.NewsResearchEnabled, cfg.NewsUseGeminiWeb, niche)
 
-	// Step 1: Pick a fresh Cambodia topic via Gemini (or curated fallback)
+	// Step 1: Pick a fresh Cambodia topic/news story via Gemini Web Auth (or fallback)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	ideas, _ := h.generateCambodiaTopics(ctx, niche)
+	ideas, _ := h.generateCambodiaTopicsWithMode(ctx, niche, cfg.NewsResearchEnabled, cfg.NewsUseGeminiWeb)
 	cancel()
 
 	recentRuns, _ := h.socialDB.ListAutomationRuns(30)
@@ -367,7 +371,10 @@ func (h *Handler) autoScheduleGeneratedVideo(cfg db.AutomationConfig, slug strin
 		destMap[d.ID] = d
 	}
 
-	if cfg.DefaultGroupID != "" {
+	// Respect explicit YouTube channel & Facebook page checkboxes first
+	if len(cfg.DefaultDestinationIDs) > 0 {
+		targetIDs = append(targetIDs, cfg.DefaultDestinationIDs...)
+	} else if cfg.DefaultGroupID != "" {
 		groups, _ := h.socialDB.ListDestinationGroups()
 		for _, g := range groups {
 			if g.ID == cfg.DefaultGroupID {
@@ -488,7 +495,11 @@ func nextCambodiaSlotRFC3339(times []string) string {
 }
 
 func (h *Handler) generateCambodiaTopics(ctx context.Context, niche string) ([]ResearchTopicIdea, string) {
-	if topics, sourceModel, err := h.callGeminiWebResearch(ctx, niche); err == nil && len(topics) > 0 {
+	return h.generateCambodiaTopicsWithMode(ctx, niche, false, true)
+}
+
+func (h *Handler) generateCambodiaTopicsWithMode(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]ResearchTopicIdea, string) {
+	if topics, sourceModel, err := h.callGeminiWebResearchWithOptions(ctx, niche, newsMode, useGeminiWeb); err == nil && len(topics) > 0 {
 		ideas := make([]ResearchTopicIdea, 0, len(topics))
 		for _, t := range topics {
 			ideas = append(ideas, ResearchTopicIdea{

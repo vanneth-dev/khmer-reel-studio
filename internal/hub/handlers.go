@@ -669,16 +669,22 @@ type ResearchTopicIdea struct {
 
 func (h *Handler) handleCambodiaTopicResearch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Niche string `json:"niche"`
+		Niche        string `json:"niche"`
+		NewsMode     bool   `json:"newsMode"`
+		UseGeminiWeb *bool  `json:"useGeminiWeb"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 	niche := strings.TrimSpace(req.Niche)
 	if niche == "" {
 		niche = "Tech, AI, Programming, Business & Digital Skills in Phnom Penh, Cambodia"
 	}
+	useGeminiWeb := true
+	if req.UseGeminiWeb != nil {
+		useGeminiWeb = *req.UseGeminiWeb
+	}
 
 	started := time.Now().UTC().Format(time.RFC3339)
-	topics, sourceModel, err := h.researchCambodiaTopicsPersistent(r.Context(), niche)
+	topics, sourceModel, err := h.researchCambodiaTopicsPersistentWithOptions(r.Context(), niche, req.NewsMode, useGeminiWeb)
 	if err != nil {
 		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
 			RunType:      "research",

@@ -130,6 +130,9 @@ export interface AutomationConfig {
   autoGenDuration: string;
   autoGenDailyTarget: number;
   autoGenScheduleAfter: boolean;
+  newsResearchEnabled?: boolean;
+  newsResearchTopics?: string;
+  newsUseGeminiWeb?: boolean;
   updatedAt?: string;
 }
 
@@ -487,13 +490,20 @@ export async function emergencyStopAutomation(): Promise<{
   return data;
 }
 
-export async function researchCambodiaTopics(niche: string): Promise<{
+export async function researchCambodiaTopics(
+  niche: string,
+  options?: { newsMode?: boolean; useGeminiWeb?: boolean },
+): Promise<{
   source: string;
   ideas: ResearchTopicIdea[];
 }> {
   const { data } = await publicApi.post<{ source: string; ideas: ResearchTopicIdea[] }>(
     "/research/cambodia-topics",
-    { niche },
+    {
+      niche,
+      newsMode: options?.newsMode ?? false,
+      useGeminiWeb: options?.useGeminiWeb ?? true,
+    },
     { timeout: 240000 },
   );
   return { source: data.source, ideas: data.ideas ?? [] };

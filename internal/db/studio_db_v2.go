@@ -103,6 +103,9 @@ type AutomationConfig struct {
 	AutoGenDuration       string   `json:"autoGenDuration"`
 	AutoGenDailyTarget    int      `json:"autoGenDailyTarget"`
 	AutoGenScheduleAfter  bool     `json:"autoGenScheduleAfter"`
+	NewsResearchEnabled   bool     `json:"newsResearchEnabled"`
+	NewsResearchTopics    string   `json:"newsResearchTopics"`
+	NewsUseGeminiWeb      bool     `json:"newsUseGeminiWeb"`
 	UpdatedAt             string   `json:"updatedAt"`
 }
 
@@ -277,6 +280,9 @@ VALUES (1, 'one_per_day', 0, 1, 'Asia/Phnom_Penh', '["19:30"]', '', '[]', %s);
 		"ALTER TABLE automation_config ADD COLUMN auto_gen_duration TEXT NOT NULL DEFAULT '45-60s';",
 		"ALTER TABLE automation_config ADD COLUMN auto_gen_daily_target INTEGER NOT NULL DEFAULT 1;",
 		"ALTER TABLE automation_config ADD COLUMN auto_gen_schedule_after INTEGER NOT NULL DEFAULT 1;",
+		"ALTER TABLE automation_config ADD COLUMN news_research_enabled INTEGER NOT NULL DEFAULT 0;",
+		"ALTER TABLE automation_config ADD COLUMN news_research_topics TEXT NOT NULL DEFAULT 'Cambodia breaking news, AI & tech updates today';",
+		"ALTER TABLE automation_config ADD COLUMN news_use_gemini_web INTEGER NOT NULL DEFAULT 1;",
 	}
 	for _, m := range migrations {
 		_ = db.execSQL(m)
@@ -767,6 +773,9 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		AutoGenDuration:       "45-60s",
 		AutoGenDailyTarget:    1,
 		AutoGenScheduleAfter:  true,
+		NewsResearchEnabled:   false,
+		NewsResearchTopics:    "Cambodia breaking news, AI & tech updates today",
+		NewsUseGeminiWeb:      true,
 	}
 	if db == nil || !db.ready {
 		return def, nil
@@ -781,7 +790,11 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		       auto_gen_enabled AS autoGenEnabledInt, auto_gen_niche AS autoGenNiche,
 		       auto_gen_style AS autoGenStyle, auto_gen_format AS autoGenFormat,
 		       auto_gen_duration AS autoGenDuration, auto_gen_daily_target AS autoGenDailyTarget,
-		       auto_gen_schedule_after AS autoGenScheduleAfterInt, updated_at AS updatedAt
+		       auto_gen_schedule_after AS autoGenScheduleAfterInt,
+		       news_research_enabled AS newsResearchEnabledInt,
+		       news_research_topics AS newsResearchTopics,
+		       news_use_gemini_web AS newsUseGeminiWebInt,
+		       updated_at AS updatedAt
 		FROM automation_config WHERE id = 1 LIMIT 1;
 	`)
 	if err != nil {
@@ -802,6 +815,9 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		AutoGenDuration         string `json:"autoGenDuration"`
 		AutoGenDailyTarget      int    `json:"autoGenDailyTarget"`
 		AutoGenScheduleAfterInt int    `json:"autoGenScheduleAfterInt"`
+		NewsResearchEnabledInt  int    `json:"newsResearchEnabledInt"`
+		NewsResearchTopics      string `json:"newsResearchTopics"`
+		NewsUseGeminiWebInt     int    `json:"newsUseGeminiWebInt"`
 		UpdatedAt               string `json:"updatedAt"`
 	}
 	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) == 0 {
@@ -833,6 +849,9 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 	if r.AutoGenDailyTarget <= 0 {
 		r.AutoGenDailyTarget = 1
 	}
+	if strings.TrimSpace(r.NewsResearchTopics) == "" {
+		r.NewsResearchTopics = def.NewsResearchTopics
+	}
 	return AutomationConfig{
 		Preset:                r.Preset,
 		Enabled:               r.EnabledInt != 0,
@@ -848,6 +867,9 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		AutoGenDuration:       r.AutoGenDuration,
 		AutoGenDailyTarget:    r.AutoGenDailyTarget,
 		AutoGenScheduleAfter:  r.AutoGenScheduleAfterInt != 0,
+		NewsResearchEnabled:   r.NewsResearchEnabledInt != 0,
+		NewsResearchTopics:    r.NewsResearchTopics,
+		NewsUseGeminiWeb:      r.NewsUseGeminiWebInt != 0,
 		UpdatedAt:             r.UpdatedAt,
 	}, nil
 }
@@ -881,9 +903,12 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 	if cfg.AutoGenDailyTarget <= 0 {
 		cfg.AutoGenDailyTarget = 1
 	}
+	if strings.TrimSpace(cfg.NewsResearchTopics) == "" {
+		cfg.NewsResearchTopics = "Cambodia breaking news, AI & tech updates today"
+	}
 	timesJSON, _ := json.Marshal(cfg.Times)
 	destJSON, _ := json.Marshal(cfg.DefaultDestinationIDs)
-	enInt, reqInt, autoGenInt, schedAfterInt := 0, 0, 0, 0
+	enInt, reqInt, autoGenInt, schedAfterInt, newsEnInt, newsWebInt := 0, 0, 0, 0, 0, 0
 	if cfg.Enabled {
 		enInt = 1
 	}
@@ -896,14 +921,22 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 	if cfg.AutoGenScheduleAfter {
 		schedAfterInt = 1
 	}
+	if cfg.NewsResearchEnabled {
+		newsEnInt = 1
+	}
+	if cfg.NewsUseGeminiWeb {
+		newsWebInt = 1
+	}
 	q := fmt.Sprintf(`
 INSERT OR REPLACE INTO automation_config
 (id, preset, enabled, require_approval, timezone, times_json, default_group_id, default_destination_ids_json,
- auto_gen_enabled, auto_gen_niche, auto_gen_style, auto_gen_format, auto_gen_duration, auto_gen_daily_target, auto_gen_schedule_after, updated_at)
-VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %s);
+ auto_gen_enabled, auto_gen_niche, auto_gen_style, auto_gen_format, auto_gen_duration, auto_gen_daily_target, auto_gen_schedule_after,
+ news_research_enabled, news_research_topics, news_use_gemini_web, updated_at)
+VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %s);
 `,
 		sqlQuote(cfg.Preset), enInt, reqInt, sqlQuote(cfg.Timezone), sqlQuote(string(timesJSON)), sqlQuote(cfg.DefaultGroupID), sqlQuote(string(destJSON)),
-		autoGenInt, sqlQuote(cfg.AutoGenNiche), sqlQuote(cfg.AutoGenStyle), sqlQuote(cfg.AutoGenFormat), sqlQuote(cfg.AutoGenDuration), cfg.AutoGenDailyTarget, schedAfterInt, sqlQuote(now),
+		autoGenInt, sqlQuote(cfg.AutoGenNiche), sqlQuote(cfg.AutoGenStyle), sqlQuote(cfg.AutoGenFormat), sqlQuote(cfg.AutoGenDuration), cfg.AutoGenDailyTarget, schedAfterInt,
+		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, sqlQuote(now),
 	)
 	return db.execSQL(q)
 }

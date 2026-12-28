@@ -133,13 +133,17 @@ func (h *Handler) handleEmergencyStopAutomation(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) researchCambodiaTopicsPersistent(ctx context.Context, niche string) ([]db.SavedResearchTopic, string, error) {
+	return h.researchCambodiaTopicsPersistentWithOptions(ctx, niche, false, true)
+}
+
+func (h *Handler) researchCambodiaTopicsPersistentWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
 	existing, _ := h.socialDB.ListResearchTopics(100)
 	seenTitles := map[string]bool{}
 	for _, t := range existing {
 		seenTitles[strings.ToLower(strings.TrimSpace(t.TitleKhmer))] = true
 	}
 
-	rawTopics, sourceModel, err := h.callGeminiWebResearch(ctx, niche)
+	rawTopics, sourceModel, err := h.callGeminiWebResearchWithOptions(ctx, niche, newsMode, useGeminiWeb)
 	if err != nil {
 		return nil, "", err
 	}
@@ -293,14 +297,28 @@ func (h *Handler) callGeminiAPIResearchFallback(ctx context.Context, niche, prom
 }
 
 func (h *Handler) callGeminiWebResearch(ctx context.Context, niche string) ([]db.SavedResearchTopic, string, error) {
-	prompt := fmt.Sprintf(`You are an autonomous Cambodian content strategist for Phnom Penh Khmer Reels/Shorts/TikTok.
+	return h.callGeminiWebResearchWithOptions(ctx, niche, false, true)
+}
+
+func (h *Handler) callGeminiWebResearchWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
+	var prompt string
+	if newsMode {
+		prompt = fmt.Sprintf(`You are an autonomous Cambodian breaking-news & daily news video editor for YouTube and Facebook Pages.
+Research 5 fresh, verified, trending NEWS stories right now about: %s.
+Focus on timely news updates viewers in Cambodia care about today.
+Return ONLY a valid JSON array (no markdown fences, no extra text before or after the JSON) of 5 objects with these exact keys:
+titleKhmer, category, hookKhmer, summary (1 concise English or Khmer news summary sentence), recommendedSlot (Phnom Penh ICT time like "19:30 ICT" or "12:00 ICT"), suggestedStyle (one of: coding-tutorial, stickman, 2d-story, pixar-3d, camera), whyCambodia (1 concise sentence), relevanceScore (integer 1-100), sourceUrls (array of 1-2 real news reference URLs if known, or empty array []).
+Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) for titleKhmer and hookKhmer.`, niche)
+	} else {
+		prompt = fmt.Sprintf(`You are an autonomous Cambodian content strategist for Phnom Penh Khmer Reels/Shorts/TikTok.
 Research 5 high-CTR, current, practical short-video topic ideas for Cambodia right now in this niche: %s.
 Return ONLY a valid JSON array (no markdown fences, no extra text before or after the JSON) of 5 objects with these exact keys:
 titleKhmer, category, hookKhmer, summary (1 concise English or Khmer summary sentence), recommendedSlot (Phnom Penh ICT time like "19:30 ICT" or "12:00 ICT"), suggestedStyle (one of: coding-tutorial, stickman, 2d-story, pixar-3d, camera), whyCambodia (1 concise sentence), relevanceScore (integer 1-100), sourceUrls (array of 0-2 relevant reference URLs if known, or empty array []).
 Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) for titleKhmer and hookKhmer.`, niche)
+	}
 
 	var webErr error
-	if h.geminiAuth != nil {
+	if useGeminiWeb && h.geminiAuth != nil {
 		reply, acct, err := h.geminiAuth.AskGeminiWeb(ctx, "", prompt)
 		if err == nil {
 			parsed, pErr := parseResearchTopicsJSON(reply)
@@ -324,6 +342,8 @@ Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) f
 		} else {
 			webErr = err
 		}
+	} else if !useGeminiWeb {
+		webErr = fmt.Errorf("Gemini Web Auth disabled by user")
 	} else {
 		webErr = fmt.Errorf("Gemini Web Auth is not signed in")
 	}
