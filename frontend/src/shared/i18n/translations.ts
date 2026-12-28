@@ -187,6 +187,10 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "auto.clearAll": "Clear",
     "auto.selectedCount": "selected",
     "auto.allEnabledFallback": "None checked — will post to all enabled channels",
+    "auto.newsWhenTitle": "When to Research News & Post (Phnom Penh ICT)",
+    "auto.newsCustomTimeLabel": "Custom Post Time (ICT)",
+    "auto.newsAddTime": "+ Add Time",
+    "auto.newsRunPostNow": "Research News & Post Now",
 
     "gemini.title": "Connect Google Gemini",
     "gemini.subtitle": "Sign in once with your Google account — powers AI ideas, Khmer voice, and video creation automatically.",
@@ -506,6 +510,10 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "auto.clearAll": "លុបការជ្រើស",
     "auto.selectedCount": "បានជ្រើស",
     "auto.allEnabledFallback": "មិនបានធីកទេ — នឹងបង្ហោះទៅគ្រប់បណ្តាញដែលបានបើក",
+    "auto.newsWhenTitle": "ពេលវេលាស្រាវជ្រាវព័ត៌មាន និងបង្ហោះ (ម៉ោងភ្នំពេញ ICT)",
+    "auto.newsCustomTimeLabel": "កំណត់ម៉ោងបង្ហោះផ្ទាល់ខ្លួន (ICT)",
+    "auto.newsAddTime": "+ បន្ថែមម៉ោង",
+    "auto.newsRunPostNow": "ស្រាវជ្រាវព័ត៌មាន និងបង្ហោះឥឡូវ",
 
     "gemini.title": "ភ្ជាប់គណនី Google Gemini",
     "gemini.subtitle": "ចូលគណនី Google តែម្តង — ដើម្បីប្រើ AI រកគំនិត សំឡេងខ្មែរ និងបង្កើតវីដេអូដោយស្វ័យប្រវត្តិ។",

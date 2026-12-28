@@ -46,7 +46,7 @@ func (h *Handler) tickAutoVideoGeneration() {
 		return
 	}
 	cfg, err := h.socialDB.GetAutomationConfig()
-	if err != nil || !cfg.Enabled || !cfg.AutoGenEnabled {
+	if err != nil || !cfg.Enabled || (!cfg.AutoGenEnabled && !cfg.NewsResearchEnabled) {
 		return
 	}
 

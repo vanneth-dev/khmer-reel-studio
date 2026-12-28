@@ -315,6 +315,59 @@ export const AutomationPage: React.FC = () => {
     });
   };
 
+  const handleRunNewsAndPostNow = async () => {
+    if (!config || triggering || live?.running) return;
+    setTriggering(true);
+    setError(null);
+    try {
+      // Save latest news topics + checked YouTube/Facebook destinations before running
+      const saved = await saveAutomationConfig({
+        ...config,
+        newsResearchEnabled: true,
+        autoGenScheduleAfter: true,
+      });
+      setConfig(saved);
+      setSavedSnapshot(JSON.stringify(saved));
+      const res = await runAutoGenNow({
+        niche: saved.newsResearchTopics || saved.autoGenNiche,
+        style: saved.autoGenStyle,
+      });
+      setLive(res.live);
+      setShowTerminal(true);
+      setActiveTab("overview");
+      showNotice(
+        lang === "km"
+          ? "កំពុងស្រាវជ្រាវព័ត៌មាន បង្កើតវីដេអូ និងបង្ហោះទៅបណ្តាញដែលបានធីក..."
+          : "Started: Research News → Create Video → Post to checked channels!",
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not start News Research & Post.",
+      );
+    } finally {
+      setTriggering(false);
+    }
+  };
+
+  const updateSlotTime = (index: number, value: string) => {
+    if (!config) return;
+    const next = [...config.times];
+    next[index] = value;
+    setConfig({ ...config, times: next });
+  };
+
+  const addSlotTime = () => {
+    if (!config || config.times.length >= 4) return;
+    setConfig({ ...config, times: [...config.times, "12:00"] });
+  };
+
+  const removeSlotTime = (index: number) => {
+    if (!config || config.times.length <= 1) return;
+    setConfig({ ...config, times: config.times.filter((_, i) => i !== index) });
+  };
+
   const handleTestNewsResearch = async () => {
     if (!config || testingNews) return;
     setTestingNews(true);
@@ -956,25 +1009,117 @@ export const AutomationPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Actions: Test News Research Now + Save */}
-                <div className="pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    disabled={testingNews}
-                    onClick={() => void handleTestNewsResearch()}
-                    className="h-9 inline-flex items-center gap-1.5 px-4 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-semibold text-[var(--studio-ink)] disabled:opacity-50"
-                  >
-                    {testingNews ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--studio-primary)]" />
-                    ) : (
-                      <Search className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-                    )}
-                    <span className="khmer-safe">
-                      {testingNews
-                        ? t("auto.newsTestingBtn")
-                        : t("auto.newsTestBtn")}
+                {/* When to Research News & Post (Schedule + Custom Time) */}
+                <div className="space-y-3 pt-4 border-t border-[var(--studio-border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
+                      <Clock className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                      {t("auto.newsWhenTitle")}
                     </span>
-                  </button>
+                    <span className="text-[11px] font-mono text-[var(--studio-primary)]">
+                      {config.times.map(formatSlotTime).join(" · ")} ICT
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    {SCHEDULE_OPTIONS.map((opt) => {
+                      const active = config.preset === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => applyScheduleOption(opt)}
+                          className={`p-3 rounded-[3px] border text-left transition-colors ${
+                            active
+                              ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
+                              : "bg-white border-[var(--studio-border-strong)] hover:bg-[var(--studio-surface-subtle)]"
+                          }`}
+                        >
+                          <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
+                            {lang === "km" ? opt.labelKm : opt.labelEn}
+                          </div>
+                          <div className="text-[11px] font-mono text-[var(--studio-primary)] mt-1">
+                            {opt.times.map(formatSlotTime).join(" · ")}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
+                      {t("auto.newsCustomTimeLabel")}:
+                    </span>
+                    {config.times.map((tm, idx) => (
+                      <div key={idx} className="inline-flex items-center gap-1">
+                        <input
+                          type="time"
+                          value={tm}
+                          onChange={(e) => updateSlotTime(idx, e.target.value)}
+                          className="h-8 px-2 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
+                        />
+                        {config.times.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSlotTime(idx)}
+                            className="h-8 px-1.5 rounded-[3px] border border-[var(--studio-border)] text-[11px] text-[var(--studio-muted)] hover:text-[#B91C1C]"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {config.times.length < 4 && (
+                      <button
+                        type="button"
+                        onClick={addSlotTime}
+                        className="h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[11px] font-medium text-[var(--studio-ink)] khmer-safe"
+                      >
+                        {t("auto.newsAddTime")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Actions: Test News Research Now + Research & Post Now + Save */}
+                <div className="pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={testingNews}
+                      onClick={() => void handleTestNewsResearch()}
+                      className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-semibold text-[var(--studio-ink)] disabled:opacity-50"
+                    >
+                      {testingNews ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--studio-primary)]" />
+                      ) : (
+                        <Search className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                      )}
+                      <span className="khmer-safe">
+                        {testingNews
+                          ? t("auto.newsTestingBtn")
+                          : t("auto.newsTestBtn")}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={triggering || Boolean(live?.running)}
+                      onClick={() => void handleRunNewsAndPostNow()}
+                      className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-[3px] bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {triggering || live?.running ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      <span className="khmer-safe">
+                        {live?.running
+                          ? t("auto.runningNow")
+                          : t("auto.newsRunPostNow")}
+                      </span>
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-3">
                     <span
