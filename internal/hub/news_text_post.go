@@ -287,6 +287,10 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		PostText       string   `json:"postText"`
 		SourceURL      string   `json:"sourceUrl"`
 		DestinationIDs []string `json:"destinationIds"`
+		IncludeVoice   bool     `json:"includeVoice,omitempty"`
+		VoiceAudioPath string   `json:"voiceAudioPath,omitempty"`
+		Voice          string   `json:"voice,omitempty"`
+		VoiceStyle     string   `json:"voiceStyle,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
@@ -340,6 +344,22 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		Message         string `json:"message,omitempty"`
 	}
 
+	voiceAudioPath := strings.TrimSpace(req.VoiceAudioPath)
+	voiceAudioURL := ""
+	if req.IncludeVoice && voiceAudioPath == "" && h.tts != nil {
+		if aPath, aURL, _, vErr := h.tts.SynthesizeNewsAudio(r.Context(), postText, req.Voice, req.VoiceStyle); vErr == nil {
+			voiceAudioPath = aPath
+			voiceAudioURL = aURL
+		} else {
+			log.Printf("[News Voice] TTS synthesis skipped on publish: %v", vErr)
+		}
+	}
+
+	postTitle := postText
+	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
+		postTitle = strings.TrimSpace(postText[:idx])
+	}
+
 	var results []publishResultItem
 	publishedCount := 0
 	for _, d := range targets {
@@ -389,6 +409,14 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 				})
 			} else {
 				publishedCount++
+				voiceNote := ""
+				if req.IncludeVoice && voiceAudioPath != "" {
+					if aErr := h.publishTelegramAudioMessage(r.Context(), d, creds, voiceAudioPath, postTitle); aErr != nil {
+						log.Printf("[Telegram Voice News] sendAudio failed: %v", aErr)
+					} else {
+						voiceNote = "Text + Khmer Voice Audio sent"
+					}
+				}
 				results = append(results, publishResultItem{
 					DestinationID:   d.ID,
 					DestinationName: d.Name,
@@ -396,6 +424,7 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 					Status:          "published",
 					RemoteID:        res.RemoteID,
 					RemoteURL:       res.RemoteURL,
+					Message:         voiceNote,
 				})
 			}
 		default:
@@ -463,6 +492,8 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		"results":        results,
 		"logId":          savedLog.ID,
 		"log":            savedLog,
+		"voiceAudioUrl":  voiceAudioURL,
+		"voiceAudioPath": voiceAudioPath,
 	})
 }
 
@@ -864,6 +895,15 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		selected[strings.TrimSpace(id)] = true
 	}
 
+	autoVoicePath := ""
+	if cfg.NewsVoiceEnabled && h.tts != nil {
+		if aPath, _, _, vErr := h.tts.SynthesizeNewsAudio(ctx, postText, cfg.NewsVoice, cfg.NewsVoiceStyle); vErr == nil {
+			autoVoicePath = aPath
+		} else {
+			log.Printf("[Auto-News Worker] Voice TTS skipped: %v", vErr)
+		}
+	}
+
 	published := 0
 	var postedTargets []db.NewsPostedTarget
 	postedAt := time.Now().UTC().Format(time.RFC3339)
@@ -915,6 +955,11 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		case "telegram":
 			if res, pErr := h.publishTelegramTextMessage(ctx, d, creds, postText, srcURL); pErr == nil {
 				published++
+				if autoVoicePath != "" {
+					if aErr := h.publishTelegramAudioMessage(ctx, d, creds, autoVoicePath, firstLine); aErr != nil {
+						log.Printf("[Auto-News Worker] Telegram sendAudio failed: %v", aErr)
+					}
+				}
 				postedTargets = append(postedTargets, db.NewsPostedTarget{
 					DestinationID:   d.ID,
 					DestinationName: d.Name,

@@ -24,11 +24,14 @@ import {
   SlidersHorizontal,
   Sparkles,
   Terminal,
+  Volume2,
+  Download,
   XCircle,
 } from "lucide-react";
 import {
   emergencyStopAutomation,
   generateDevNewsPost,
+  generateNewsVoice,
   getAutoGenStatus,
   getAutomationState,
   listDestinationGroups,
@@ -55,6 +58,13 @@ import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
 } from "../gemini-auth/api";
+import {
+  getVoiceCatalog,
+  voicePreviewUrl,
+  type TonePresetItem,
+  type VoiceCatalogItem,
+} from "../voice/api";
+import { VoicePickerModal } from "../voice/VoicePickerModal";
 import { AutomationPageSkeleton } from "../../shared/components/PageLoader";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";
@@ -188,6 +198,14 @@ export const AutomationPage: React.FC = () => {
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [newsSource, setNewsSource] = useState("");
   const [newsQASummary, setNewsQASummary] = useState("");
+  const [generatingNewsVoice, setGeneratingNewsVoice] = useState(false);
+  const [newsVoiceUrl, setNewsVoiceUrl] = useState("");
+  const [newsVoicePath, setNewsVoicePath] = useState("");
+  const [voiceCatalog, setVoiceCatalog] = useState<VoiceCatalogItem[]>([]);
+  const [tonePresets, setTonePresets] = useState<TonePresetItem[]>([]);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [previewingNewsVoice, setPreviewingNewsVoice] = useState(false);
+  const [newsPreviewAudio, setNewsPreviewAudio] = useState<HTMLAudioElement | null>(null);
   const [devNewsHistory, setDevNewsHistory] = useState<DevNewsHistoryItem[]>([]);
   const [newsPublishResults, setNewsPublishResults] = useState<DevNewsPublishResult[]>([]);
   const [newsPostLogs, setNewsPostLogs] = useState<NewsPostLog[]>([]);
@@ -225,12 +243,13 @@ export const AutomationPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [state, groupList, destList, gemAuth, newsLogs] = await Promise.all([
+      const [state, groupList, destList, gemAuth, newsLogs, voiceCat] = await Promise.all([
         getAutomationState(),
         listDestinationGroups(),
         listDestinations().catch(() => [] as SocialDestination[]),
         getGeminiAuthStatus().catch(() => null),
         listNewsPostLogs(50).catch(() => [] as NewsPostLog[]),
+        getVoiceCatalog().catch(() => null),
       ]);
       setConfig(state.config);
       setSavedSnapshot(JSON.stringify(state.config));
@@ -240,6 +259,10 @@ export const AutomationPage: React.FC = () => {
       setLive(state.autoGenLive ?? null);
       setGeminiStatus(gemAuth);
       setNewsPostLogs(newsLogs);
+      if (voiceCat) {
+        setVoiceCatalog(voiceCat.voices ?? []);
+        setTonePresets(voiceCat.tonePresets ?? []);
+      }
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load automation state."));
     } finally {
@@ -404,6 +427,30 @@ export const AutomationPage: React.FC = () => {
     }
   };
 
+  const handleGenerateNewsVoice = async () => {
+    const text = newsDraftText.trim();
+    if (!text || generatingNewsVoice) return;
+    setGeneratingNewsVoice(true);
+    setError(null);
+    try {
+      const res = await generateNewsVoice(text, {
+        voice: config?.newsVoice || undefined,
+        voiceStyle: config?.newsVoiceStyle || undefined,
+      });
+      setNewsVoiceUrl(res.audioUrl);
+      setNewsVoicePath(res.audioPath);
+      showNotice(
+        lang === "km"
+          ? "បានបង្កើតសំឡេងអានព័ត៌មានភាសាខ្មែររួចរាល់!"
+          : `Generated Khmer Voice News audio (${res.engine})!`,
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err, "Could not generate Khmer voice news."));
+    } finally {
+      setGeneratingNewsVoice(false);
+    }
+  };
+
   const handleRunNewsAndPostNow = async () => {
     if (!config || postingNewsText) return;
     setPostingNewsText(true);
@@ -438,9 +485,19 @@ export const AutomationPage: React.FC = () => {
         postText: textToPost,
         sourceUrl: urlToPost,
         destinationIds: config.defaultDestinationIds ?? [],
+        includeVoice: Boolean(config.newsVoiceEnabled),
+        voiceAudioPath: newsVoicePath || undefined,
+        voice: config.newsVoice || undefined,
+        voiceStyle: config.newsVoiceStyle || undefined,
       });
       if (res.logId) {
         setNewsDraftLogId(res.logId);
+      }
+      if (res.voiceAudioUrl) {
+        setNewsVoiceUrl(res.voiceAudioUrl);
+      }
+      if (res.voiceAudioPath) {
+        setNewsVoicePath(res.voiceAudioPath);
       }
       setNewsPublishResults(res.results ?? []);
       void loadNewsLogs();
@@ -789,8 +846,8 @@ export const AutomationPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Enable Auto News Research + Use Gemini Web Session */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Enable Auto News Research + Use Gemini Web Session + Voice News (TTS) */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
                     <div className="space-y-0.5">
                       <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
@@ -834,7 +891,148 @@ export const AutomationPage: React.FC = () => {
                       className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
                     />
                   </label>
+
+                  <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
+                        <Volume2 className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                        {t("auto.newsVoiceLabel")}
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                        {t("auto.newsVoiceHint")}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(config.newsVoiceEnabled)}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          newsVoiceEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
+                    />
+                  </label>
                 </div>
+
+                {/* Voice & Voice Style Picker (shown when Voice News TTS is checked) */}
+                {config.newsVoiceEnabled && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/40">
+                    <div className="space-y-1">
+                      <span className="block font-medium text-[var(--studio-secondary)] khmer-safe">
+                        {t("auto.newsVoiceSelectLabel")}
+                      </span>
+                      {(() => {
+                        const activeVoice =
+                          voiceCatalog.find((v) => v.id === config.newsVoice) ||
+                          voiceCatalog.find((v) => v.isDefault) ||
+                          voiceCatalog[0] ||
+                          null;
+                        return (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setVoicePickerOpen(true)}
+                              className="flex-1 h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs text-left flex items-center justify-between gap-2"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                {activeVoice && (
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: activeVoice.badgeColor }}
+                                  />
+                                )}
+                                <span className="font-medium text-[var(--studio-ink)] truncate khmer-safe">
+                                  {activeVoice
+                                    ? lang === "km" && activeVoice.nameKm
+                                      ? activeVoice.nameKm
+                                      : activeVoice.name
+                                    : t("auto.newsVoiceDefault")}
+                                </span>
+                              </span>
+                              <span className="text-[11px] font-medium text-[var(--studio-primary)] shrink-0 khmer-safe">
+                                {t("voice.allVoicesTitle")} ({voiceCatalog.length}/{voiceCatalog.length})
+                              </span>
+                            </button>
+
+                            {activeVoice && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (previewingNewsVoice && newsPreviewAudio) {
+                                    newsPreviewAudio.pause();
+                                    setPreviewingNewsVoice(false);
+                                    setNewsPreviewAudio(null);
+                                    return;
+                                  }
+                                  try {
+                                    setPreviewingNewsVoice(true);
+                                    const audio = new Audio(voicePreviewUrl(activeVoice.id));
+                                    setNewsPreviewAudio(audio);
+                                    audio.onended = () => {
+                                      setPreviewingNewsVoice(false);
+                                      setNewsPreviewAudio(null);
+                                    };
+                                    audio.onerror = () => {
+                                      setPreviewingNewsVoice(false);
+                                      setNewsPreviewAudio(null);
+                                    };
+                                    await audio.play();
+                                  } catch {
+                                    setPreviewingNewsVoice(false);
+                                    setNewsPreviewAudio(null);
+                                  }
+                                }}
+                                className="h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] inline-flex items-center gap-1.5 shrink-0 khmer-safe"
+                              >
+                                <Play className="h-3 w-3 fill-current" />
+                                <span>
+                                  {previewingNewsVoice
+                                    ? t("voice.stopPreview")
+                                    : t("voice.preview")}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                        {t("auto.newsVoiceStyleLabel")}
+                      </span>
+                      <select
+                        value={config.newsVoiceStyle || ""}
+                        onChange={(e) => {
+                          setConfig({ ...config, newsVoiceStyle: e.target.value });
+                          setNewsVoicePath("");
+                        }}
+                        className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
+                      >
+                        <option value="">{t("auto.newsVoiceStyleDefault")}</option>
+                        {tonePresets.map((tp) => (
+                          <option key={tp.id} value={tp.prompt}>
+                            {lang === "km" && tp.labelKm ? tp.labelKm : tp.labelEn} —{" "}
+                            {lang === "km" && tp.vibeKm ? tp.vibeKm : tp.vibeEn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <VoicePickerModal
+                      open={voicePickerOpen}
+                      voices={voiceCatalog}
+                      selectedVoiceId={config.newsVoice || ""}
+                      onSelect={(v) => {
+                        setConfig({ ...config, newsVoice: v.id });
+                        setNewsVoicePath("");
+                      }}
+                      onClose={() => setVoicePickerOpen(false)}
+                    />
+                  </div>
+                )}
 
                 {/* News Topics Input + Quick Presets */}
                 <div className="space-y-2">
@@ -1389,9 +1587,54 @@ export const AutomationPage: React.FC = () => {
                     <textarea
                       rows={12}
                       value={newsDraftText}
-                      onChange={(e) => setNewsDraftText(e.target.value)}
+                      onChange={(e) => {
+                        setNewsDraftText(e.target.value);
+                        setNewsVoicePath("");
+                      }}
                       className="w-full p-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] leading-relaxed khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
                     />
+
+                    {/* Khmer Voice News (TTS) Generator & Audio Player */}
+                    {(config.newsVoiceEnabled || newsVoiceUrl) && (
+                      <div className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/60 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={generatingNewsVoice || !newsDraftText.trim()}
+                            onClick={() => void handleGenerateNewsVoice()}
+                            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium disabled:opacity-50"
+                          >
+                            {generatingNewsVoice ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Volume2 className="h-3.5 w-3.5" />
+                            )}
+                            <span className="khmer-safe">
+                              {generatingNewsVoice
+                                ? t("auto.newsVoiceBusy")
+                                : t("auto.newsVoiceBtn")}
+                            </span>
+                          </button>
+                          {newsVoiceUrl && (
+                            <a
+                              href={newsVoiceUrl}
+                              download
+                              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)]"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span className="khmer-safe">{t("auto.newsVoiceDownload")}</span>
+                            </a>
+                          )}
+                        </div>
+                        {newsVoiceUrl && (
+                          <audio
+                            controls
+                            src={newsVoiceUrl}
+                            className="h-8 flex-1 min-w-[220px]"
+                          />
+                        )}
+                      </div>
+                    )}
 
                     {newsPublishResults.length > 0 && (
                       <div className="space-y-1.5">

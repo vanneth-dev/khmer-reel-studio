@@ -15,6 +15,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -1082,19 +1085,39 @@ func (h *Handler) handleStartTikTokConnect(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Path B: Guided 1-click sign-in using the user's running Chrome (never opens a separate isolated Chrome)
+	// Path B: 2-tier 1-click TikTok sign-in (Tier 1: user's open Chrome if CDP reachable; Tier 2: zero-permission Chrome sign-in window)
 	checkCtx, checkCancel := context.WithTimeout(r.Context(), 2*time.Second)
 	liveEp, liveErr := geminiauth.DiscoverLiveChrome(checkCtx)
 	checkCancel()
-	if liveErr != nil || liveEp == nil {
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	if liveErr == nil && liveEp != nil {
+		sess := &ChannelConnectSession{
+			SessionID: sessionID,
+			Platform:  "tiktok",
+			Mode:      "browser",
+			Stage:     "launching",
+			Status:    "pending",
+			Message:   fmt.Sprintf("Opening TikTok in your %s...", liveEp.Browser),
+			StartedAt: now,
+			cancel:    cancel,
+		}
+		h.saveSession(sess)
+		go h.runTikTokBrowserCapture(ctx, cancel, sessionID)
+		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "session": h.getSessionCopy(sessionID)})
+		return
+	}
+
+	browserPath := geminiauth.FindBrowserBinary(h.cfg.StudioRoot)
+	if browserPath == "" {
+		cancel()
 		sess := &ChannelConnectSession{
 			SessionID: sessionID,
 			Platform:  "tiktok",
 			Mode:      "browser",
 			Stage:     "error",
 			Status:    "error",
-			Message:   "Turn on Chrome Remote Debugging to sign in using your own Chrome.",
-			Error:     geminiauth.ErrLiveChromeUnavailable.Error(),
+			Error:     "Google Chrome or Microsoft Edge was not found. Install Chrome to sign in to TikTok in 1 click.",
 			StartedAt: now,
 			EndedAt:   now,
 		}
@@ -1103,20 +1126,18 @@ func (h *Handler) handleStartTikTokConnect(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	sess := &ChannelConnectSession{
 		SessionID: sessionID,
 		Platform:  "tiktok",
 		Mode:      "browser",
 		Stage:     "launching",
 		Status:    "pending",
-		Message:   fmt.Sprintf("Opening TikTok in your %s...", liveEp.Browser),
+		Message:   "Opening TikTok sign-in window...",
 		StartedAt: now,
 		cancel:    cancel,
 	}
 	h.saveSession(sess)
-
-	go h.runTikTokBrowserCapture(ctx, cancel, sessionID)
+	go h.runTikTokStandaloneBrowserCapture(ctx, cancel, sessionID, browserPath)
 	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "session": h.getSessionCopy(sessionID)})
 }
 
@@ -1392,6 +1413,213 @@ func (h *Handler) runTikTokBrowserCapture(ctx context.Context, cancel context.Ca
 				},
 			}
 			saved, saveErr := h.upsertDiscoveredChannel(ch)
+			if saveErr != nil {
+				h.updateSession(sessionID, func(s *ChannelConnectSession) {
+					s.Status = "error"
+					s.Stage = "error"
+					s.Error = "Signed in to TikTok, but failed to save encrypted session."
+					s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+				})
+				return
+			}
+
+			h.updateSession(sessionID, func(s *ChannelConnectSession) {
+				s.Stage = "connected"
+				s.Status = "connected"
+				s.Message = fmt.Sprintf("Connected TikTok (%s)!", handle)
+				s.SavedIDs = []string{saved.ID}
+				s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+			})
+			return
+		}
+	}
+}
+
+func (h *Handler) runTikTokStandaloneBrowserCapture(ctx context.Context, cancel context.CancelFunc, sessionID, browserPath string) {
+	defer cancel()
+
+	profileDir := filepath.Join(h.cfg.StudioRoot, "studio", "tiktok-auth", "browser-profile")
+	_ = os.MkdirAll(profileDir, 0o700)
+	geminiauth.CleanIsolatedProfileLocks(profileDir)
+
+	port, err := geminiauth.AllocateLocalPort()
+	if err != nil {
+		h.updateSession(sessionID, func(s *ChannelConnectSession) {
+			s.Status = "error"
+			s.Stage = "error"
+			s.Error = "Could not open TikTok sign-in window. Please try again."
+			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+		})
+		return
+	}
+
+	args := []string{
+		"--user-data-dir=" + profileDir,
+		fmt.Sprintf("--remote-debugging-port=%d", port),
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-blink-features=AutomationControlled",
+		"--window-position=140,80",
+		"--window-size=1100,820",
+	}
+	if runtime.GOOS == "windows" {
+		args = append(args, "--new-window", "https://www.tiktok.com/login")
+	} else {
+		args = append(args, "--app=https://www.tiktok.com/login")
+	}
+
+	cmd := exec.CommandContext(ctx, browserPath, args...)
+	if err := cmd.Start(); err != nil {
+		h.updateSession(sessionID, func(s *ChannelConnectSession) {
+			s.Status = "error"
+			s.Stage = "error"
+			s.Error = "Could not launch browser for TikTok sign-in."
+			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+		})
+		return
+	}
+
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
+	doneCh := make(chan error, 1)
+	go func() { doneCh <- cmd.Wait() }()
+
+	_, wsURL, err := geminiauth.WaitForBrowserPage(ctx, port, 14*time.Second, doneCh)
+	if err != nil {
+		h.updateSession(sessionID, func(s *ChannelConnectSession) {
+			s.Status = "error"
+			s.Stage = "error"
+			s.Error = "TikTok sign-in window took too long to open. Click Try Again."
+			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+		})
+		return
+	}
+
+	go geminiauth.BringWindowToFront(pid, "TikTok")
+	_, _, _ = geminiauth.CaptureCookiesAndEval(ctx, wsURL, "", true, false)
+
+	h.updateSession(sessionID, func(s *ChannelConnectSession) {
+		s.Stage = "waiting_signin"
+		s.Message = "TikTok window is open — sign in to your account and this screen will connect automatically."
+	})
+
+	ticker := time.NewTicker(1500 * time.Millisecond)
+	defer ticker.Stop()
+	missed := 0
+
+	extractTikTokJS := `(() => {
+		let handle = "";
+		let avatar = "";
+		const profileLinks = document.querySelectorAll('a[href*="/@"], [data-e2e="nav-profile"]');
+		for (const el of profileLinks) {
+			const href = el.getAttribute('href') || '';
+			const m = href.match(/\/@([A-Za-z0-9._]+)/);
+			if (m && m[1]) { handle = '@' + m[1]; break; }
+		}
+		if (!handle) {
+			const m = (location.pathname || '').match(/\/@([A-Za-z0-9._]+)/);
+			if (m && m[1]) handle = '@' + m[1];
+		}
+		const img = document.querySelector('[data-e2e="nav-profile"] img, [data-e2e="user-avatar"] img');
+		if (img && img.src) avatar = img.src;
+		return JSON.stringify({ handle, avatar, url: location.href || '' });
+	})()`
+
+	for {
+		select {
+		case <-ctx.Done():
+			h.updateSession(sessionID, func(s *ChannelConnectSession) {
+				if s.Status == "pending" {
+					s.Status = "error"
+					s.Stage = "error"
+					s.Error = "TikTok sign-in timed out or was canceled."
+					s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+				}
+			})
+			return
+
+		case <-ticker.C:
+			pages, pErr := geminiauth.InspectBrowserPages(ctx, port)
+			if pErr != nil || len(pages) == 0 {
+				missed++
+				if missed >= 4 {
+					h.updateSession(sessionID, func(s *ChannelConnectSession) {
+						s.Status = "error"
+						s.Stage = "error"
+						s.Error = "TikTok window closed before sign-in finished. Click Try Again."
+						s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+					})
+					return
+				}
+				continue
+			}
+			missed = 0
+
+			targetWS := pages[0].WSURL
+			for _, p := range pages {
+				if strings.Contains(p.URL, "tiktok.com") {
+					targetWS = p.WSURL
+					break
+				}
+			}
+
+			cookies, evalRaw, cErr := geminiauth.CaptureCookiesAndEval(ctx, targetWS, extractTikTokJS, false, false)
+			if cErr != nil {
+				continue
+			}
+
+			var tiktokCookies []geminiauth.CapturedBrowserCookie
+			hasSession := false
+			var earliestExp time.Time
+			for _, c := range cookies {
+				if !strings.Contains(c.Domain, "tiktok.com") {
+					continue
+				}
+				tiktokCookies = append(tiktokCookies, c)
+				if (c.Name == "sessionid" || c.Name == "sid_tt" || c.Name == "sessionid_ss") && strings.TrimSpace(c.Value) != "" {
+					hasSession = true
+					if c.Expires > 0 {
+						exp := time.Unix(int64(c.Expires), 0).UTC()
+						if earliestExp.IsZero() || exp.Before(earliestExp) {
+							earliestExp = exp
+						}
+					}
+				}
+			}
+			if !hasSession {
+				continue
+			}
+
+			var info struct {
+				Handle string `json:"handle"`
+				Avatar string `json:"avatar"`
+			}
+			_ = json.Unmarshal([]byte(evalRaw), &info)
+			handle := firstNonEmpty(info.Handle, "@tiktok")
+			expiresAt := ""
+			if !earliestExp.IsZero() {
+				expiresAt = earliestExp.Format(time.RFC3339)
+			}
+
+			ch := DiscoveredChannel{
+				ID:        handle,
+				Platform:  "tiktok",
+				Name:      "TikTok " + handle,
+				Handle:    handle,
+				AvatarURL: info.Avatar,
+				Credentials: map[string]string{
+					"authMode":       "browser_session",
+					"sessionCookies": geminiauth.MarshalCookiesCompact(tiktokCookies),
+					"publishMode":    "direct",
+					"privacyLevel":   "PUBLIC_TO_EVERYONE",
+					"expiresAt":      expiresAt,
+					"avatarUrl":      info.Avatar,
+				},
+			}
+			saved, saveErr := h.upsertDiscoveredChannel(ch)
+			_, _, _ = geminiauth.CaptureCookiesAndEval(ctx, targetWS, "", false, true)
 			if saveErr != nil {
 				h.updateSession(sessionID, func(s *ChannelConnectSession) {
 					s.Status = "error"

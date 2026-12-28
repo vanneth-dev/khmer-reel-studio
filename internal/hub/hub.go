@@ -10,6 +10,7 @@ import (
 	"khmer-reel-studio/go/internal/facebook"
 	"khmer-reel-studio/go/internal/geminiauth"
 	"khmer-reel-studio/go/internal/projects"
+	"khmer-reel-studio/go/internal/tts"
 	"khmer-reel-studio/go/internal/video"
 	"khmer-reel-studio/go/internal/youtube"
 )
@@ -23,6 +24,7 @@ type Handler struct {
 	facebook   *facebook.Handler
 	youtube    *youtube.Handler
 	geminiAuth *geminiauth.Manager
+	tts        *tts.Handler
 	httpClient *http.Client
 
 	autoGenMu   sync.Mutex
@@ -58,6 +60,10 @@ func NewHandler(
 		httpClient:      httpClient,
 		channelSessions: make(map[string]*ChannelConnectSession),
 	}
+}
+
+func (h *Handler) SetTTS(t *tts.Handler) {
+	h.tts = t
 }
 
 func (h *Handler) StartWorker() {
@@ -117,6 +123,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/automation/auto-gen/status", h.handleAutoGenStatus)
 	mux.HandleFunc("POST /api/research/cambodia-topics", h.handleCambodiaTopicResearch)
 	mux.HandleFunc("POST /api/news/generate-post", h.handleGenerateDevNewsPost)
+	mux.HandleFunc("POST /api/news/generate-voice", h.handleGenerateNewsVoice)
 	mux.HandleFunc("POST /api/news/publish-post", h.handlePublishDevNewsTextPost)
 	mux.HandleFunc("POST /api/news/preview-url", h.handlePreviewNewsURL)
 	mux.HandleFunc("GET /api/news/logs", h.handleListNewsPostLogs)

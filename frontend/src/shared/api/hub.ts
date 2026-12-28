@@ -137,6 +137,9 @@ export interface AutomationConfig {
   newsActiveStartHour?: number;
   newsActiveEndHour?: number;
   newsMaxPerDay?: number;
+  newsVoiceEnabled?: boolean;
+  newsVoice?: string;
+  newsVoiceStyle?: string;
   updatedAt?: string;
 }
 
@@ -614,18 +617,50 @@ export async function previewNewsUrl(url: string): Promise<NewsLinkPreview> {
   return data;
 }
 
+export async function generateNewsVoice(
+  postText: string,
+  options?: { voice?: string; voiceStyle?: string },
+): Promise<{
+  ok: boolean;
+  audioUrl: string;
+  audioPath: string;
+  engine: string;
+}> {
+  const { data } = await publicApi.post<{
+    ok: boolean;
+    audioUrl: string;
+    audioPath: string;
+    engine: string;
+  }>(
+    "/news/generate-voice",
+    {
+      postText,
+      voice: options?.voice || undefined,
+      voiceStyle: options?.voiceStyle || undefined,
+    },
+    { timeout: 180000 },
+  );
+  return data;
+}
+
 export async function publishDevNewsPost(payload: {
   logId?: string;
   source?: string;
   postText: string;
   sourceUrl?: string;
   destinationIds: string[];
+  includeVoice?: boolean;
+  voiceAudioPath?: string;
+  voice?: string;
+  voiceStyle?: string;
 }): Promise<{
   ok: boolean;
   publishedCount: number;
   results: DevNewsPublishResult[];
   logId?: string;
   log?: NewsPostLog;
+  voiceAudioUrl?: string;
+  voiceAudioPath?: string;
 }> {
   const { data } = await publicApi.post<{
     ok: boolean;
@@ -633,7 +668,9 @@ export async function publishDevNewsPost(payload: {
     results: DevNewsPublishResult[];
     logId?: string;
     log?: NewsPostLog;
-  }>("/news/publish-post", payload, { timeout: 60000 });
+    voiceAudioUrl?: string;
+    voiceAudioPath?: string;
+  }>("/news/publish-post", payload, { timeout: 180000 });
   return data;
 }
 

@@ -9,6 +9,7 @@ import (
 	"khmer-reel-studio/go/internal/captionfmt"
 	"khmer-reel-studio/go/internal/db"
 	"khmer-reel-studio/go/internal/facebook"
+	"khmer-reel-studio/go/internal/geminiauth"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -811,11 +812,22 @@ func (h *Handler) publishTelegramVideo(ctx context.Context, d db.SocialDestinati
 	}, nil
 }
 
-// 4. TikTok Content Posting API v2 (Direct Post with Inbox fallback when video.publish is unaudited)
+// 4. TikTok Content Posting API v2 (OAuth Direct/Inbox) OR 1-Click Browser Session Upload
 func (h *Handler) publishTikTokVideo(ctx context.Context, _ db.SocialDestination, creds map[string]string, req AdapterPublishRequest) (AdapterPublishResult, error) {
-	accessToken := creds["accessToken"]
+	accessToken := strings.TrimSpace(creds["accessToken"])
 	if accessToken == "" {
-		return AdapterPublishResult{}, fmt.Errorf("missing TikTok OAuth accessToken")
+		if sessionCookies := strings.TrimSpace(creds["sessionCookies"]); sessionCookies != "" {
+			caption := firstNonEmpty(req.Caption, req.Title)
+			remoteURL, err := geminiauth.UploadTikTokVideoViaBrowserSession(ctx, h.cfg.StudioRoot, sessionCookies, req.VideoPath, caption)
+			if err != nil {
+				return AdapterPublishResult{}, err
+			}
+			return AdapterPublishResult{
+				Status:    "published",
+				RemoteURL: remoteURL,
+			}, nil
+		}
+		return AdapterPublishResult{}, fmt.Errorf("TikTok is not connected with OAuth or browser session — reconnect TikTok in Channels")
 	}
 	base, err := h.tiktokBase()
 	if err != nil {
