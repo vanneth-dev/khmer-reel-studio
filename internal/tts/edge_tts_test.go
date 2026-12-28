@@ -23,6 +23,40 @@ func TestBuildEdgeTTSArgsOmitsDefaults(t *testing.T) {
 	}
 }
 
+func TestHumanizeKhmerTextForEdge(t *testing.T) {
+	in := "**សួស្តីបងប្អូន!** ថ្ងៃនេះ — យើងនិយាយពី `AI`។ តើល្អអត់?"
+	got := humanizeKhmerTextForEdge(in)
+	if strings.Contains(got, "**") || strings.Contains(got, "`") {
+		t.Fatalf("expected markdown artifacts removed, got %q", got)
+	}
+	if !strings.Contains(got, "។\n") || !strings.Contains(got, "!\n") {
+		t.Fatalf("expected natural Khmer breath breaks, got %q", got)
+	}
+	if !strings.Contains(got, ", ") {
+		t.Fatalf("expected em-dash converted to soft comma pause, got %q", got)
+	}
+}
+
+func TestEdgeTTSProsodyStyles(t *testing.T) {
+	rate, pitch, filter := edgeTTSProsody("km-KH-PisethNeural", "")
+	if rate != "+2%" || pitch != "-1Hz" {
+		t.Fatalf("unexpected default Piseth prosody: rate=%s pitch=%s", rate, pitch)
+	}
+	if !strings.Contains(filter, "equalizer=f=175") || !strings.Contains(filter, "equalizer=f=3800") {
+		t.Fatalf("expected warm male vocal filter, got %q", filter)
+	}
+
+	storyRate, storyPitch, _ := edgeTTSProsody("km-KH-PisethNeural", "Warm storyteller intimate podcast")
+	if storyRate != "-5%" || storyPitch != "-2Hz" {
+		t.Fatalf("unexpected storyteller prosody: rate=%s pitch=%s", storyRate, storyPitch)
+	}
+
+	hookRate, hookPitch, _ := edgeTTSProsody("km-KH-PisethNeural", "Energetic Reels Hook punchy")
+	if hookRate != "+6%" || hookPitch != "+1Hz" {
+		t.Fatalf("unexpected hook prosody: rate=%s pitch=%s", hookRate, hookPitch)
+	}
+}
+
 func TestIsRetryableEdgeTTSError(t *testing.T) {
 	traceback := `Traceback (most recent call last):
   File "communicate.py", line 69, in check_response

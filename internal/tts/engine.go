@@ -85,9 +85,93 @@ func findFFmpegBin() string {
 	return "ffmpeg"
 }
 
-func edgeTTSProsody(_, _ string) (rateArg, pitchArg, audioFilter string) {
-	// Pure, untouched native Edge Neural output: no pitch warp, no rate distortion, no EQ/loudnorm pumping.
-	return "+0%", "+0Hz", ""
+var (
+	mdBoldRe       = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	mdHeadingRe    = regexp.MustCompile(`(?m)^\s{0,3}#{1,6}\s+`)
+	mdBulletRe     = regexp.MustCompile(`(?m)^\s*[-•*]\s+`)
+	multiSpaceRe   = regexp.MustCompile(`[ \t]{2,}`)
+	multiNewlineRe = regexp.MustCompile(`\n{3,}`)
+)
+
+// humanizeKhmerTextForEdge prepares Khmer + English scripts so Microsoft Edge Neural
+// speaks with natural Cambodian sentence-final cadence and breathing pauses instead of
+// rushing flatly through blocks of text.
+func humanizeKhmerTextForEdge(text string) string {
+	out := strings.TrimSpace(text)
+	if out == "" {
+		return ""
+	}
+	out = strings.ReplaceAll(out, "\r\n", "\n")
+	out = mdBoldRe.ReplaceAllString(out, "$1")
+	out = mdHeadingRe.ReplaceAllString(out, "")
+	out = mdBulletRe.ReplaceAllString(out, "")
+	out = strings.ReplaceAll(out, "`", "")
+	// Turn em/en-dashes into soft comma pauses for natural conversational drop.
+	out = strings.ReplaceAll(out, " — ", ", ")
+	out = strings.ReplaceAll(out, " – ", ", ")
+	out = strings.ReplaceAll(out, "—", ", ")
+	out = strings.ReplaceAll(out, "…", "...")
+	// Give Khmer full stops, colons, and expressive punctuation clean breathing room.
+	out = strings.ReplaceAll(out, "។", "។\n")
+	out = strings.ReplaceAll(out, "៖", "៖ ")
+	out = strings.ReplaceAll(out, "!", "!\n")
+	out = strings.ReplaceAll(out, "?", "?\n")
+	out = multiSpaceRe.ReplaceAllString(out, " ")
+	out = multiNewlineRe.ReplaceAllString(out, "\n\n")
+	return strings.TrimSpace(out)
+}
+
+// edgeHumanStudioFilter shapes raw Edge Neural output into a warm, close-mic
+// Phnom Penh studio vocal: adds chest warmth, cuts synthetic 3.5–4.5kHz vocoder
+// buzz, softens sibilance, and applies gentle broadcast compression with zero pumping.
+func edgeHumanStudioFilter(voice string) string {
+	isFemale := strings.Contains(strings.ToLower(voice), "sreymom")
+	if isFemale {
+		return strings.Join([]string{
+			"highpass=f=85",
+			"equalizer=f=230:t=q:w=1.1:g=2.2",
+			"equalizer=f=2800:t=q:w=1.3:g=1.4",
+			"equalizer=f=4100:t=q:w=1.4:g=-2.4",
+			"equalizer=f=7200:t=q:w=1.8:g=-1.6",
+			"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
+			"alimiter=limit=0.95:attack=5:release=50",
+		}, ",")
+	}
+	return strings.Join([]string{
+		"highpass=f=75",
+		"equalizer=f=175:t=q:w=1.1:g=2.8",
+		"equalizer=f=2400:t=q:w=1.3:g=1.4",
+		"equalizer=f=3800:t=q:w=1.4:g=-2.6",
+		"equalizer=f=6800:t=q:w=1.8:g=-1.8",
+		"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
+		"alimiter=limit=0.95:attack=5:release=50",
+	}, ",")
+}
+
+func edgeTTSProsody(voice, style string) (rateArg, pitchArg, audioFilter string) {
+	lower := strings.ToLower(strings.TrimSpace(style))
+	isFemale := strings.Contains(strings.ToLower(voice), "sreymom")
+	audioFilter = edgeHumanStudioFilter(voice)
+
+	switch {
+	case strings.Contains(lower, "storytell") || strings.Contains(lower, "intimate") || strings.Contains(lower, "calm") || strings.Contains(lower, "documentary"):
+		if isFemale {
+			return "-4%", "-1Hz", audioFilter
+		}
+		return "-5%", "-2Hz", audioFilter
+	case strings.Contains(lower, "energetic") || strings.Contains(lower, "punchy") || strings.Contains(lower, "commercial") || strings.Contains(lower, "promo"):
+		return "+6%", "+1Hz", audioFilter
+	case strings.Contains(lower, "comedy") || strings.Contains(lower, "playful") || strings.Contains(lower, "witty"):
+		return "+4%", "+1Hz", audioFilter
+	case strings.Contains(lower, "news") || strings.Contains(lower, "formal") || strings.Contains(lower, "broadcast"):
+		return "+0%", "-1Hz", audioFilter
+	default:
+		// Natural conversational Phnom Penh cadence (warmer & less stiff than default newsreader)
+		if isFemale {
+			return "+1%", "+0Hz", audioFilter
+		}
+		return "+2%", "-1Hz", audioFilter
+	}
 }
 
 func hasEdgeTTSModule(ctx context.Context, bin string, prefixArgs ...string) bool {
@@ -257,12 +341,17 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 	tmpSRT.Close()
 	defer os.Remove(srtTmpPath)
 
+	humanText := humanizeKhmerTextForEdge(text)
+	if humanText == "" {
+		humanText = text
+	}
+
 	tmpTxt, err := os.CreateTemp("", "edge-tts-*.txt")
 	if err != nil {
 		return nil, 0, "", err
 	}
 	txtPath := tmpTxt.Name()
-	if _, err := tmpTxt.WriteString(text); err != nil {
+	if _, err := tmpTxt.WriteString(humanText); err != nil {
 		tmpTxt.Close()
 		os.Remove(txtPath)
 		return nil, 0, "", err
@@ -272,13 +361,19 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 
 	rateArg, pitchArg, audioFilter := edgeTTSProsody(voice, style)
 	edgeArgs := buildEdgeTTSArgs(voice, rateArg, pitchArg, txtPath, mp3Path, srtTmpPath)
+	fallbackArgs := buildEdgeTTSArgs(voice, "+0%", "+0Hz", txtPath, mp3Path, srtTmpPath)
 
 	const maxAttempts = 3
 	backoffs := []time.Duration{600 * time.Millisecond, 1500 * time.Millisecond}
 	var lastErr error
 	var lastOut string
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		cmd := buildEdgeTTSCommand(ctx, edgeArgs)
+		curArgs := edgeArgs
+		// On final retry, fall back to clean default prosody in case Edge rejects prosody flags.
+		if attempt == maxAttempts {
+			curArgs = fallbackArgs
+		}
+		cmd := buildEdgeTTSCommand(ctx, curArgs)
 		out, runErr := cmd.CombinedOutput()
 		if runErr == nil {
 			lastErr = nil
