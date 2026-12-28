@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AlertCircle,
   ArrowUpRight,
   Bot,
   Check,
@@ -18,7 +17,6 @@ import {
   Minimize2,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Send,
   Sparkles,

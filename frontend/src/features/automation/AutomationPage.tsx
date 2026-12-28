@@ -462,23 +462,6 @@ export const AutomationPage: React.FC = () => {
     }
   };
 
-  const updateSlotTime = (index: number, value: string) => {
-    if (!config) return;
-    const next = [...config.times];
-    next[index] = value;
-    setConfig({ ...config, times: next });
-  };
-
-  const addSlotTime = () => {
-    if (!config || config.times.length >= 4) return;
-    setConfig({ ...config, times: [...config.times, "12:00"] });
-  };
-
-  const removeSlotTime = (index: number) => {
-    if (!config || config.times.length <= 1) return;
-    setConfig({ ...config, times: config.times.filter((_, i) => i !== index) });
-  };
-
   const handleTestNewsResearch = async () => {
     if (!config || testingNews) return;
     setTestingNews(true);

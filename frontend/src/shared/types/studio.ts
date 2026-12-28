@@ -104,7 +104,7 @@ export interface StudioMemory {
 
 export interface VideoJob {
   id: string;
-  status: "running" | "done" | "error" | "canceled";
+  status: "running" | "done" | "completed" | "error" | "failed" | "canceled";
   agent: string;
   projectDir: string;
   videoFile?: string;
@@ -889,15 +889,18 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-export function extractErrorMessage(err: unknown): string {
+export function extractErrorMessage(
+  err: unknown,
+  fallback = "Request failed",
+): string {
   if (typeof err === "object" && err !== null && "response" in err) {
     const resp = (err as { response?: { data?: { error?: string } } }).response;
     if (resp?.data?.error) {
       return resp.data.error;
     }
   }
-  if (err instanceof Error) {
+  if (err instanceof Error && err.message) {
     return err.message;
   }
-  return "Request failed";
+  return fallback;
 }

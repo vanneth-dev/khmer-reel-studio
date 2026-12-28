@@ -1,3 +1,3 @@
 export { VideoStudioPage } from "./VideoStudioPage";
-export { StyleVisualBadge } from "./StyleVisualBadge";
+export { StyleThumbnail, getStyleIcon } from "./StyleVisualBadge";
 export * from "./api";
