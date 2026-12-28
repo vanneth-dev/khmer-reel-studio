@@ -12,8 +12,11 @@ export interface VoiceCatalogItem {
   vibeEn: string;
   vibeKm: string;
   engine: "gemini" | "edge" | "desktop";
+  usageLabelEn: string;
+  usageLabelKm: string;
   recommendedModel: string;
   previewTextKm: string;
+  previewCached?: boolean;
   badgeColor: string;
   isDefault?: boolean;
 }

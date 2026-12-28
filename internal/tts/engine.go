@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"khmer-reel-studio/go/internal/deps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -73,6 +74,13 @@ func (h *Handler) resolveKeys(override string) []string {
 	return h.cfg.APIKeys
 }
 
+func findFFmpegBin() string {
+	if p := deps.FindFFmpeg("."); p != "" {
+		return p
+	}
+	return "ffmpeg"
+}
+
 func edgeTTSProsody(_, _ string) (rateArg, pitchArg, audioFilter string) {
 	// Pure, untouched native Edge Neural output: no pitch warp, no rate distortion, no EQ/loudnorm pumping.
 	return "+0%", "+0Hz", ""
@@ -133,7 +141,7 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 		ffArgs = append(ffArgs, "-af", audioFilter)
 	}
 	ffArgs = append(ffArgs, "-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1")
-	ffCmd := exec.CommandContext(ctx, "ffmpeg", ffArgs...)
+	ffCmd := exec.CommandContext(ctx, findFFmpegBin(), ffArgs...)
 	var pcmBuf, errBuf bytes.Buffer
 	ffCmd.Stdout = &pcmBuf
 	ffCmd.Stderr = &errBuf
@@ -174,7 +182,7 @@ func decodeAudioBytesToPCM(ctx context.Context, rawAudio []byte, mimeType string
 	defer os.Remove(tmpPath)
 
 	const targetRate = 24000
-	ffCmd := exec.CommandContext(ctx, "ffmpeg",
+	ffCmd := exec.CommandContext(ctx, findFFmpegBin(),
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", tmpPath,
 		"-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1",
@@ -352,7 +360,7 @@ func encodeWAV(ctx context.Context, pcm []byte, rate int, speed float64, wavPath
 	}
 	wavArgs = append(wavArgs, wavPath)
 
-	if out, err := exec.CommandContext(ctx, "ffmpeg", wavArgs...).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, findFFmpegBin(), wavArgs...).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg wav error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -360,7 +368,7 @@ func encodeWAV(ctx context.Context, pcm []byte, rate int, speed float64, wavPath
 
 func encodeMP3FromWAV(ctx context.Context, wavPath, mp3Path string) error {
 	mp3Args := []string{"-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
-	if out, err := exec.CommandContext(ctx, "ffmpeg", mp3Args...).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, findFFmpegBin(), mp3Args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg mp3 error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil

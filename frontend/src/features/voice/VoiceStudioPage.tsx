@@ -101,8 +101,9 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
     { speaker: "Sreymom", voice: "Kore", text: "" },
   ]);
 
-  // 1-click Voice Sample Preview audio
+  // 1-click Voice Sample Preview audio + in-memory blob URL cache (never regenerates once saved)
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewBlobCacheRef = useRef<Record<string, string>>({});
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
 
@@ -134,12 +135,16 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       .catch(() => null);
   }, []);
 
-  // Cleanup preview audio on unmount
+  // Cleanup preview audio & cached object URLs on unmount
   useEffect(() => {
+    const cache = previewBlobCacheRef.current;
     return () => {
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
         previewAudioRef.current = null;
+      }
+      for (const blobUrl of Object.values(cache)) {
+        URL.revokeObjectURL(blobUrl);
       }
     };
   }, []);
@@ -183,32 +188,51 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
 
     setLoadingPreviewId(v.id);
     setPreviewingId(null);
-    const audio = new Audio(voicePreviewUrl(v.id));
-    previewAudioRef.current = audio;
-
-    audio.onplaying = () => {
-      setLoadingPreviewId(null);
-      setPreviewingId(v.id);
-    };
-    audio.onended = () => {
-      setPreviewingId(null);
-      setLoadingPreviewId(null);
-    };
-    audio.onerror = () => {
-      setPreviewingId(null);
-      setLoadingPreviewId(null);
-      setError(
-        lang === "km"
-          ? `មិនអាចផ្ទុកសំឡេងគំរូសម្រាប់ ${v.nameKm} បានទេ។ សូមពិនិត្យ API Key ឬប្រើសំឡេងខ្មែរឥតគិតថ្លៃ (ពិសិដ្ឋ / ស្រីមុំ)។`
-          : `Could not load sample preview for ${v.name}. Check your API Key or try free native voices (Piseth / Sreymom).`
-      );
-    };
 
     try {
+      let srcUrl = previewBlobCacheRef.current[v.id];
+      if (!srcUrl) {
+        const res = await fetch(voicePreviewUrl(v.id));
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try {
+            const data = (await res.json()) as { error?: string };
+            if (data?.error) detail = data.error;
+          } catch {
+            // ignore non-JSON body
+          }
+          setError(detail);
+          setLoadingPreviewId(null);
+          return;
+        }
+        const blob = await res.blob();
+        srcUrl = URL.createObjectURL(blob);
+        previewBlobCacheRef.current[v.id] = srcUrl;
+        setVoices((prev) =>
+          prev.map((item) => (item.id === v.id ? { ...item, previewCached: true } : item))
+        );
+      }
+
+      const audio = new Audio(srcUrl);
+      previewAudioRef.current = audio;
+      audio.onplaying = () => {
+        setLoadingPreviewId(null);
+        setPreviewingId(v.id);
+      };
+      audio.onended = () => {
+        setPreviewingId(null);
+        setLoadingPreviewId(null);
+      };
+      audio.onerror = () => {
+        setPreviewingId(null);
+        setLoadingPreviewId(null);
+        setError(`Audio playback failed for ${v.name}.`);
+      };
       await audio.play();
-    } catch {
+    } catch (err) {
       setLoadingPreviewId(null);
       setPreviewingId(null);
+      setError(extractErrorMessage(err));
     }
   };
 
@@ -549,9 +573,22 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                           <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-700 font-medium khmer-safe">
                             {v.gender === "male" ? t("voice.genderMale") : t("voice.genderFemale")}
                           </span>
-                          <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-600">
-                            {v.accentTag}
+                          <span
+                            className={`px-1.5 py-0.2 rounded-[2px] font-medium khmer-safe ${
+                              v.engine === "edge"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : v.engine === "desktop"
+                                  ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                  : "bg-amber-50 text-amber-800 border border-amber-200"
+                            }`}
+                          >
+                            {lang === "km" ? v.usageLabelKm : v.usageLabelEn}
                           </span>
+                          {v.previewCached && (
+                            <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-600 khmer-safe">
+                              ✓ {t("voice.cachedBadge")}
+                            </span>
+                          )}
                         </div>
 
                         <p className="text-[11px] text-[var(--studio-muted)] line-clamp-2 khmer-safe">

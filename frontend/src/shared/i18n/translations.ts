@@ -285,6 +285,7 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "voice.rename": "Rename",
     "voice.saveName": "Save",
     "voice.defaultBadge": "Default",
+    "voice.cachedBadge": "Saved",
   },
   km: {
     "app.name": "Khmer Reel Studio",
@@ -570,5 +571,6 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "voice.rename": "ប្តូរឈ្មោះ",
     "voice.saveName": "រក្សាទុក",
     "voice.defaultBadge": "លំនាំដើម",
+    "voice.cachedBadge": "រក្សាទុករួច",
   },
 };

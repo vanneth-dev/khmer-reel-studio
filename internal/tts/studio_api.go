@@ -29,8 +29,11 @@ type VoiceCatalogItem struct {
 	VibeEn           string `json:"vibeEn"`
 	VibeKm           string `json:"vibeKm"`
 	Engine           string `json:"engine"` // "gemini" | "edge" | "desktop"
+	UsageLabelEn     string `json:"usageLabelEn"`
+	UsageLabelKm     string `json:"usageLabelKm"`
 	RecommendedModel string `json:"recommendedModel"`
 	PreviewTextKm    string `json:"previewTextKm"`
+	PreviewCached    bool   `json:"previewCached"`
 	BadgeColor       string `json:"badgeColor"`
 	IsDefault        bool   `json:"isDefault,omitempty"`
 }
@@ -368,12 +371,31 @@ func buildExampleScripts() []ExampleScriptItem {
 }
 
 func (h *Handler) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	voices := buildVoiceCatalog()
+	previewDir := filepath.Join(h.cfg.OutputDir, ".previews")
+	for i := range voices {
+		switch voices[i].Engine {
+		case "edge":
+			voices[i].UsageLabelEn = "Free · No API Key"
+			voices[i].UsageLabelKm = "ឥតគិតថ្លៃ · គ្មាន Key"
+		case "desktop":
+			voices[i].UsageLabelEn = "Gemini Web Session · No Key"
+			voices[i].UsageLabelKm = "គណនី Gemini · គ្មាន Key"
+		default:
+			voices[i].UsageLabelEn = "Gemini API Key"
+			voices[i].UsageLabelKm = "ប្រើ Gemini API Key"
+		}
+		cachePath := filepath.Join(previewDir, SanitizeBaseName(voices[i].ID)+".mp3")
+		if info, err := os.Stat(cachePath); err == nil && info.Size() > 512 {
+			voices[i].PreviewCached = true
+		}
+	}
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"defaultModel":   "gemini-3.8-flash-tts",
 		"defaultVoice":   "Charon",
 		"defaultSpeed":   1.0,
-		"voices":         buildVoiceCatalog(),
+		"voices":         voices,
 		"tonePresets":    buildTonePresets(),
 		"exampleScripts": buildExampleScripts(),
 	})
@@ -460,6 +482,7 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 	if !forceRefresh {
 		if info, err := os.Stat(cachePath); err == nil && info.Size() > 512 {
 			w.Header().Set("Content-Type", "audio/mpeg")
+			w.Header().Set("X-Preview-Cache", "hit")
 			w.Header().Set("Cache-Control", "public, max-age=86400")
 			http.ServeFile(w, r, cachePath)
 			return
@@ -472,7 +495,14 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	pcm, rate, _, _, err := h.synthesizePCMForVoice(r.Context(), matched.RecommendedModel, matched.ID, style, matched.PreviewTextKm, "")
 	if err != nil {
-		httpjson.Error(w, http.StatusServiceUnavailable, "Could not generate preview sample: "+err.Error())
+		hint := "Check GEMINI_API_KEY in Settings or try free native voices (Piseth / Sreymom)."
+		switch matched.Engine {
+		case "desktop":
+			hint = "Sign in to Gemini Auth (/gemini-auth) first, or pick a Gemini API / Free Native Khmer voice."
+		case "edge":
+			hint = "Check internet connection for Free Native Khmer Neural TTS."
+		}
+		httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Preview failed for %s: %v. %s", matched.Name, err, hint))
 		return
 	}
 
@@ -488,6 +518,7 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("X-Preview-Cache", "generated")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeFile(w, r, cachePath)
 }
