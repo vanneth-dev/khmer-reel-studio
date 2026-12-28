@@ -431,10 +431,19 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 
 	buildCmd := exec.CommandContext(ctx, goBin, "build", "-o", builtBin, "./cmd/server")
 	buildCmd.Dir = studioRoot
-	if strings.Contains(strings.ToLower(filepath.Base(exePath)), "desktop") {
+	lowerExePath := strings.ToLower(filepath.ToSlash(exePath))
+	isDesktopBin := strings.Contains(lowerExePath, "/desktop/") ||
+		strings.Contains(lowerExePath, "desktop") ||
+		strings.Contains(lowerExePath, ".app/contents/macos/")
+	if isDesktopBin {
 		desktopDir := filepath.Join(studioRoot, "desktop")
 		if _, sErr := os.Stat(filepath.Join(desktopDir, "go.mod")); sErr == nil {
-			buildCmd = exec.CommandContext(ctx, goBin, "build", "-tags", "desktop,production", "-o", builtBin, ".")
+			buildArgs := []string{"build", "-tags", "desktop,production"}
+			if runtime.GOOS == "windows" {
+				buildArgs = append(buildArgs, "-ldflags", "-H windowsgui")
+			}
+			buildArgs = append(buildArgs, "-o", builtBin, ".")
+			buildCmd = exec.CommandContext(ctx, goBin, buildArgs...)
 			buildCmd.Dir = desktopDir
 		}
 	}
