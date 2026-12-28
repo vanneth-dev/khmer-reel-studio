@@ -1,14 +1,103 @@
-﻿# Install Khmer Reel Studio as a native Windows Desktop App
-# Installs to %LOCALAPPDATA%\Programs\Khmer Reel Studio\
-# Registers Start Menu shortcut, Desktop shortcut, and Windows Installed Apps entry.
+# Complete Windows build & native Desktop App installer for Khmer Reel Studio.
+# Installs runtime deps (Python .venv + edge-tts, checks FFmpeg), builds frontend + Go server + Windows desktop .exe,
+# installs to %LOCALAPPDATA%\Programs\Khmer Reel Studio\, and registers Start Menu, Desktop shortcut & Installed Apps.
+
+param(
+    [switch]$SkipBuild,
+    [switch]$SkipDeps
+)
 
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $SourceExe = Join-Path $RepoRoot "desktop\build\bin\Khmer Reel Studio.exe"
-if (-not (Test-Path $SourceExe)) {
-    throw "Built binary not found at $SourceExe. Build the desktop app first."
+
+Write-Host "=== Khmer Reel Studio — Complete Windows Build & Install ==="
+
+if (-not $SkipDeps) {
+    Write-Host "[1/4] Checking runtime dependencies (FFmpeg, Python edge-tts)..."
+
+    $ffmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    $localFFmpeg = Join-Path $RepoRoot "studio\bin\ffmpeg.exe"
+    if (-not $ffmpegCmd -and -not (Test-Path $localFFmpeg)) {
+        Write-Host "  -> Note: FFmpeg not found in PATH. The app can auto-download it on first run, or install via: winget install Gyan.FFmpeg"
+    } else {
+        Write-Host "  -> FFmpeg: OK"
+    }
+
+    $venvPy = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+    $venvPip = Join-Path $RepoRoot ".venv\Scripts\pip.exe"
+    $sysPy = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $sysPy) { $sysPy = Get-Command py -ErrorAction SilentlyContinue }
+
+    if ($sysPy) {
+        if (-not (Test-Path $venvPy)) {
+            Write-Host "  -> Creating Python virtual environment (.venv)..."
+            if ($sysPy.Name -eq "py.exe") {
+                & py -3 -m venv (Join-Path $RepoRoot ".venv")
+            } else {
+                & $sysPy.Source -m venv (Join-Path $RepoRoot ".venv")
+            }
+        }
+        $hasEdge = $false
+        try {
+            & $venvPy -c "import edge_tts" 2>$null
+            if ($LASTEXITCODE -eq 0) { $hasEdge = $true }
+        } catch {}
+        if (-not $hasEdge) {
+            Write-Host "  -> Installing edge-tts in .venv (Free Native Khmer Neural TTS)..."
+            & $venvPip install --quiet --upgrade pip edge-tts
+        } else {
+            Write-Host "  -> Python .venv + edge-tts: OK"
+        }
+    } else {
+        Write-Host "  -> Warning: Python not found; Free Native Khmer edge-tts voices will be unavailable."
+    }
 }
+
+if (-not $SkipBuild) {
+    $npmCmd = Get-Command npm -ErrorAction SilentlyContinue
+    $frontendDir = Join-Path $RepoRoot "frontend"
+    if ($npmCmd -and (Test-Path $frontendDir)) {
+        Write-Host "[2/4] Building Studio Web UI..."
+        Push-Location $frontendDir
+        try {
+            if (-not (Test-Path (Join-Path $frontendDir "node_modules"))) {
+                & npm install --no-audit --no-fund
+            }
+            & npm run build
+        } finally {
+            Pop-Location
+        }
+    }
+
+    Write-Host "[3/4] Building Go server & Windows Desktop App..."
+    Push-Location $RepoRoot
+    try {
+        & go build -o (Join-Path $RepoRoot "gemini-tts-studio.exe") ./cmd/server
+    } finally {
+        Pop-Location
+    }
+
+    Push-Location (Join-Path $RepoRoot "desktop")
+    try {
+        $wailsCmd = Get-Command wails -ErrorAction SilentlyContinue
+        if ($wailsCmd) {
+            & wails build -clean -skipbindings -s -o "Khmer Reel Studio.exe"
+        } else {
+            New-Item -ItemType Directory -Path (Join-Path $RepoRoot "desktop\build\bin") -Force | Out-Null
+            & go build -tags "desktop,production" -ldflags "-H windowsgui -w -s" -o "build\bin\Khmer Reel Studio.exe" .
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+if (-not (Test-Path $SourceExe)) {
+    throw "Built binary not found at $SourceExe. Run without -SkipBuild to build it."
+}
+
+Write-Host "[4/4] Installing to %LOCALAPPDATA%\Programs\Khmer Reel Studio\..."
 
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Khmer Reel Studio"
 $InstalledExe = Join-Path $InstallDir "Khmer Reel Studio.exe"
