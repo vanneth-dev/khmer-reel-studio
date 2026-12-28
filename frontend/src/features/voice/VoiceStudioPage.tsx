@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   Loader2,
   Mic,
@@ -17,6 +18,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   User,
@@ -63,10 +65,60 @@ const SPEAKER_COLORS = [
   "bg-amber-50 text-amber-800 border-amber-200",
 ];
 
+const QUICK_VOICE_IDS = [
+  "Charon",
+  "km-KH-PisethNeural",
+  "km-KH-SreymomNeural",
+  "Kore",
+  "Puck",
+];
+
+function voiceBestFor(v: VoiceCatalogItem, lang: string): string {
+  const km = lang === "km";
+  switch (v.id) {
+    case "Charon":
+      return km ? "Reels ខ្មែរ · បច្ចេកវិទ្យា" : "Khmer Reels · Tech";
+    case "km-KH-PisethNeural":
+      return km ? "Reels ឥតគិតថ្លៃ · ពន្យល់" : "Free Reels · Explainer";
+    case "km-KH-SreymomNeural":
+      return km ? "ផ្សាយលក់ឥតគិតថ្លៃ · អប់រំ" : "Free Ads · Education";
+    case "Gemini-Desktop-Listen":
+      return km ? "សាកល្បងលឿន · គ្មាន Key" : "Quick Draft · No Key";
+    case "Kore":
+    case "Despina":
+    case "Pulcherrima":
+      return km ? "ផ្សាយផលិតផល · Review" : "Product Ads · Reviews";
+    case "Puck":
+    case "Fenrir":
+    case "Laomedeia":
+    case "Sadachbia":
+      return km ? "កំប្លែង · TikTok Hook" : "Comedy · TikTok Hooks";
+    case "Orus":
+    case "Rasalgethi":
+    case "Gacrux":
+      return km ? "ព័ត៌មាន · អាជីវកម្ម" : "News · Business";
+    case "Zephyr":
+    case "Iapetus":
+    case "Erinome":
+    case "Sadaltager":
+    case "Alnilam":
+      return km ? "បង្រៀន AI · មេរៀន" : "AI Tutorials · Lessons";
+    case "Aoede":
+    case "Leda":
+    case "Sulafat":
+    case "Callirrhoe":
+    case "Umbriel":
+    case "Achird":
+    case "Zubenelgenubi":
+      return km ? "Vlog · ផតខាស · និទានរឿង" : "Vlog · Podcast · Story";
+    default:
+      return km ? "ឯកសារ · សម្រង់សម្តី" : "Documentary · Quotes";
+  }
+}
+
 function estimateDurationSec(text: string, speed: number): number {
   const clean = text.trim();
   if (!clean) return 0;
-  // Khmer + English average ~13 chars/sec at 1.0x
   return Math.max(1, Math.round(clean.length / (13 * Math.max(0.5, speed))));
 }
 
@@ -81,6 +133,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   const [voices, setVoices] = useState<VoiceCatalogItem[]>([]);
   const [tonePresets, setTonePresets] = useState<TonePresetItem[]>([]);
   const [exampleScripts, setExampleScripts] = useState<ExampleScriptItem[]>([]);
+  const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
   const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female">("all");
   const [voiceSearch, setVoiceSearch] = useState("");
 
@@ -102,24 +155,21 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
     { speaker: "Sreymom", voice: "Kore", text: "" },
   ]);
 
-  // 1-click Voice Sample Preview audio + in-memory blob URL cache (never regenerates once saved)
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewBlobCacheRef = useRef<Record<string, string>>({});
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [copiedVoiceId, setCopiedVoiceId] = useState<string | null>(null);
 
-  // Generation & Active Track
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTrack, setActiveTrack] = useState<ActiveAudioTrack | null>(null);
 
-  // Saved Library search, rename & delete
   const [libraryQuery, setLibraryQuery] = useState("");
   const [renamingBase, setRenamingBase] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SafeDeleteTarget | null>(null);
 
-  // Load rich voice catalog from backend
   useEffect(() => {
     void getVoiceCatalog()
       .then((cat) => {
@@ -136,7 +186,6 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       .catch(() => null);
   }, []);
 
-  // Cleanup preview audio & cached object URLs on unmount
   useEffect(() => {
     const cache = previewBlobCacheRef.current;
     return () => {
@@ -149,6 +198,20 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       }
     };
   }, []);
+
+  const selectedVoice = useMemo(
+    () => voices.find((v) => v.id === selectedVoiceId) ?? voices[0] ?? null,
+    [voices, selectedVoiceId]
+  );
+
+  const quickVoices = useMemo(() => {
+    const byId = new Map(voices.map((v) => [v.id, v]));
+    const picks = QUICK_VOICE_IDS.map((id) => byId.get(id)).filter(Boolean) as VoiceCatalogItem[];
+    if (selectedVoice && !picks.some((p) => p.id === selectedVoice.id)) {
+      return [selectedVoice, ...picks.slice(0, 4)];
+    }
+    return picks;
+  }, [voices, selectedVoice]);
 
   const filteredVoices = useMemo(() => {
     const q = voiceSearch.trim().toLowerCase();
@@ -177,11 +240,10 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
     );
   }, [files, libraryQuery]);
 
-  const handleSelectVoice = (v: VoiceCatalogItem) => {
+  const handleSelectVoice = (v: VoiceCatalogItem, closeDrawer = false) => {
     setSelectedVoiceId(v.id);
-    if (v.recommendedModel) {
-      setModel(v.recommendedModel);
-    }
+    if (v.recommendedModel) setModel(v.recommendedModel);
+    if (closeDrawer) setVoiceDrawerOpen(false);
   };
 
   const handlePreviewVoice = async (e: React.MouseEvent, v: VoiceCatalogItem) => {
@@ -193,10 +255,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       setPreviewingId(null);
       return;
     }
-
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-    }
+    if (previewAudioRef.current) previewAudioRef.current.pause();
 
     setLoadingPreviewId(v.id);
     setPreviewingId(null);
@@ -211,7 +270,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
             const data = (await res.json()) as { error?: string };
             if (data?.error) detail = data.error;
           } catch {
-            // ignore non-JSON body
+            // ignore non-JSON
           }
           setError(detail);
           setLoadingPreviewId(null);
@@ -245,6 +304,22 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       setLoadingPreviewId(null);
       setPreviewingId(null);
       setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleCopyVoiceForAI = async (e: React.MouseEvent, v: VoiceCatalogItem) => {
+    e.stopPropagation();
+    const activeTone = tonePresets.find((tp) => tp.id === selectedToneId);
+    const tonePart = activeTone ? ` style="${activeTone.labelEn}"` : "";
+    const snippet = `voice=${v.id} model=${v.recommendedModel}${tonePart} speed=${speed.toFixed(1)}`;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedVoiceId(v.id);
+      setTimeout(() => {
+        setCopiedVoiceId((cur) => (cur === v.id ? null : cur));
+      }, 1500);
+    } catch {
+      // clipboard unavailable
     }
   };
 
@@ -285,10 +360,11 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   };
 
   const handleAddTurn = () => {
-    const nextSpeakerIdx = turns.length % 2 === 0 ? 0 : 1;
-    const defaultSpeaker = nextSpeakerIdx === 0 ? "Dara" : "Sreymom";
-    const defaultVoice = nextSpeakerIdx === 0 ? "Charon" : "Kore";
-    setTurns((prev) => [...prev, { speaker: defaultSpeaker, voice: defaultVoice, text: "" }]);
+    const isEven = turns.length % 2 === 0;
+    setTurns((prev) => [
+      ...prev,
+      { speaker: isEven ? "Dara" : "Sreymom", voice: isEven ? "Charon" : "Kore", text: "" },
+    ]);
   };
 
   const handleRemoveTurn = (idx: number) => {
@@ -303,8 +379,8 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
     if (mode === "single" && !text.trim()) {
       setError(
         lang === "km"
-          ? "សូមបញ្ចូលអត្ថបទ ឬចុចជ្រើសអត្ថបទគំរូជាមុនសិន។"
-          : "Please enter a script or click an example chip first."
+          ? "សូមបញ្ចូលអត្ថបទ ឬចុចអត្ថបទគំរូខាងលើជាមុនសិន។"
+          : "Enter a script or click one of the example chips above first."
       );
       return;
     }
@@ -312,7 +388,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       setError(
         lang === "km"
           ? "សូមបញ្ចូលអត្ថបទយ៉ាងហោចណាស់ ១ វេនសន្ទនា។"
-          : "Please enter text for at least one dialogue turn."
+          : "Enter text for at least one dialogue turn."
       );
       return;
     }
@@ -357,7 +433,10 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
         model: result.modelUsed,
         durationSec: result.durationSec,
         cues: result.cues ?? [],
-        script: mode === "single" ? text.trim() : turns.map((x) => `${x.speaker}: ${x.text}`).join("\n"),
+        script:
+          mode === "single"
+            ? text.trim()
+            : turns.map((x) => `${x.speaker}: ${x.text}`).join("\n"),
       });
       await onFilesChanged();
     } catch (err) {
@@ -422,12 +501,10 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   const handleDeleteSaved = (baseName: string) => {
     setDeleteTarget({
       scope: "local_video",
-      title: `Permanently delete local audio "${baseName}"?`,
+      title: `Delete saved voiceover "${baseName}"?`,
       itemName: `${baseName} (.mp3 / .wav / .srt / .vtt / .txt / .json)`,
-      consequences: [
-        "Permanently deletes this local audio take and its subtitle files from disk.",
-      ],
-      safeNotes: ["Already-published social media posts are NOT affected."],
+      consequences: ["Deletes this local audio take and its subtitle files from disk."],
+      safeNotes: ["Already-published social media posts are not affected."],
       onConfirm: async () => {
         await deleteAudioFile(baseName);
         if (activeTrack?.baseName === baseName) setActiveTrack(null);
@@ -449,17 +526,17 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header + Mode Switcher */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="h-9 w-9 rounded-[3px] bg-[#EEF2FF] border border-[#C7D2FE] flex items-center justify-center shrink-0 mt-0.5">
-            <Mic className="h-4.5 w-4.5 text-[#4F46E5]" />
+      {/* Quiet Studio Header + Mode Toggle */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-[3px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] flex items-center justify-center shrink-0">
+            <Mic className="h-4.5 w-4.5 text-[var(--studio-primary)]" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--studio-ink)] khmer-safe">
+            <h1 className="text-lg font-semibold tracking-tight text-[var(--studio-ink)] khmer-safe">
               {t("voice.title")}
             </h1>
-            <p className="text-[13px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+            <p className="text-xs text-[var(--studio-muted)] khmer-safe">
               {t("voice.subtitle")}
             </p>
           </div>
@@ -509,514 +586,445 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Main Creator Canvas */}
+        {/* Left: Script-First Studio Desk */}
         <form onSubmit={(e) => void handleGenerate(e)} className="xl:col-span-8 space-y-4">
-          {/* 1. Visual Voice Picker Cards (Single Mode) */}
-          {mode === "single" && (
-            <section className="studio-card p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-secondary)] khmer-safe">
-                  {t("voice.chooseVoice")} ({filteredVoices.length}/{voices.length})
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative">
-                    <Search className="h-3 w-3 text-[var(--studio-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={voiceSearch}
-                      onChange={(e) => setVoiceSearch(e.target.value)}
-                      placeholder={t("voice.searchVoices")}
-                      className="h-6 w-40 pl-6 pr-2 rounded-[2px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/60 text-[11px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] khmer-safe"
-                    />
-                  </div>
-                  <div className="inline-flex items-center gap-1">
-                    {(["all", "male", "female"] as const).map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => setGenderFilter(g)}
-                        className={`h-6 px-2.5 rounded-[2px] text-[11px] font-medium transition-colors khmer-safe ${
-                          genderFilter === g
-                            ? "bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] border border-[var(--studio-indigo-border)]"
-                            : "text-[var(--studio-muted)] hover:bg-[var(--studio-surface-subtle)]"
-                        }`}
-                      >
-                        {g === "all"
-                          ? t("voice.filterAll")
-                          : g === "male"
-                            ? t("voice.filterMale")
-                            : t("voice.filterFemale")}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
-                {filteredVoices.map((v) => {
-                  const selected = selectedVoiceId === v.id;
-                  const isPreviewing = previewingId === v.id;
-                  const isLoadingPrev = loadingPreviewId === v.id;
-                  return (
-                    <div
-                      key={v.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleSelectVoice(v)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          handleSelectVoice(v);
-                        }
-                      }}
-                      className={`rounded-[3px] border p-3 text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                        selected
-                          ? "border-[var(--studio-primary)] bg-[var(--studio-indigo-soft)]/60 ring-1 ring-[var(--studio-primary)]/20"
-                          : "border-[var(--studio-border)] bg-white hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-surface-subtle)]/50"
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-start justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className="h-2.5 w-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: v.badgeColor }}
-                            />
-                            <span className="text-xs font-semibold text-[var(--studio-ink)] truncate khmer-safe">
-                              {lang === "km" ? v.nameKm : v.name}
-                            </span>
-                          </div>
-                          {v.isDefault && (
-                            <span className="px-1.5 py-0.2 rounded-[2px] bg-emerald-50 border border-emerald-200 text-[9px] font-semibold text-emerald-700 shrink-0 khmer-safe">
-                              {t("voice.defaultBadge")}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                          <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-700 font-medium khmer-safe">
-                            {v.gender === "male" ? t("voice.genderMale") : t("voice.genderFemale")}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.2 rounded-[2px] font-medium khmer-safe ${
-                              v.engine === "edge"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : v.engine === "desktop"
-                                  ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                  : "bg-amber-50 text-amber-800 border border-amber-200"
-                            }`}
-                          >
-                            {lang === "km" ? v.usageLabelKm : v.usageLabelEn}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.2 rounded-[2px] font-semibold font-mono tabular-nums ${
-                              v.khmerScore >= 93
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : v.khmerScore >= 89
-                                  ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                  : "bg-amber-50 text-amber-800 border border-amber-200"
-                            }`}
-                          >
-                            {t("voice.khmerClarity")} {v.khmerScore}%
-                          </span>
-                          {v.previewCached && (
-                            <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-600 khmer-safe">
-                              ✓ {t("voice.cachedBadge")}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              v.khmerScore >= 93
-                                ? "bg-emerald-500"
-                                : v.khmerScore >= 89
-                                  ? "bg-indigo-500"
-                                  : "bg-amber-500"
-                            }`}
-                            style={{ width: `${Math.max(0, Math.min(100, v.khmerScore))}%` }}
-                          />
-                        </div>
-
-                        <p className="text-[11px] text-[var(--studio-muted)] line-clamp-2 khmer-safe">
-                          {lang === "km" ? v.vibeKm : v.vibeEn}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1 border-t border-[var(--studio-border)]/60">
-                        <span className="text-[10px] text-[var(--studio-muted)]">
-                          {v.languageTag}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => void handlePreviewVoice(e, v)}
-                          disabled={isLoadingPrev}
-                          className={`h-6 inline-flex items-center gap-1 px-2 rounded-[2px] text-[10px] font-medium transition-colors khmer-safe ${
-                            isPreviewing
-                              ? "bg-[var(--studio-primary)] text-white"
-                              : "bg-white border border-[var(--studio-border-strong)] text-[var(--studio-secondary)] hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)]"
-                          }`}
-                        >
-                          {isLoadingPrev ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : isPreviewing ? (
-                            <Pause className="h-3 w-3" />
-                          ) : (
-                            <Play className="h-3 w-3" />
-                          )}
-                          {isLoadingPrev
-                            ? t("voice.loadingPreview")
-                            : isPreviewing
-                              ? t("voice.stopPreview")
-                              : t("voice.preview")}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* 2. 1-Click Example Scripts + Script / Dialogue Editor */}
-          <section className="studio-card p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[var(--studio-secondary)] inline-flex items-center gap-1 mr-1 khmer-safe">
+          {/* Hero Script Canvas */}
+          <section className="studio-card overflow-hidden">
+            {/* 1-Click Sample Strip */}
+            <div className="px-4 py-2.5 bg-[var(--studio-surface-subtle)] border-b border-[var(--studio-border)] flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[var(--studio-muted)] inline-flex items-center gap-1 mr-1 khmer-safe">
                 <Sparkles className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-                {t("voice.examplesLabel")}:
+                {t("voice.examplesLabel")}
               </span>
               {exampleScripts.map((ex) => (
                 <button
                   key={ex.id}
                   type="button"
                   onClick={() => handleApplyExample(ex)}
-                  className="h-7 px-2.5 rounded-[2px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] hover:bg-[var(--studio-indigo-soft)] hover:border-[var(--studio-indigo-border)] hover:text-[var(--studio-indigo-ink)] text-[11px] font-medium text-[var(--studio-secondary)] transition-colors khmer-safe"
+                  className="h-6 px-2.5 rounded-[2px] border border-[var(--studio-border)] bg-white hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)] text-[11px] font-medium text-[var(--studio-secondary)] transition-colors khmer-safe"
                 >
                   {lang === "km" ? ex.labelKm : ex.labelEn}
                 </button>
               ))}
             </div>
 
-            {mode === "single" ? (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
-                    {t("voice.scriptLabel")}
-                  </label>
-                  <div className="flex items-center gap-2">
+            {/* Main Writing Area */}
+            <div className="p-4 space-y-4">
+              {mode === "single" ? (
+                <div className="space-y-2">
+                  <textarea
+                    rows={6}
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={t("voice.scriptPlaceholder")}
+                    className="w-full rounded-[3px] border border-[var(--studio-border)] focus:border-[var(--studio-primary)] bg-white p-3.5 text-[15px] text-[var(--studio-ink)] khmer-safe leading-relaxed placeholder:text-slate-400 resize-y"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-[var(--studio-muted)]">
                     <button
                       type="button"
-                      onClick={() => setText((prev) => (prev ? `${prev.trimEnd()} ... ` : "... "))}
-                      className="h-6 px-2 rounded-[2px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[10px] font-medium text-[var(--studio-secondary)] khmer-safe"
+                      onClick={() =>
+                        setText((prev) => (prev ? `${prev.trimEnd()} ... ` : "... "))
+                      }
+                      className="h-6 px-2 rounded-[2px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe"
                     >
                       {t("voice.insertPause")}
                     </button>
-                    <span className="text-[11px] font-mono text-[var(--studio-muted)] tabular-nums">
-                      {text.length} chars · ~{estSec}s
+                    <span className="tabular-nums">
+                      {text.length} chars ({estSec > 0 ? `~${estSec}s` : "0s"})
                     </span>
                   </div>
                 </div>
-                <textarea
-                  rows={5}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={t("voice.scriptPlaceholder")}
-                  className="w-full rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-3 text-sm text-[var(--studio-ink)] khmer-safe leading-relaxed placeholder:text-[var(--studio-muted)]"
-                />
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
-                    {t("voice.dialogueTurns")} ({turns.length})
-                  </span>
-                  <div className="flex items-center gap-3">
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-muted)] khmer-safe">
-                      <Clock className="h-3 w-3" />
-                      {t("voice.pauseBetween")}:
-                      <select
-                        value={pauseMs}
-                        onChange={(e) => setPauseMs(Number(e.target.value))}
-                        className="h-6 rounded-[2px] border border-[var(--studio-border)] bg-white px-1.5 text-[11px] text-[var(--studio-ink)]"
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                      {t("voice.dialogueTurns")} ({turns.length})
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-muted)] khmer-safe">
+                        <Clock className="h-3 w-3" />
+                        {t("voice.pauseBetween")}
+                        <select
+                          value={pauseMs}
+                          onChange={(e) => setPauseMs(Number(e.target.value))}
+                          className="h-6 rounded-[2px] border border-[var(--studio-border)] bg-white px-1.5 text-[11px] text-[var(--studio-ink)]"
+                        >
+                          <option value={180}>180ms</option>
+                          <option value={320}>320ms</option>
+                          <option value={500}>500ms</option>
+                          <option value={800}>800ms</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddTurn}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)] hover:bg-indigo-100 khmer-safe"
                       >
-                        <option value={180}>180ms</option>
-                        <option value={320}>320ms</option>
-                        <option value={500}>500ms</option>
-                        <option value={800}>800ms</option>
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleAddTurn}
-                      className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)] hover:bg-indigo-100 khmer-safe"
-                    >
-                      <Plus className="h-3 w-3" />
-                      {t("voice.addTurn")}
-                    </button>
+                        <Plus className="h-3 w-3" />
+                        {t("voice.addTurn")}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {turns.map((turn, idx) => {
+                      const colorClass = SPEAKER_COLORS[idx % SPEAKER_COLORS.length];
+                      return (
+                        <div
+                          key={idx}
+                          className="rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 p-2.5 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold ${colorClass}`}
+                              >
+                                #{idx + 1}
+                              </span>
+                              <input
+                                type="text"
+                                value={turn.speaker}
+                                onChange={(e) =>
+                                  handleUpdateTurn(idx, { speaker: e.target.value })
+                                }
+                                placeholder={t("voice.speakerLabel")}
+                                className="h-7 w-28 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs font-medium text-[var(--studio-ink)] khmer-safe"
+                              />
+                              <select
+                                value={turn.voice}
+                                onChange={(e) =>
+                                  handleUpdateTurn(idx, { voice: e.target.value })
+                                }
+                                className="h-7 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe"
+                              >
+                                {voices.map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    {lang === "km" ? v.nameKm : v.name} ({v.khmerScore}%)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleMoveTurn(idx, -1)}
+                                disabled={idx === 0}
+                                className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-white disabled:opacity-30"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleMoveTurn(idx, 1)}
+                                disabled={idx === turns.length - 1}
+                                className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-white disabled:opacity-30"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTurn(idx)}
+                                disabled={turns.length <= 1}
+                                className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={turn.text}
+                            onChange={(e) => handleUpdateTurn(idx, { text: e.target.value })}
+                            placeholder={t("voice.scriptPlaceholder")}
+                            className="w-full rounded-[2px] border border-[var(--studio-border-strong)] bg-white px-2.5 py-1.5 text-sm text-[var(--studio-ink)] khmer-safe leading-relaxed"
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
+              )}
 
-                <div className="space-y-2">
-                  {turns.map((turn, idx) => {
-                    const colorClass = SPEAKER_COLORS[idx % SPEAKER_COLORS.length];
-                    return (
-                      <div
-                        key={idx}
-                        className="rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 p-2.5 space-y-2"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold ${colorClass}`}>
-                              #{idx + 1}
-                            </span>
-                            <input
-                              type="text"
-                              value={turn.speaker}
-                              onChange={(e) => handleUpdateTurn(idx, { speaker: e.target.value })}
-                              placeholder={t("voice.speakerLabel")}
-                              className="h-7 w-28 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs font-medium text-[var(--studio-ink)] khmer-safe"
-                            />
-                            <select
-                              value={turn.voice}
-                              onChange={(e) => handleUpdateTurn(idx, { voice: e.target.value })}
-                              className="h-7 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe"
-                            >
-                              {voices.map((v) => (
-                                <option key={v.id} value={v.id}>
-                                  {lang === "km" ? v.nameKm : v.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleMoveTurn(idx, -1)}
-                              disabled={idx === 0}
-                              className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-white disabled:opacity-30"
-                              title="Move up"
-                            >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleMoveTurn(idx, 1)}
-                              disabled={idx === turns.length - 1}
-                              className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-white disabled:opacity-30"
-                              title="Move down"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveTurn(idx)}
-                              disabled={turns.length <= 1}
-                              className="p-1 rounded-[2px] text-[var(--studio-muted)] hover:bg-red-50 hover:text-red-600 disabled:opacity-30"
-                              title="Remove turn"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+              {/* Compact Voice Selector Row (Single Mode — Zero Wall of Cards!) */}
+              {mode === "single" && selectedVoice && (
+                <div className="space-y-2.5 pt-2 border-t border-[var(--studio-border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/70 px-3 py-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="h-3 w-3 rounded-full shrink-0"
+                        style={{ backgroundColor: selectedVoice.badgeColor }}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                            {lang === "km" ? selectedVoice.nameKm : selectedVoice.name}
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded-[2px] bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700 tabular-nums">
+                            {t("voice.khmerClarity")} {selectedVoice.khmerScore}%
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded-[2px] bg-white border border-[var(--studio-border)] text-[10px] text-[var(--studio-secondary)] khmer-safe">
+                            {lang === "km" ? selectedVoice.usageLabelKm : selectedVoice.usageLabelEn}
+                          </span>
                         </div>
-                        <textarea
-                          rows={2}
-                          value={turn.text}
-                          onChange={(e) => handleUpdateTurn(idx, { text: e.target.value })}
-                          placeholder={t("voice.scriptPlaceholder")}
-                          className="w-full rounded-[2px] border border-[var(--studio-border-strong)] bg-white px-2.5 py-1.5 text-xs text-[var(--studio-ink)] khmer-safe leading-relaxed"
-                        />
+                        <p className="text-[11px] text-[var(--studio-muted)] truncate khmer-safe">
+                          {lang === "km" ? selectedVoice.vibeKm : selectedVoice.vibeEn}
+                        </p>
                       </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => void handleCopyVoiceForAI(e, selectedVoice)}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] border border-[var(--studio-border-strong)] bg-white hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)] text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe"
+                        title="Copy voice keyword for AI Agent / khmer-video skill"
+                      >
+                        {copiedVoiceId === selectedVoice.id ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedVoiceId === selectedVoice.id ? t("voice.copiedAI") : t("voice.copyForAI")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => void handlePreviewVoice(e, selectedVoice)}
+                        disabled={loadingPreviewId === selectedVoice.id}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] border border-[var(--studio-border-strong)] bg-white hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)] text-[11px] font-medium text-[var(--studio-ink)] khmer-safe"
+                      >
+                        {loadingPreviewId === selectedVoice.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : previewingId === selectedVoice.id ? (
+                          <Pause className="h-3 w-3" />
+                        ) : (
+                          <Play className="h-3 w-3" />
+                        )}
+                        {previewingId === selectedVoice.id ? t("voice.stopPreview") : t("voice.preview")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVoiceDrawerOpen(true)}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)] hover:bg-indigo-100 khmer-safe"
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        {t("voice.changeVoice")}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick-Pick Favorite Voice Pills */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[var(--studio-muted)] mr-0.5 khmer-safe">
+                      {t("voice.quickVoices")}:
+                    </span>
+                    {quickVoices.map((v) => {
+                      const active = selectedVoiceId === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => handleSelectVoice(v)}
+                          className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[2px] border text-[11px] font-medium transition-colors khmer-safe ${
+                            active
+                              ? "border-[var(--studio-primary)] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)]"
+                              : "border-[var(--studio-border)] bg-white text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: v.badgeColor }}
+                          />
+                          <span>{lang === "km" ? v.nameKm.split(" ")[0] : v.id === "km-KH-PisethNeural" ? "Piseth" : v.id === "km-KH-SreymomNeural" ? "Sreymom" : v.id}</span>
+                          <span className="text-[10px] opacity-75 tabular-nums">{v.khmerScore}%</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Tone Pills */}
+              <div className="space-y-2 pt-2 border-t border-[var(--studio-border)]">
+                <span className="text-xs font-medium text-[var(--studio-secondary)] block khmer-safe">
+                  {t("voice.toneLabel")}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {tonePresets.map((tone) => {
+                    const active = selectedToneId === tone.id;
+                    return (
+                      <button
+                        key={tone.id}
+                        type="button"
+                        onClick={() => handleSelectTone(tone)}
+                        title={lang === "km" ? tone.vibeKm : tone.vibeEn}
+                        className={`h-7 px-2.5 rounded-[2px] border text-xs font-medium transition-colors khmer-safe ${
+                          active
+                            ? "border-[var(--studio-primary)] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)]"
+                            : "border-[var(--studio-border)] bg-white text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                        }`}
+                      >
+                        {lang === "km" ? tone.labelKm : tone.labelEn}
+                      </button>
                     );
                   })}
                 </div>
               </div>
-            )}
-          </section>
 
-          {/* 3. Emotion / Tone Presets & Simple Controls */}
-          <section className="studio-card p-4 space-y-3.5">
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-secondary)] block khmer-safe">
-                {t("voice.toneLabel")}
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {tonePresets.map((tone) => {
-                  const active = selectedToneId === tone.id;
-                  return (
-                    <button
-                      key={tone.id}
-                      type="button"
-                      onClick={() => handleSelectTone(tone)}
-                      title={lang === "km" ? tone.vibeKm : tone.vibeEn}
-                      className={`h-8 px-3 rounded-[3px] border text-xs font-medium transition-colors khmer-safe ${
-                        active
-                          ? "border-[var(--studio-primary)] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)]"
-                          : "border-[var(--studio-border)] bg-white text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
-                      }`}
-                    >
-                      {lang === "km" ? tone.labelKm : tone.labelEn}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <label className="space-y-1">
-                <span className="text-[11px] font-medium text-[var(--studio-secondary)] flex items-center justify-between khmer-safe">
-                  <span>{t("voice.speedLabel")}</span>
-                  <span className="font-mono text-[var(--studio-ink)]">{speed.toFixed(2)}×</span>
-                </span>
-                <input
-                  type="range"
-                  min={0.75}
-                  max={1.5}
-                  step={0.05}
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-full accent-[var(--studio-primary)]"
-                />
-              </label>
-
-              <div className="space-y-1">
-                <span className="text-[11px] font-medium text-[var(--studio-secondary)] block khmer-safe">
-                  {t("voice.sfxLabel")}
-                </span>
-                <div className="inline-flex w-full rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-0.5">
-                  {(["off", "subtle", "normal"] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setSfxLevel(lvl)}
-                      className={`flex-1 h-6 rounded-[2px] text-[11px] font-medium transition-colors khmer-safe ${
-                        sfxLevel === lvl
-                          ? "bg-[var(--studio-primary)] text-white"
-                          : "text-[var(--studio-secondary)]"
-                      }`}
-                    >
-                      {lvl === "off"
-                        ? t("voice.sfxOff")
-                        : lvl === "subtle"
-                          ? t("voice.sfxSubtle")
-                          : t("voice.sfxNormal")}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="space-y-1">
-                <span className="text-[11px] font-medium text-[var(--studio-secondary)] block khmer-safe">
-                  {t("voice.filenameLabel")}
-                </span>
-                <input
-                  type="text"
-                  value={filename}
-                  onChange={(e) => setFilename(e.target.value)}
-                  className="w-full h-7 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
-                />
-              </label>
-            </div>
-
-            {/* Expandable Customize Voice Instructions (tucked away for non-tech users) */}
-            <div className="pt-1 border-t border-[var(--studio-border)]">
-              <button
-                type="button"
-                onClick={() => setShowAdvanced((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-ink)] khmer-safe"
-              >
-                {showAdvanced ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-                {showAdvanced ? t("voice.hideInstructions") : t("voice.customizeInstructions")}
-              </button>
-
-              {showAdvanced && (
-                <div className="mt-3 space-y-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] p-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
-                        TTS Engine / Model
+              {/* Clean Footer Action Bar: Speed + SFX + Filename + Primary Generate Button */}
+              <div className="flex flex-wrap items-end justify-between gap-3 pt-3 border-t border-[var(--studio-border)]">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-[var(--studio-muted)] flex items-center gap-2 khmer-safe">
+                      <span>{t("voice.speedLabel")}</span>
+                      <span className="font-semibold text-[var(--studio-ink)] tabular-nums">
+                        {speed.toFixed(2)}×
                       </span>
-                      <select
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        className="w-full h-8 px-2 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
-                      >
-                        {(config?.models ?? []).map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
-                        Optional Gemini API Key Override
-                      </span>
-                      <input
-                        type="password"
-                        value={apiKeyOverride}
-                        onChange={(e) => setApiKeyOverride(e.target.value)}
-                        placeholder="Uses .env key automatically if blank"
-                        className="w-full h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs font-mono text-[var(--studio-ink)]"
-                      />
-                    </label>
-                  </div>
-                  <label className="space-y-1 block">
-                    <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
-                      Voice Style Prompt
                     </span>
-                    <textarea
-                      rows={3}
-                      value={customStyle}
-                      onChange={(e) => setCustomStyle(e.target.value)}
-                      className="w-full rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-2 text-xs text-[var(--studio-secondary)] khmer-safe"
+                    <input
+                      type="range"
+                      min={0.75}
+                      max={1.5}
+                      step={0.05}
+                      value={speed}
+                      onChange={(e) => setSpeed(Number(e.target.value))}
+                      className="w-28 accent-[var(--studio-primary)]"
+                    />
+                  </label>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-[var(--studio-muted)] block khmer-safe">
+                      {t("voice.sfxLabel")}
+                    </span>
+                    <div className="inline-flex rounded-[2px] border border-[var(--studio-border-strong)] bg-white p-0.5">
+                      {(["off", "subtle", "normal"] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setSfxLevel(lvl)}
+                          className={`h-6 px-2 rounded-[2px] text-[11px] font-medium transition-colors khmer-safe ${
+                            sfxLevel === lvl
+                              ? "bg-[var(--studio-primary)] text-white"
+                              : "text-[var(--studio-secondary)]"
+                          }`}
+                        >
+                          {lvl === "off"
+                            ? t("voice.sfxOff")
+                            : lvl === "subtle"
+                              ? t("voice.sfxSubtle")
+                              : t("voice.sfxNormal")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-[var(--studio-muted)] block khmer-safe">
+                      {t("voice.filenameLabel")}
+                    </span>
+                    <input
+                      type="text"
+                      value={filename}
+                      onChange={(e) => setFilename(e.target.value)}
+                      className="h-7 w-40 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
                     />
                   </label>
                 </div>
-              )}
-            </div>
 
-            <div className="flex items-center justify-end pt-1">
-              <button
-                type="submit"
-                disabled={busy}
-                className="h-9 inline-flex items-center gap-2 px-5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-50 khmer-safe"
-              >
-                {busy ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t("voice.generating")}
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-4 w-4" />
-                    {mode === "dialogue" ? t("voice.generateDialogueBtn") : t("voice.generateBtn")}
-                  </>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="h-9 inline-flex items-center gap-2 px-5 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-semibold transition-colors disabled:opacity-50 khmer-safe"
+                >
+                  {busy ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t("voice.generating")}
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-4 w-4" />
+                      {mode === "dialogue" ? t("voice.generateDialogueBtn") : t("voice.generateBtn")}
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Tucked-Away Advanced Drawer */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] text-[var(--studio-muted)] hover:text-[var(--studio-ink)] khmer-safe"
+                >
+                  {showAdvanced ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  {showAdvanced ? t("voice.hideInstructions") : t("voice.customizeInstructions")}
+                </button>
+
+                {showAdvanced && (
+                  <div className="mt-2.5 space-y-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] p-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                          TTS Engine
+                        </span>
+                        <select
+                          value={model}
+                          onChange={(e) => setModel(e.target.value)}
+                          className="w-full h-8 px-2 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
+                        >
+                          {(config?.models ?? []).map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                          Optional Gemini API Key Override
+                        </span>
+                        <input
+                          type="password"
+                          value={apiKeyOverride}
+                          onChange={(e) => setApiKeyOverride(e.target.value)}
+                          placeholder="Uses .env key automatically if blank"
+                          className="w-full h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
+                        />
+                      </label>
+                    </div>
+                    <label className="space-y-1 block">
+                      <span className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                        Custom Voice Style Prompt
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={customStyle}
+                        onChange={(e) => setCustomStyle(e.target.value)}
+                        className="w-full rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-2 text-xs text-[var(--studio-secondary)] khmer-safe"
+                      />
+                    </label>
+                  </div>
                 )}
-              </button>
+              </div>
             </div>
           </section>
 
-          {/* 4. Live Waveform Player + Synced Captions + Multi-Format Exports */}
+          {/* Waveform Player + Synced Khmer Captions */}
           {activeTrack && (
             <WaveformPlayer track={activeTrack} onUseInVideo={handleUseInVideo} />
           )}
         </form>
 
-        {/* Right Sidebar: Saved Voiceovers Library */}
+        {/* Right: Quiet Saved Takes Library */}
         <aside className="xl:col-span-4 studio-card overflow-hidden xl:sticky xl:top-16">
           <div className="px-4 py-3 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-secondary)] khmer-safe">
-              {t("voice.savedLibrary")}
+            <h2 className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+              {t("voice.savedLibrary")} ({files.length})
             </h2>
-            <span className="text-[11px] font-mono text-[var(--studio-muted)] tabular-nums">
-              {files.length}
-            </span>
           </div>
 
           <div className="p-2.5 border-b border-[var(--studio-border)] bg-white">
@@ -1027,7 +1035,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                 value={libraryQuery}
                 onChange={(e) => setLibraryQuery(e.target.value)}
                 placeholder={t("voice.searchSaved")}
-                className="w-full h-8 pl-8 pr-2.5 rounded-[2px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/60 text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] khmer-safe"
+                className="w-full h-8 pl-8 pr-2.5 rounded-[2px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] khmer-safe"
               />
             </div>
           </div>
@@ -1037,7 +1045,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
               {t("voice.noSaved")}
             </div>
           ) : (
-            <div className="divide-y divide-[var(--studio-border)] max-h-[640px] overflow-y-auto">
+            <div className="divide-y divide-[var(--studio-border)] max-h-[620px] overflow-y-auto">
               {filteredLibrary.map((item) => {
                 const isActive = activeTrack?.baseName === item.baseName;
                 const isRenaming = renamingBase === item.baseName;
@@ -1062,13 +1070,13 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                                 if (e.key === "Enter") void handleSaveRename(item.baseName);
                                 if (e.key === "Escape") setRenamingBase(null);
                               }}
-                              className="h-6 flex-1 min-w-0 px-1.5 rounded-[2px] border border-[var(--studio-primary)] bg-white text-xs font-mono"
+                              className="h-6 flex-1 min-w-0 px-1.5 rounded-[2px] border border-[var(--studio-primary)] bg-white text-xs"
                               autoFocus
                             />
                             <button
                               type="button"
                               onClick={() => void handleSaveRename(item.baseName)}
-                              className="h-6 px-1.5 rounded-[2px] bg-[var(--studio-primary)] text-white text-[10px]"
+                              className="h-6 px-1.5 rounded-[2px] bg-[var(--studio-primary)] text-white"
                             >
                               <Check className="h-3 w-3" />
                             </button>
@@ -1078,24 +1086,16 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                             {item.baseName}
                           </div>
                         )}
-
                         <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-[var(--studio-muted)]">
                           {item.voice && (
                             <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-700 font-medium truncate max-w-[140px]">
                               {item.voice}
                             </span>
                           )}
-                          {item.mode === "dialogue" && (
-                            <span className="px-1.5 py-0.2 rounded-[2px] bg-indigo-50 text-indigo-700 font-medium">
-                              Dialogue
-                            </span>
-                          )}
                           {typeof item.durationSec === "number" && item.durationSec > 0 && (
-                            <span className="font-mono">{item.durationSec.toFixed(1)}s</span>
+                            <span className="tabular-nums">{item.durationSec.toFixed(1)}s</span>
                           )}
-                          {item.modTime && <span className="font-mono">{item.modTime}</span>}
                         </div>
-
                         {item.script && (
                           <p className="text-[11px] text-[var(--studio-muted)] line-clamp-1 mt-1 khmer-safe">
                             {item.script}
@@ -1113,7 +1113,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
@@ -1129,7 +1129,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                             setRenamingBase(item.baseName);
                             setRenameValue(item.baseName);
                           }}
-                          className="h-6 inline-flex items-center gap-1 px-1.5 rounded-[2px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[10px] text-[var(--studio-secondary)]"
+                          className="h-6 px-1.5 rounded-[2px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-secondary)]"
                           title={t("voice.rename")}
                         >
                           <Pencil className="h-2.5 w-2.5" />
@@ -1139,14 +1139,12 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                             href={audioAssetUrl(item.mp3File, true)}
                             download={item.mp3File}
                             className="h-6 inline-flex items-center gap-0.5 px-1.5 rounded-[2px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[10px] text-[var(--studio-secondary)]"
-                            title="Download MP3"
                           >
                             <Download className="h-2.5 w-2.5" />
                             MP3
                           </a>
                         )}
                       </div>
-
                       <button
                         type="button"
                         onClick={() => handleDeleteSaved(item.baseName)}
@@ -1163,6 +1161,199 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
           )}
         </aside>
       </div>
+
+      {/* Slide-Over Modal: All 33 Voices Picker */}
+      {voiceDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+          onClick={() => setVoiceDrawerOpen(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[82vh] bg-white rounded-[4px] border border-[var(--studio-border-strong)] shadow-xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-[var(--studio-ink)] khmer-safe">
+                  {t("voice.allVoicesTitle")} ({filteredVoices.length}/{voices.length})
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-[var(--studio-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={voiceSearch}
+                    onChange={(e) => setVoiceSearch(e.target.value)}
+                    placeholder={t("voice.searchVoices")}
+                    className="h-7 w-44 pl-7 pr-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe"
+                  />
+                </div>
+                <div className="inline-flex items-center gap-1">
+                  {(["all", "male", "female"] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setGenderFilter(g)}
+                      className={`h-7 px-2.5 rounded-[2px] text-xs font-medium khmer-safe ${
+                        genderFilter === g
+                          ? "bg-[var(--studio-primary)] text-white"
+                          : "bg-white border border-[var(--studio-border)] text-[var(--studio-secondary)]"
+                      }`}
+                    >
+                      {g === "all"
+                        ? t("voice.filterAll")
+                        : g === "male"
+                          ? t("voice.filterMale")
+                          : t("voice.filterFemale")}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVoiceDrawerOpen(false)}
+                  className="h-7 px-2.5 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs font-medium text-[var(--studio-ink)] khmer-safe"
+                >
+                  {t("voice.close")}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {filteredVoices.map((v) => {
+                const selected = selectedVoiceId === v.id;
+                const isPreviewing = previewingId === v.id;
+                const isLoadingPrev = loadingPreviewId === v.id;
+                return (
+                  <div
+                    key={v.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleSelectVoice(v, true)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelectVoice(v, true);
+                      }
+                    }}
+                    className={`rounded-[3px] border p-3 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                      selected
+                        ? "border-[var(--studio-primary)] bg-[var(--studio-indigo-soft)]/60"
+                        : "border-[var(--studio-border)] bg-white hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-surface-subtle)]/50"
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: v.badgeColor }}
+                          />
+                          <span className="text-xs font-semibold text-[var(--studio-ink)] truncate khmer-safe">
+                            {lang === "km" ? v.nameKm : v.name}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-[2px] text-[10px] font-semibold tabular-nums shrink-0 ${
+                            v.khmerScore >= 93
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : v.khmerScore >= 89
+                                ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                : "bg-amber-50 text-amber-800 border border-amber-200"
+                          }`}
+                        >
+                          {t("voice.khmerClarity")} {v.khmerScore}%
+                        </span>
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            v.khmerScore >= 93
+                              ? "bg-emerald-500"
+                              : v.khmerScore >= 89
+                                ? "bg-indigo-500"
+                                : "bg-amber-500"
+                          }`}
+                          style={{ width: `${Math.max(0, Math.min(100, v.khmerScore))}%` }}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                        <span className="px-1.5 py-0.2 rounded-[2px] bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium khmer-safe">
+                          {voiceBestFor(v, lang)}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-700 khmer-safe">
+                          {v.gender === "male" ? t("voice.genderMale") : t("voice.genderFemale")}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-[2px] font-medium khmer-safe ${
+                            v.engine === "edge"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : v.engine === "desktop"
+                                ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                : "bg-amber-50 text-amber-800 border border-amber-200"
+                          }`}
+                        >
+                          {lang === "km" ? v.usageLabelKm : v.usageLabelEn}
+                        </span>
+                        {v.previewCached && (
+                          <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-600 khmer-safe">
+                            ✓ {t("voice.cachedBadge")}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-[11px] text-[var(--studio-muted)] line-clamp-2 khmer-safe">
+                        {lang === "km" ? v.vibeKm : v.vibeEn}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[var(--studio-border)]/60">
+                      <button
+                        type="button"
+                        onClick={(e) => void handleCopyVoiceForAI(e, v)}
+                        className="h-6 inline-flex items-center gap-1 px-2 rounded-[2px] bg-white border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-secondary)] hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)] khmer-safe"
+                        title={`voice=${v.id} model=${v.recommendedModel}`}
+                      >
+                        {copiedVoiceId === v.id ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedVoiceId === v.id ? t("voice.copiedAI") : t("voice.copyForAI")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => void handlePreviewVoice(e, v)}
+                        disabled={isLoadingPrev}
+                        className={`h-6 inline-flex items-center gap-1 px-2 rounded-[2px] text-[10px] font-medium khmer-safe ${
+                          isPreviewing
+                            ? "bg-[var(--studio-primary)] text-white"
+                            : "bg-white border border-[var(--studio-border-strong)] text-[var(--studio-secondary)] hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)]"
+                        }`}
+                      >
+                        {isLoadingPrev ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : isPreviewing ? (
+                          <Pause className="h-3 w-3" />
+                        ) : (
+                          <Play className="h-3 w-3" />
+                        )}
+                        {isLoadingPrev
+                          ? t("voice.loadingPreview")
+                          : isPreviewing
+                            ? t("voice.stopPreview")
+                            : t("voice.preview")}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       <SafeDeleteModal
         target={deleteTarget}

@@ -150,11 +150,12 @@ func buildVoiceCatalog() []VoiceCatalogItem {
 		if d.gender == "female" {
 			previewKm = fmt.Sprintf("សួស្តីចាស! នេះគឺជាសំឡេង %s និយាយភាសាខ្មែរធម្មជាតិសម្រាប់ Khmer Reel Studio។", d.id)
 		}
-		if d.id == "km-KH-PisethNeural" {
+		switch d.id {
+		case "km-KH-PisethNeural":
 			previewKm = "សួស្តីអ្នកទាំងអស់គ្នា! ខ្ញុំឈ្មោះពិសិដ្ឋ ជាសំឡេងខ្មែរធម្មជាតិឥតគិតថ្លៃ។"
-		} else if d.id == "km-KH-SreymomNeural" {
+		case "km-KH-SreymomNeural":
 			previewKm = "សួស្តីចាស! ខ្ញុំឈ្មោះស្រីមុំ រីករាយដែលបានជួយអានអត្ថបទវីដេអូរបស់អ្នក។"
-		} else if d.id == config.DesktopTTSVoice {
+		case config.DesktopTTSVoice:
 			previewKm = "សួស្តីបងប្អូន! នេះគឺជាសំឡេងពីគណនី Gemini ផ្ទាល់របស់អ្នក។"
 		}
 		out = append(out, VoiceCatalogItem{
