@@ -1968,25 +1968,65 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 			const proto = editor.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
 			const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
 			if (setter) setter.call(editor, text); else editor.value = text;
+			editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
+			editor.dispatchEvent(new Event('change', { bubbles: true }));
 		} else {
-			editor.innerText = text;
-		}
-		editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: text }));
-		editor.dispatchEvent(new Event('change', { bubbles: true }));
-		setTimeout(() => {
-			const sendBtn = deepQueryAll('button[aria-label*="Send" i], button[aria-label*="Submit" i], button.send-button, button[data-test-id="send-button"]').find((b) => isVisible(b) && !b.disabled);
-			if (sendBtn) {
-				sendBtn.click();
-			} else {
-				editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+			try {
+				const sel = window.getSelection();
+				const range = document.createRange();
+				range.selectNodeContents(editor);
+				sel.removeAllRanges();
+				sel.addRange(range);
+				document.execCommand('insertText', false, text);
+			} catch (e) {}
+			if (!(editor.innerText || '').trim()) {
+				editor.textContent = text;
+				editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
 			}
-		}, 350);
-		return "SENT";
+			editor.dispatchEvent(new Event('change', { bubbles: true }));
+		}
+		return "TYPED";
 	})()`, string(promptJSON))
 
-	sentRes, err := cdp.EvalString(ctx, submitJS)
-	if err != nil || sentRes != "SENT" {
-		return "", fmt.Errorf("failed to submit prompt to Gemini Tasks (%s %v)", sentRes, err)
+	typedRes, err := cdp.EvalString(ctx, submitJS)
+	if err != nil || typedRes != "TYPED" {
+		return "", fmt.Errorf("failed to type prompt into Gemini Web (%s %v)", typedRes, err)
+	}
+
+	clickSendJS := `(() => {` + deepQueryAllJS + `
+		const isVisible = (el) => {
+			if (!el) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+		const sendBtn = deepQueryAll(
+			'button[aria-label*="Send" i], button[aria-label*="Submit" i], button.send-button, button[data-test-id="send-button"], .send-button-container button'
+		).find((b) => isVisible(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+		if (sendBtn) {
+			sendBtn.click();
+			return "CLICKED";
+		}
+		const editor = deepQueryAll('rich-textarea .ql-editor, div[role="textbox"], textarea').find((el) => isVisible(el));
+		if (editor) {
+			editor.focus();
+			editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+			editor.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+			return "ENTER";
+		}
+		return "NO_SEND";
+	})()`
+
+	sentOK := false
+	for attempt := 0; attempt < 4; attempt++ {
+		time.Sleep(450 * time.Millisecond)
+		res, _ := cdp.EvalString(ctx, clickSendJS)
+		if res == "CLICKED" || res == "ENTER" {
+			sentOK = true
+			break
+		}
+	}
+	if !sentOK {
+		return "", fmt.Errorf("failed to click Send button on Gemini Web")
 	}
 
 	var lastText string
