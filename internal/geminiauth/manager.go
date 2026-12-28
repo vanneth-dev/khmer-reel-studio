@@ -628,13 +628,20 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 		return nil, err
 	}
 	profileDir := m.ensureProfileDir(acc)
+	if absDir, absErr := filepath.Abs(profileDir); absErr == nil {
+		profileDir = absDir
+		acc.ProfileDir = absDir
+	}
 	_ = m.db.UpsertGeminiAuthAccount(*acc)
 
 	requestedProfile := ""
 	if len(chromeProfile) > 0 {
 		requestedProfile = strings.TrimSpace(chromeProfile[0])
 	}
-	chosenChrome := resolveRequestedChromeProfile(requestedProfile, DiscoverChromeProfiles())
+	var chosenChrome *ChromeProfile
+	if runtime.GOOS != "windows" || (requestedProfile != "" && !strings.EqualFold(requestedProfile, "auto")) {
+		chosenChrome = resolveRequestedChromeProfile(requestedProfile, DiscoverChromeProfiles())
+	}
 
 	m.CancelLogin(id)
 	port, err := allocateFreePort()
@@ -685,7 +692,11 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 			saveProfileDirName(profileDir, "")
 			saveChromeProfileSource(filepath.Join(m.authRoot, id), nil)
 		}
-		args = append(args, "--app="+geminiAppURL)
+		if runtime.GOOS == "windows" {
+			args = append(args, "--new-window", geminiAppURL)
+		} else {
+			args = append(args, "--app="+geminiAppURL)
+		}
 
 		cmd := exec.CommandContext(ctx, browserPath, args...)
 		if err := cmd.Start(); err != nil {

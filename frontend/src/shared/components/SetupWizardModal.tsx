@@ -472,13 +472,13 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                   <div>
                     <h3 className="text-[13px] font-semibold text-slate-900 khmer-safe">
                       {lang === "km"
-                        ? "ភ្ជាប់គណនី Gemini ដោយ ១ ចុច (ណែនាំ)"
-                        : "1-Click Gemini Sign-In (Recommended)"}
+                        ? "ភ្ជាប់គណនី Google Gemini (ណែនាំ)"
+                        : "Sign in with Google Gemini (Recommended)"}
                     </h3>
                     <p className="text-[12px] text-slate-500 khmer-safe">
                       {lang === "km"
-                        ? "មិនបាច់ប្រើ API Key ឬ Docker ទេ — ចូលដោយគណនី Google ផ្ទាល់របស់អ្នក។"
-                        : "No API key or Docker needed — sign in directly with your Google account."}
+                        ? "ចូលដោយគណនី Google ផ្ទាល់របស់អ្នក — មិនបាច់ប្រើ API Key ទេ។"
+                        : "Sign in directly with your Google account — no API key required."}
                     </p>
                   </div>
                   <span
@@ -500,16 +500,22 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleOneClickSignIn()}
-                    disabled={signingIn}
+                    disabled={signingIn || Boolean(activeLoginAccountId)}
                     className="inline-flex items-center gap-1.5 bg-[#4F46E5] px-3.5 py-2 text-[12px] font-medium text-white hover:bg-indigo-700 disabled:opacity-60 rounded-[2px]"
                   >
-                    {signingIn ? (
+                    {signingIn || activeLoginAccountId ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <ExternalLink className="h-3.5 w-3.5" />
                     )}
                     <span className="khmer-safe">
-                      {lang === "km" ? "ចូល Gemini ដោយ ១ ចុច" : "1-Click Sign In"}
+                      {activeLoginAccountId
+                        ? lang === "km"
+                          ? "កំពុងរង់ចាំការចូលគណនីក្នុង Chrome..."
+                          : "Waiting for Chrome sign-in..."
+                        : lang === "km"
+                          ? "ចូលគណនី Gemini"
+                          : "Sign In with Gemini"}
                     </span>
                   </button>
                   <button
@@ -526,6 +532,13 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
                     <span className="khmer-safe">{t("wizard.testConnection")}</span>
                   </button>
                 </div>
+                {activeLoginAccountId && (
+                  <p className="text-[12px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-[2px] px-3 py-2 khmer-safe">
+                    {lang === "km"
+                      ? "ផ្ទាំង Chrome បានបើកហើយ — សូមចូលគណនី Google របស់អ្នកក្នុងផ្ទាំងនោះ ហើយវានឹងភ្ជាប់ដោយស្វ័យប្រវត្តិ។"
+                      : "Chrome sign-in window opened — finish signing into your Google account in the browser window and this screen will connect automatically."}
+                  </p>
+                )}
               </div>
 
               <div className="rounded-[3px] border border-slate-200 p-4 space-y-2.5 bg-slate-50/60">
