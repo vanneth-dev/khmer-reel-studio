@@ -18,15 +18,17 @@ import (
 )
 
 type GenerateRequest struct {
-	Filename  string  `json:"filename"`
-	Model     string  `json:"model"`
-	Voice     string  `json:"voice"`
-	Style     string  `json:"style"`
-	Text      string  `json:"text"`
-	Speed     float64 `json:"speed"`
-	EnableSFX bool    `json:"enableSfx"`
-	SFXLevel  string  `json:"sfxLevel"`
-	APIKey    string  `json:"apiKey,omitempty"`
+	Filename        string  `json:"filename"`
+	Model           string  `json:"model"`
+	Voice           string  `json:"voice"`
+	Style           string  `json:"style"`
+	Text            string  `json:"text"`
+	Speed           float64 `json:"speed"`
+	EnableSFX       bool    `json:"enableSfx"`
+	SFXLevel        string  `json:"sfxLevel"`
+	APIKey          string  `json:"apiKey,omitempty"`
+	VoiceCloneRef   string  `json:"voiceCloneRef,omitempty"`
+	VoiceCloneSteps int     `json:"voiceCloneSteps,omitempty"`
 }
 
 type GenerateResponse struct {
@@ -102,6 +104,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tts/catalog", h.handleCatalog)
 	mux.HandleFunc("GET /api/tts/preview/{voiceId}", h.handleVoicePreview)
 	mux.HandleFunc("POST /api/tts/dialogue", h.handleGenerateDialogue)
+	mux.HandleFunc("GET /api/tts/voice-clone/status", h.handleVoiceCloneStatus)
+	mux.HandleFunc("POST /api/tts/voice-clone/upload", h.handleVoiceCloneUpload)
+	mux.HandleFunc("DELETE /api/tts/voice-clone/ref/{name}", h.handleVoiceCloneDelete)
 }
 
 func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -362,6 +367,15 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if err := encodeWAVWithFFmpeg(r.Context(), h.cfg.StudioRoot, pcmBytes, sampleRate, req.Speed, wavPath); err != nil {
 		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode WAV: "+err.Error())
 		return
+	}
+
+	if ref := strings.TrimSpace(req.VoiceCloneRef); ref != "" {
+		if vcErr := h.applySeedVCConversion(r.Context(), wavPath, ref, req.VoiceCloneSteps); vcErr != nil {
+			httpjson.Error(w, http.StatusBadGateway, "Human Voice Clone (Seed-VC) failed: "+vcErr.Error())
+			return
+		}
+		refLabel := strings.TrimSuffix(filepath.Base(ref), filepath.Ext(ref))
+		req.Voice = fmt.Sprintf("%s → %s (Seed-VC)", req.Voice, refLabel)
 	}
 
 	var cues []SubtitleCue
