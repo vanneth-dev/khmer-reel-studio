@@ -91,11 +91,45 @@ var (
 	mdBulletRe     = regexp.MustCompile(`(?m)^\s*[-•*]\s+`)
 	multiSpaceRe   = regexp.MustCompile(`[ \t]{2,}`)
 	multiNewlineRe = regexp.MustCompile(`\n{3,}`)
+	percentRe      = regexp.MustCompile(`(\d+(?:\.\d+)?)%`)
+	dollarRe       = regexp.MustCompile(`\$(\d+(?:,\d+)*(?:\.\d+)?)`)
+	khmerToASCIIRe = regexp.MustCompile(`([\x{1780}-\x{17FF}])([A-Za-z0-9])`)
+	asciiToKhmerRe = regexp.MustCompile(`([A-Za-z0-9])([\x{1780}-\x{17FF}])`)
+	srtTimeLineRe  = regexp.MustCompile(`^(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})(.*)$`)
 )
 
+var khmerLoanwordFixes = []struct {
+	re   *regexp.Regexp
+	repl string
+}{
+	{regexp.MustCompile(`(?i)\bUI/UX\b`), "យូអាយ យូអ៊ិច"},
+	{regexp.MustCompile(`(?i)\bCI/CD\b`), "ស៊ីអាយ ស៊ីឌី"},
+	{regexp.MustCompile(`(?i)\bWi-?Fi\b`), "វ៉ាយហ្វាយ"},
+	{regexp.MustCompile(`\bAI\b`), "អេអាយ"},
+	{regexp.MustCompile(`\bAPI\b`), "អេភីអាយ"},
+	{regexp.MustCompile(`\bCPU\b`), "ស៊ីភីយូ"},
+	{regexp.MustCompile(`\bGPU\b`), "ជីភីយូ"},
+	{regexp.MustCompile(`\bRAM\b`), "រ៉េម"},
+	{regexp.MustCompile(`\bPDF\b`), "ភីឌីអេហ្វ"},
+	{regexp.MustCompile(`\bURL\b`), "យូអាអិល"},
+	{regexp.MustCompile(`\bSQL\b`), "អេសឃ្យូអិល"},
+	{regexp.MustCompile(`\bCLI\b`), "ស៊ីអិលអាយ"},
+	{regexp.MustCompile(`\bVPS\b`), "វីភីអេស"},
+	{regexp.MustCompile(`\bSDK\b`), "អេសឌីខេ"},
+}
+
+func hasKhmerRune(s string) bool {
+	for _, r := range s {
+		if r >= 0x1780 && r <= 0x17FF {
+			return true
+		}
+	}
+	return false
+}
+
 // humanizeKhmerTextForEdge prepares Khmer + English scripts so Microsoft Edge Neural
-// speaks with natural Cambodian sentence-final cadence and breathing pauses instead of
-// rushing flatly through blocks of text.
+// speaks with natural Cambodian sentence-final cadence, clean loanword pronunciation,
+// and breathing pauses instead of rushing flatly through blocks of text.
 func humanizeKhmerTextForEdge(text string) string {
 	out := strings.TrimSpace(text)
 	if out == "" {
@@ -106,6 +140,17 @@ func humanizeKhmerTextForEdge(text string) string {
 	out = mdHeadingRe.ReplaceAllString(out, "")
 	out = mdBulletRe.ReplaceAllString(out, "")
 	out = strings.ReplaceAll(out, "`", "")
+
+	if hasKhmerRune(out) {
+		out = percentRe.ReplaceAllString(out, "$1 ភាគរយ")
+		out = dollarRe.ReplaceAllString(out, "$1 ដុល្លារ")
+		out = khmerToASCIIRe.ReplaceAllString(out, "$1 $2")
+		out = asciiToKhmerRe.ReplaceAllString(out, "$1 $2")
+		for _, f := range khmerLoanwordFixes {
+			out = f.re.ReplaceAllString(out, f.repl)
+		}
+	}
+
 	// Turn em/en-dashes into soft comma pauses for natural conversational drop.
 	out = strings.ReplaceAll(out, " — ", ", ")
 	out = strings.ReplaceAll(out, " – ", ", ")
@@ -121,9 +166,157 @@ func humanizeKhmerTextForEdge(text string) string {
 	return strings.TrimSpace(out)
 }
 
+type edgeSpeechSegment struct {
+	Text    string
+	PauseMs int
+	Kind    string // "hook", "question", "closing", "statement"
+}
+
+func classifyEdgeSegment(text string, idx, total int) string {
+	trimmed := strings.TrimSpace(text)
+	if strings.HasSuffix(trimmed, "?") || strings.Contains(trimmed, "មែនអត់") || strings.Contains(trimmed, "យ៉ាងម៉េច") {
+		return "question"
+	}
+	if strings.HasSuffix(trimmed, "!") || (idx == 0 && total > 1 && len([]rune(trimmed)) <= 90) {
+		return "hook"
+	}
+	if idx == total-1 && total > 2 {
+		return "closing"
+	}
+	return "statement"
+}
+
+// splitEdgeSpeechSegments breaks a humanized script into natural spoken sentences
+// with human-paced pause durations so each line can receive subtle micro-prosody.
+func splitEdgeSpeechSegments(humanText string) []edgeSpeechSegment {
+	humanText = strings.TrimSpace(humanText)
+	if humanText == "" {
+		return nil
+	}
+
+	paragraphs := strings.Split(humanText, "\n\n")
+	var raw []edgeSpeechSegment
+	for pIdx, para := range paragraphs {
+		lines := strings.Split(strings.TrimSpace(para), "\n")
+		for lIdx, line := range lines {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			pause := 310
+			switch {
+			case strings.HasSuffix(line, "?"):
+				pause = 370
+			case strings.HasSuffix(line, "!"):
+				pause = 300
+			case strings.HasSuffix(line, "។"):
+				pause = 340
+			default:
+				pause = 240
+			}
+			if lIdx == len(lines)-1 && pIdx < len(paragraphs)-1 {
+				pause = 520
+			}
+			raw = append(raw, edgeSpeechSegment{Text: line, PauseMs: pause})
+		}
+	}
+
+	if len(raw) == 0 {
+		return []edgeSpeechSegment{{Text: humanText, PauseMs: 0, Kind: "statement"}}
+	}
+
+	// Cap total Edge TTS calls on very long scripts (<= 16 segments) to prevent rate-limit drops.
+	const maxSegments = 16
+	if len(raw) > maxSegments {
+		var merged []edgeSpeechSegment
+		for _, seg := range raw {
+			if len(merged) == 0 {
+				merged = append(merged, seg)
+				continue
+			}
+			last := &merged[len(merged)-1]
+			if len([]rune(last.Text))+len([]rune(seg.Text)) < 220 {
+				last.Text = last.Text + "\n" + seg.Text
+				last.PauseMs = seg.PauseMs
+			} else {
+				merged = append(merged, seg)
+			}
+		}
+		raw = merged
+	}
+
+	for i := range raw {
+		raw[i].Kind = classifyEdgeSegment(raw[i].Text, i, len(raw))
+		if i == len(raw)-1 {
+			raw[i].PauseMs = 0
+		}
+	}
+	return raw
+}
+
+func parseSignedUnit(s, suffix string) int {
+	s = strings.TrimSpace(strings.TrimSuffix(s, suffix))
+	v, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func formatSignedUnit(v int, suffix string) string {
+	if v >= 0 {
+		return fmt.Sprintf("+%d%s", v, suffix)
+	}
+	return fmt.Sprintf("%d%s", v, suffix)
+}
+
+// segmentEdgeProsody applies subtle, natural human variation on top of the base style
+// prosody so consecutive Khmer sentences don't sound metronomic.
+func segmentEdgeProsody(baseRate, basePitch string, seg edgeSpeechSegment, idx int) (string, string) {
+	r := parseSignedUnit(baseRate, "%")
+	p := parseSignedUnit(basePitch, "Hz")
+
+	switch seg.Kind {
+	case "hook":
+		r += 3
+		p += 2
+	case "question":
+		r -= 1
+		p += 2
+	case "closing":
+		r -= 2
+		p -= 1
+	default:
+		// Gentle natural cadence wave across consecutive statements.
+		switch idx % 3 {
+		case 1:
+			r += 2
+			p += 1
+		case 2:
+			r -= 1
+			p -= 1
+		}
+	}
+
+	r = clampInt(r, -12, 14)
+	p = clampInt(p, -5, 5)
+	return formatSignedUnit(r, "%"), formatSignedUnit(p, "Hz")
+}
+
 // edgeHumanStudioFilter shapes raw Edge Neural output into a warm, close-mic
 // Phnom Penh studio vocal: adds chest warmth, cuts synthetic 3.5–4.5kHz vocoder
-// buzz, softens sibilance, and applies gentle broadcast compression with zero pumping.
+// buzz, softens sibilance, adds a barely audible 18ms studio room reflection to
+// remove dry vacuum sterility, and applies gentle broadcast compression.
 func edgeHumanStudioFilter(voice string) string {
 	isFemale := strings.Contains(strings.ToLower(voice), "sreymom")
 	if isFemale {
@@ -133,6 +326,7 @@ func edgeHumanStudioFilter(voice string) string {
 			"equalizer=f=2800:t=q:w=1.3:g=1.4",
 			"equalizer=f=4100:t=q:w=1.4:g=-2.4",
 			"equalizer=f=7200:t=q:w=1.8:g=-1.6",
+			"aecho=0.85:0.88:18:0.05",
 			"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
 			"alimiter=limit=0.95:attack=5:release=50",
 		}, ",")
@@ -143,6 +337,7 @@ func edgeHumanStudioFilter(voice string) string {
 		"equalizer=f=2400:t=q:w=1.3:g=1.4",
 		"equalizer=f=3800:t=q:w=1.4:g=-2.6",
 		"equalizer=f=6800:t=q:w=1.8:g=-1.8",
+		"aecho=0.85:0.88:18:0.05",
 		"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
 		"alimiter=limit=0.95:attack=5:release=50",
 	}, ",")
@@ -324,10 +519,136 @@ func summarizeEdgeTTSError(raw string) string {
 	return raw
 }
 
-func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, string, error) {
+func parseSRTTimeMs(ts string) (int64, bool) {
+	parts := strings.Split(strings.TrimSpace(ts), ",")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	hms := strings.Split(parts[0], ":")
+	if len(hms) != 3 {
+		return 0, false
+	}
+	h, err1 := strconv.ParseInt(hms[0], 10, 64)
+	m, err2 := strconv.ParseInt(hms[1], 10, 64)
+	s, err3 := strconv.ParseInt(hms[2], 10, 64)
+	ms, err4 := strconv.ParseInt(parts[1], 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		return 0, false
+	}
+	return ((h*60+m)*60+s)*1000 + ms, true
+}
+
+func formatSRTTimeMs(totalMs int64) string {
+	if totalMs < 0 {
+		totalMs = 0
+	}
+	h := totalMs / 3600000
+	totalMs %= 3600000
+	m := totalMs / 60000
+	totalMs %= 60000
+	s := totalMs / 1000
+	ms := totalMs % 1000
+	return fmt.Sprintf("%02d:%02d:%02d,%03d", h, m, s, ms)
+}
+
+func shiftAndAppendSRT(dst *strings.Builder, cueIndex *int, rawSRT string, offsetMs int64) {
+	rawSRT = strings.TrimSpace(strings.ReplaceAll(rawSRT, "\r\n", "\n"))
+	if rawSRT == "" {
+		return
+	}
+	blocks := strings.Split(rawSRT, "\n\n")
+	for _, block := range blocks {
+		lines := strings.Split(strings.TrimSpace(block), "\n")
+		if len(lines) < 2 {
+			continue
+		}
+		timeIdx := -1
+		for i, line := range lines {
+			if srtTimeLineRe.MatchString(strings.TrimSpace(line)) {
+				timeIdx = i
+				break
+			}
+		}
+		if timeIdx < 0 {
+			continue
+		}
+		m := srtTimeLineRe.FindStringSubmatch(strings.TrimSpace(lines[timeIdx]))
+		startMs, ok1 := parseSRTTimeMs(m[1])
+		endMs, ok2 := parseSRTTimeMs(m[2])
+		if !ok1 || !ok2 {
+			continue
+		}
+		textLines := lines[timeIdx+1:]
+		if len(textLines) == 0 {
+			continue
+		}
+		if dst.Len() > 0 {
+			dst.WriteString("\n\n")
+		}
+		*cueIndex++
+		dst.WriteString(strconv.Itoa(*cueIndex))
+		dst.WriteByte('\n')
+		dst.WriteString(formatSRTTimeMs(startMs + offsetMs))
+		dst.WriteString(" --> ")
+		dst.WriteString(formatSRTTimeMs(endMs + offsetMs))
+		dst.WriteString(m[3])
+		for _, tl := range textLines {
+			dst.WriteByte('\n')
+			dst.WriteString(tl)
+		}
+	}
+}
+
+// trimPCMLeadTrail trims dead digital padding from an s16le 24kHz mono segment
+// while keeping a natural 35ms lead/tail margin so stitched pauses feel organic.
+func trimPCMLeadTrail(pcm []byte, sampleRate int) (trimmed []byte, trimmedLeadMs int64) {
+	if len(pcm) < 4 {
+		return pcm, 0
+	}
+	const ampThreshold = 140
+	numSamples := len(pcm) / 2
+	firstNonSilent := 0
+	for i := 0; i < numSamples; i++ {
+		v := int(int16(uint16(pcm[i*2]) | uint16(pcm[i*2+1])<<8))
+		if v < 0 {
+			v = -v
+		}
+		if v >= ampThreshold {
+			firstNonSilent = i
+			break
+		}
+	}
+	lastNonSilent := numSamples - 1
+	for i := numSamples - 1; i >= firstNonSilent; i-- {
+		v := int(int16(uint16(pcm[i*2]) | uint16(pcm[i*2+1])<<8))
+		if v < 0 {
+			v = -v
+		}
+		if v >= ampThreshold {
+			lastNonSilent = i
+			break
+		}
+	}
+	marginSamples := (sampleRate * 35) / 1000
+	start := firstNonSilent - marginSamples
+	if start < 0 {
+		start = 0
+	}
+	end := lastNonSilent + marginSamples
+	if end >= numSamples {
+		end = numSamples - 1
+	}
+	if end <= start {
+		return pcm, 0
+	}
+	leadMs := int64(start) * 1000 / int64(sampleRate)
+	return pcm[start*2 : (end+1)*2], leadMs
+}
+
+func runSingleEdgeTTSSegment(ctx context.Context, voice, text, rateArg, pitchArg string, targetRate int) ([]byte, string, error) {
 	tmpMP3, err := os.CreateTemp("", "edge-tts-*.mp3")
 	if err != nil {
-		return nil, 0, "", err
+		return nil, "", err
 	}
 	mp3Path := tmpMP3.Name()
 	tmpMP3.Close()
@@ -335,31 +656,25 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 
 	tmpSRT, err := os.CreateTemp("", "edge-tts-*.srt")
 	if err != nil {
-		return nil, 0, "", err
+		return nil, "", err
 	}
 	srtTmpPath := tmpSRT.Name()
 	tmpSRT.Close()
 	defer os.Remove(srtTmpPath)
 
-	humanText := humanizeKhmerTextForEdge(text)
-	if humanText == "" {
-		humanText = text
-	}
-
 	tmpTxt, err := os.CreateTemp("", "edge-tts-*.txt")
 	if err != nil {
-		return nil, 0, "", err
+		return nil, "", err
 	}
 	txtPath := tmpTxt.Name()
-	if _, err := tmpTxt.WriteString(humanText); err != nil {
+	if _, err := tmpTxt.WriteString(text); err != nil {
 		tmpTxt.Close()
 		os.Remove(txtPath)
-		return nil, 0, "", err
+		return nil, "", err
 	}
 	tmpTxt.Close()
 	defer os.Remove(txtPath)
 
-	rateArg, pitchArg, audioFilter := edgeTTSProsody(voice, style)
 	edgeArgs := buildEdgeTTSArgs(voice, rateArg, pitchArg, txtPath, mp3Path, srtTmpPath)
 	fallbackArgs := buildEdgeTTSArgs(voice, "+0%", "+0Hz", txtPath, mp3Path, srtTmpPath)
 
@@ -385,7 +700,7 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 			wait := backoffs[attempt-1]
 			select {
 			case <-ctx.Done():
-				return nil, 0, "", fmt.Errorf("edge_tts canceled: %w", ctx.Err())
+				return nil, "", fmt.Errorf("edge_tts canceled: %w", ctx.Err())
 			case <-time.After(wait):
 			}
 			continue
@@ -394,33 +709,113 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 	}
 	if lastErr != nil {
 		if lastOut != "" {
-			return nil, 0, "", fmt.Errorf("edge_tts error: %s", summarizeEdgeTTSError(lastOut))
+			return nil, "", fmt.Errorf("edge_tts error: %s", summarizeEdgeTTSError(lastOut))
 		}
-		return nil, 0, "", fmt.Errorf("edge_tts error: %v", lastErr)
+		return nil, "", fmt.Errorf("edge_tts error: %v", lastErr)
 	}
 
 	srtBytes, _ := os.ReadFile(srtTmpPath)
 
-	const targetRate = 24000
-	ffArgs := []string{
+	ffCmd := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(),
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", mp3Path,
-	}
-	if audioFilter != "" {
-		ffArgs = append(ffArgs, "-af", audioFilter)
-	}
-	ffArgs = append(ffArgs, "-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1")
-	ffCmd := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(), ffArgs...))
+		"-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1",
+	))
 	var pcmBuf, errBuf bytes.Buffer
 	ffCmd.Stdout = &pcmBuf
 	ffCmd.Stderr = &errBuf
 	if err := ffCmd.Run(); err != nil {
-		return nil, 0, "", fmt.Errorf("ffmpeg decode error: %v (%s)", err, strings.TrimSpace(errBuf.String()))
+		return nil, "", fmt.Errorf("ffmpeg decode error: %v (%s)", err, strings.TrimSpace(errBuf.String()))
 	}
 	if pcmBuf.Len() == 0 {
-		return nil, 0, "", errors.New("edge_tts returned empty audio")
+		return nil, "", errors.New("edge_tts returned empty audio")
 	}
-	return pcmBuf.Bytes(), targetRate, string(srtBytes), nil
+	return pcmBuf.Bytes(), string(srtBytes), nil
+}
+
+func applyStudioFilterToPCM(ctx context.Context, rawPCM []byte, sampleRate int, audioFilter string) ([]byte, error) {
+	if strings.TrimSpace(audioFilter) == "" || len(rawPCM) == 0 {
+		return rawPCM, nil
+	}
+	ffCmd := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(),
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-f", "s16le", "-ar", strconv.Itoa(sampleRate), "-ac", "1", "-i", "pipe:0",
+		"-af", audioFilter,
+		"-f", "s16le", "-ar", strconv.Itoa(sampleRate), "-ac", "1", "pipe:1",
+	))
+	ffCmd.Stdin = bytes.NewReader(rawPCM)
+	var outBuf, errBuf bytes.Buffer
+	ffCmd.Stdout = &outBuf
+	ffCmd.Stderr = &errBuf
+	if err := ffCmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg studio filter error: %v (%s)", err, strings.TrimSpace(errBuf.String()))
+	}
+	if outBuf.Len() == 0 {
+		return rawPCM, nil
+	}
+	return outBuf.Bytes(), nil
+}
+
+func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, string, error) {
+	humanText := humanizeKhmerTextForEdge(text)
+	if humanText == "" {
+		humanText = text
+	}
+
+	baseRate, basePitch, audioFilter := edgeTTSProsody(voice, style)
+	segments := splitEdgeSpeechSegments(humanText)
+	if len(segments) == 0 {
+		segments = []edgeSpeechSegment{{Text: humanText, PauseMs: 0, Kind: "statement"}}
+	}
+
+	const targetRate = 24000
+	bytesPerMs := (targetRate * 2) / 1000 // 48 bytes/ms for s16le mono 24kHz
+
+	var stitchedPCM bytes.Buffer
+	var mergedSRT strings.Builder
+	cueIndex := 0
+	var offsetMs int64
+
+	for i, seg := range segments {
+		segRate, segPitch := baseRate, basePitch
+		if len(segments) > 1 {
+			segRate, segPitch = segmentEdgeProsody(baseRate, basePitch, seg, i)
+		}
+		pcm, srt, err := runSingleEdgeTTSSegment(ctx, voice, seg.Text, segRate, segPitch, targetRate)
+		if err != nil {
+			return nil, 0, "", err
+		}
+
+		var leadTrimMs int64
+		if len(segments) > 1 {
+			pcm, leadTrimMs = trimPCMLeadTrail(pcm, targetRate)
+		}
+		shiftAndAppendSRT(&mergedSRT, &cueIndex, srt, offsetMs-leadTrimMs)
+
+		stitchedPCM.Write(pcm)
+		offsetMs += int64(len(pcm)) / int64(bytesPerMs)
+
+		if seg.PauseMs > 0 {
+			pauseBytes := seg.PauseMs * bytesPerMs
+			stitchedPCM.Write(make([]byte, pauseBytes))
+			offsetMs += int64(seg.PauseMs)
+		}
+
+		// Brief spacing between multi-segment Edge requests to avoid IP burst rate-limiting.
+		if i < len(segments)-1 && ctx.Err() == nil {
+			select {
+			case <-ctx.Done():
+				return nil, 0, "", fmt.Errorf("edge_tts canceled: %w", ctx.Err())
+			case <-time.After(80 * time.Millisecond):
+			}
+		}
+	}
+
+	finalPCM, err := applyStudioFilterToPCM(ctx, stitchedPCM.Bytes(), targetRate, audioFilter)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	return finalPCM, targetRate, mergedSRT.String(), nil
 }
 
 func decodeAudioBytesToPCM(ctx context.Context, rawAudio []byte, mimeType string) ([]byte, int, error) {
