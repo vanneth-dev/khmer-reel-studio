@@ -26,7 +26,6 @@ func newTestChannelHub(t *testing.T, cfg config.AppConfig) (*Handler, *http.Serv
 	}
 	socialDB := db.NewSocialDB(filepath.Join(tmp, "studio.db"))
 	socialDB.InitHubSchema()
-	socialDB.InitResearchSchema()
 	t.Cleanup(func() { _ = socialDB.Close() })
 
 	cipher := crypto.NewTokenCipher(tmp)

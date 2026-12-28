@@ -1422,7 +1422,6 @@ func (m *Manager) autoProjectPath() string {
 func (m *Manager) prepareGeminiPrompt(prompt string) (string, string) {
 	projectPath := m.autoProjectPath()
 	var b strings.Builder
-	b.WriteString("[Khmer Reel Studio Project]\n")
 	b.WriteString("STRICT LANGUAGE RULE: Respond ONLY in Khmer (Unicode U+1780-U+17FF) and English. NEVER use Lao, Thai, Burmese, or any other non-Khmer script anywhere in your output.\n")
 	if projectPath != "" {
 		b.WriteString(fmt.Sprintf("Project Source Path (auto-detected): %s\n", projectPath))
@@ -1996,52 +1995,6 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 	return "", fmt.Errorf("timed out waiting for Gemini Tasks response")
 }
 
-func (m *Manager) recordChatHistory(acc *db.GeminiAuthAccount, prompt, reply string, callErr error) {
-	if m == nil || m.db == nil {
-		return
-	}
-	title := strings.TrimSpace(prompt)
-	if idx := strings.IndexAny(title, "\r\n"); idx > 0 {
-		title = strings.TrimSpace(title[:idx])
-	}
-	if len([]rune(title)) > 96 {
-		title = string([]rune(title)[:96]) + "..."
-	}
-	category := "gemini_web"
-	lower := strings.ToLower(prompt)
-	if strings.Contains(lower, "titlekhmer") || strings.Contains(lower, "topic ideas") {
-		category = "topic_research"
-	}
-	sourceModel := "Gemini Web Auth"
-	accountLabel := ""
-	if acc != nil {
-		if strings.TrimSpace(acc.ActiveModel) != "" {
-			sourceModel = strings.TrimSpace(acc.ActiveModel)
-		}
-		accountLabel = strings.TrimSpace(acc.Label)
-		if accountLabel == "" {
-			accountLabel = strings.TrimSpace(acc.Email)
-		}
-	}
-	status := "ok"
-	errMsg := ""
-	if callErr != nil {
-		status = "error"
-		errMsg = callErr.Error()
-	}
-	_ = m.db.InsertAIChatHistory(db.AIChatHistoryEntry{
-		ProjectRemark: "Khmer Reel Studio Project",
-		Category:      category,
-		Title:         title,
-		Prompt:        prompt,
-		Response:      reply,
-		SourceModel:   sourceModel,
-		AccountLabel:  accountLabel,
-		Status:        status,
-		ErrorMessage:  errMsg,
-	})
-}
-
 func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) (string, *db.GeminiAuthAccount, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
@@ -2067,7 +2020,6 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 		if _, statErr := os.Stat(cookiesFile); statErr == nil {
 			reply, oErr := m.runPromptOnEngine(runCtx, true, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 			if oErr == nil {
-				m.recordChatHistory(acc, prompt, reply, nil)
 				return reply, acc, nil
 			}
 			m.appendErrorLog("gemini-web-obscura", acc.Email, oErr.Error())
@@ -2076,7 +2028,6 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 
 	reply, cErr := m.runPromptOnEngine(runCtx, false, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 	if cErr == nil {
-		m.recordChatHistory(acc, prompt, reply, nil)
 		return reply, acc, nil
 	}
 
@@ -2084,14 +2035,12 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 		m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
 		winReply, winErr := m.runPromptOnEngine(runCtx, false, false, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 		if winErr == nil {
-			m.recordChatHistory(acc, prompt, winReply, nil)
 			return winReply, acc, nil
 		}
 		cErr = winErr
 	}
 
 	m.appendErrorLog("gemini-web-chrome", acc.Email, cErr.Error())
-	m.recordChatHistory(acc, prompt, "", cErr)
 	return "", acc, cErr
 }
 
