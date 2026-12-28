@@ -666,6 +666,7 @@ func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, pro
 				"--disable-gpu",
 				"--disable-extensions",
 				"--blink-settings=imagesEnabled=false",
+				"--autoplay-policy=no-user-gesture-required",
 			)
 		} else {
 			args = append(args, "--window-position=-2400,-2400")

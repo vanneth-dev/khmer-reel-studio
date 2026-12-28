@@ -94,19 +94,36 @@ const installAudioCaptureJS = `(() => {
 		};
 	}
 
+	window.__krsNetLog = [];
+	const logNet = (url, ct, size) => {
+		try {
+			window.__krsNetLog.push({ url: String(url || "").slice(0, 140), ct: String(ct || ""), size: size || 0 });
+			if (window.__krsNetLog.length > 30) window.__krsNetLog.shift();
+		} catch (_) {}
+	};
+
+	const normalizeB64 = (s) => s
+		.replace(/\\\//g, "/")
+		.replace(/\\u003d/gi, "=")
+		.replace(/\\u002b/gi, "+")
+		.replace(/\\u002f/gi, "/")
+		.replace(/-/g, "+")
+		.replace(/_/g, "/");
+
 	const scanBatchTextForAudio = (txt, source) => {
 		if (!txt || txt.length < 800) return;
-		const cleaned = txt.replace(/\\\//g, "/");
+		const cleaned = normalizeB64(txt);
 		const patterns = [
-			{ re: /(SUQz[A-Za-z0-9+/=_-]{800,})/, mime: "audio/mpeg" },
-			{ re: /(\/\/[uqt][A-Za-z0-9+/=_-]{800,})/, mime: "audio/mpeg" },
-			{ re: /(T2dnUw[A-Za-z0-9+/=_-]{800,})/, mime: "audio/ogg" },
-			{ re: /(UklGR[A-Za-z0-9+/=_-]{800,})/, mime: "audio/wav" }
+			{ re: /(SUQz[A-Za-z0-9+/=]{800,})/, mime: "audio/mpeg" },
+			{ re: /(\/\/[NMPuqtvsw][A-Za-z0-9+/=]{800,})/, mime: "audio/mpeg" },
+			{ re: /(T2dnUw[A-Za-z0-9+/=]{800,})/, mime: "audio/ogg" },
+			{ re: /(UklGR[A-Za-z0-9+/=]{800,})/, mime: "audio/wav" },
+			{ re: /(GkXf[A-Za-z0-9+/=]{800,})/, mime: "audio/webm" }
 		];
 		for (const p of patterns) {
 			const m = cleaned.match(p.re);
 			if (m && m[1]) {
-				pushB64(m[1].replace(/-/g, "+").replace(/_/g, "/"), p.mime, source);
+				pushB64(m[1], p.mime, source);
 				break;
 			}
 		}
@@ -114,12 +131,16 @@ const installAudioCaptureJS = `(() => {
 
 	const origFetch = window.fetch.bind(window);
 	window.fetch = async function(...args) {
+		const url = String((args[0] && args[0].url) || args[0] || "");
 		const resp = await origFetch(...args);
 		try {
 			const ct = (resp.headers.get("content-type") || "").toLowerCase();
-			if (ct.startsWith("audio/")) {
+			const cl = Number(resp.headers.get("content-length") || 0);
+			if (ct.startsWith("audio/") || (ct.includes("octet-stream") && /(audio|tts|readaloud|speech)/i.test(url))) {
+				logNet(url, ct, cl);
 				resp.clone().blob().then(b => blobToPush(b, "fetch-audio")).catch(() => {});
-			} else if (String(args[0] || "").includes("batchexecute")) {
+			} else if (url.includes("batchexecute") || url.includes("tts") || url.includes("readaloud") || url.includes("XqA3Ic")) {
+				logNet(url, ct, cl);
 				resp.clone().text().then(txt => scanBatchTextForAudio(txt, "fetch-batchexecute")).catch(() => {});
 			}
 		} catch (_) {}
@@ -137,10 +158,15 @@ const installAudioCaptureJS = `(() => {
 			this.addEventListener("load", function() {
 				try {
 					const ct = (this.getResponseHeader("content-type") || "").toLowerCase();
-					if (ct.startsWith("audio/") && this.response instanceof ArrayBuffer) {
-						pushB64(arrayBufToB64(this.response), ct, "xhr-audio");
-					} else if (this.__krsUrl && this.__krsUrl.includes("batchexecute") && typeof this.responseText === "string") {
-						scanBatchTextForAudio(this.responseText, "xhr-batchexecute");
+					const u = this.__krsUrl || "";
+					if ((ct.startsWith("audio/") || (ct.includes("octet-stream") && /(audio|tts|readaloud|speech)/i.test(u))) && this.response instanceof ArrayBuffer) {
+						logNet(u, ct, this.response.byteLength);
+						pushB64(arrayBufToB64(this.response), ct || "audio/mpeg", "xhr-audio");
+					} else if (u.includes("batchexecute") || u.includes("tts") || u.includes("readaloud") || u.includes("XqA3Ic")) {
+						logNet(u, ct, typeof this.responseText === "string" ? this.responseText.length : 0);
+						if (typeof this.responseText === "string") {
+							scanBatchTextForAudio(this.responseText, "xhr-batchexecute");
+						}
 					}
 				} catch (_) {}
 			});
@@ -177,8 +203,13 @@ const installAudioCaptureJS = `(() => {
 	return "HOOKED";
 })()`
 
-const clickListenButtonJS = `(() => {
-	const responses = document.querySelectorAll('model-response, .response-container');
+const clickListenButtonJS = `(() => {` + deepQueryAllJS + `
+	const isVisible = (el) => {
+		if (!el) return false;
+		const r = el.getBoundingClientRect();
+		return r.width > 0 && r.height > 0;
+	};
+	const responses = deepQueryAll('model-response, .response-container');
 	const scope = responses.length > 0 ? responses[responses.length - 1] : document;
 
 	const findListen = (root) => {
@@ -191,28 +222,34 @@ const clickListenButtonJS = `(() => {
 			'button[aria-label*="ស្តាប់"]'
 		];
 		for (const sel of selectors) {
-			const el = root.querySelector(sel);
-			if (el && !el.disabled) return el;
+			const matches = deepQueryAll(sel, root);
+			for (let i = matches.length - 1; i >= 0; i--) {
+				const el = matches[i];
+				if (el && !el.disabled && isVisible(el)) return el;
+			}
 		}
 		return null;
 	};
 
 	const direct = findListen(scope) || findListen(document);
 	if (direct) {
+		direct.scrollIntoView({ block: 'center' });
 		direct.click();
 		return "CLICKED_DIRECT";
 	}
 
-	const moreBtn = scope.querySelector('button[aria-label*="More" i], button[data-test-id="more-menu-button"]');
-	if (moreBtn) {
-		moreBtn.click();
-		return "OPENED_MENU";
+	const moreBtns = deepQueryAll('button[aria-label*="More" i], button[data-test-id="more-menu-button"]', scope);
+	for (let i = moreBtns.length - 1; i >= 0; i--) {
+		if (isVisible(moreBtns[i]) && !moreBtns[i].disabled) {
+			moreBtns[i].click();
+			return "OPENED_MENU";
+		}
 	}
 	return "NOT_FOUND";
 })()`
 
-const clickListenMenuItemJS = `(() => {
-	const items = document.querySelectorAll('[role="menuitem"], .mat-mdc-menu-item, button');
+const clickListenMenuItemJS = `(() => {` + deepQueryAllJS + `
+	const items = deepQueryAll('[role="menuitem"], .mat-mdc-menu-item, button');
 	for (const el of items) {
 		const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.innerText || '')).toLowerCase();
 		if (label.includes('listen') || label.includes('read aloud') || label.includes('ស្តាប់')) {
@@ -382,10 +419,37 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 		return nil, "", fmt.Errorf("could not find Gemini Listen button on response (%s)", clickRes)
 	}
 
-	for i := 0; i < 60; i++ {
+	var bestB64 string
+	var bestMime string
+	stableAudioTicks := 0
+	for i := 0; i < 90; i++ {
 		time.Sleep(450 * time.Millisecond)
-		rawCap, cErr := cdp.EvalString(ctx, `(() => {
+		rawCap, cErr := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
 			const arr = window.__krsCapturedAudio || [];
+			// Also inspect any <audio> tags directly in case they loaded outside our hooks
+			for (const a of deepQueryAll('audio')) {
+				const src = a.currentSrc || a.src || "";
+				if (src.startsWith("data:audio/") && !a.__krsRead) {
+					a.__krsRead = true;
+					const idx = src.indexOf(",");
+					if (idx > 0) {
+						const mime = src.slice(5, src.indexOf(";")) || "audio/mpeg";
+						arr.push({ b64: src.slice(idx + 1), mime, source: "dom-audio-data", size: src.length - idx - 1 });
+					}
+				} else if ((src.startsWith("blob:") || src.startsWith("http")) && !a.__krsFetching) {
+					a.__krsFetching = true;
+					fetch(src).then(r => r.blob()).then(b => {
+						if (!b || b.size < 400) return;
+						const reader = new FileReader();
+						reader.onloadend = () => {
+							const res = String(reader.result || "");
+							const idx = res.indexOf(",");
+							if (idx > 0) arr.push({ b64: res.slice(idx + 1), mime: b.type || "audio/mpeg", source: "dom-audio-fetch", size: res.length - idx - 1 });
+						};
+						reader.readAsDataURL(b);
+					}).catch(() => {});
+				}
+			}
 			if (!arr.length) return "";
 			let best = arr[0];
 			for (const item of arr) {
@@ -402,26 +466,45 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 			Size int    `json:"size"`
 		}
 		if json.Unmarshal([]byte(rawCap), &capItem) == nil && len(capItem.B64) >= 500 {
-			audioBytes, decErr := base64.StdEncoding.DecodeString(capItem.B64)
-			if decErr != nil {
-				audioBytes, decErr = base64.RawStdEncoding.DecodeString(strings.TrimRight(capItem.B64, "="))
-			}
-			if decErr == nil && len(audioBytes) > 400 {
-				if cookies, ckErr := cdp.GetCookies(ctx); ckErr == nil && len(cookies) > 0 {
-					_ = SaveCookiesFile(cookiesFile, cookies)
+			if len(capItem.B64) > len(bestB64) {
+				bestB64 = capItem.B64
+				bestMime = capItem.Mime
+				stableAudioTicks = 0
+			} else if bestB64 != "" {
+				stableAudioTicks++
+				if stableAudioTicks >= 2 {
+					break
 				}
-				now := time.Now().UTC().Format(time.RFC3339)
-				acc.Status = "healthy"
-				acc.LastCheckedAt = now
-				acc.LastRefreshedAt = now
-				acc.LastError = ""
-				_ = m.db.UpsertGeminiAuthAccount(*acc)
-				return audioBytes, capItem.Mime, nil
 			}
 		}
 	}
 
-	return nil, "", fmt.Errorf("timed out capturing Gemini Desktop/Web Listen audio")
+	if bestB64 != "" {
+		audioBytes, decErr := base64.StdEncoding.DecodeString(bestB64)
+		if decErr != nil {
+			audioBytes, decErr = base64.RawStdEncoding.DecodeString(strings.TrimRight(bestB64, "="))
+		}
+		if decErr == nil && len(audioBytes) > 400 {
+			if cookies, ckErr := cdp.GetCookies(ctx); ckErr == nil && len(cookies) > 0 {
+				_ = SaveCookiesFile(cookiesFile, cookies)
+			}
+			now := time.Now().UTC().Format(time.RFC3339)
+			acc.Status = "healthy"
+			acc.LastCheckedAt = now
+			acc.LastRefreshedAt = now
+			acc.LastError = ""
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+			return audioBytes, bestMime, nil
+		}
+	}
+
+	diag, _ := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
+		const audios = deepQueryAll('audio').map(a => (a.currentSrc || a.src || '').slice(0, 80));
+		const caps = (window.__krsCapturedAudio || []).map(c => ({ src: c.source, size: c.size, mime: c.mime }));
+		const net = (window.__krsNetLog || []).slice(-8);
+		return JSON.stringify({ audios, caps, net });
+	})()`)
+	return nil, "", fmt.Errorf("timed out capturing Gemini Desktop/Web Listen audio (click=%s, diag=%s)", clickRes, diag)
 }
 
 func (m *Manager) SynthesizeSpeechGeminiWeb(ctx context.Context, preferredID, scriptText string) ([]byte, string, *db.GeminiAuthAccount, error) {
