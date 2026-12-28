@@ -286,7 +286,14 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 			if len(keys) > 0 {
 				log.Printf("edge_tts failed (%v); failing over to Gemini API backup", err)
 				req.Model = "gemini-3.8-flash-tts"
-				req.Voice = "Charon"
+				if strings.Contains(strings.ToLower(req.Voice), "sreymom") {
+					req.Voice = "Kore"
+				} else {
+					req.Voice = "Charon"
+				}
+				if strings.TrimSpace(appliedStyle) == "" {
+					appliedStyle = config.ReelStyle
+				}
 				pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, appliedStyle, spokenText, keys)
 			}
 			if err != nil {

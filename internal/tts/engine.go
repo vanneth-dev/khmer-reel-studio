@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -86,6 +88,40 @@ func edgeTTSProsody(_, _ string) (rateArg, pitchArg, audioFilter string) {
 	return "+0%", "+0Hz", ""
 }
 
+func buildEdgeTTSCommand(ctx context.Context, args []string) *exec.Cmd {
+	// 1. Standalone edge-tts binary if present
+	if bin, err := exec.LookPath("edge-tts"); err == nil {
+		return exec.CommandContext(ctx, bin, args...)
+	}
+	// 2. Local virtualenv python (Windows / macOS / Linux)
+	venvCandidates := []string{
+		filepath.Join(".venv", "Scripts", "python.exe"),
+		filepath.Join(".venv", "bin", "python3"),
+		filepath.Join(".venv", "bin", "python"),
+	}
+	for _, vp := range venvCandidates {
+		if info, err := os.Stat(vp); err == nil && !info.IsDir() {
+			return exec.CommandContext(ctx, vp, append([]string{"-m", "edge_tts"}, args...)...)
+		}
+	}
+	// 3. System python3 / python / Windows py launcher
+	if runtime.GOOS == "windows" {
+		if py, err := exec.LookPath("python"); err == nil {
+			return exec.CommandContext(ctx, py, append([]string{"-m", "edge_tts"}, args...)...)
+		}
+		if pyLauncher, err := exec.LookPath("py"); err == nil {
+			return exec.CommandContext(ctx, pyLauncher, append([]string{"-3", "-m", "edge_tts"}, args...)...)
+		}
+	}
+	if py3, err := exec.LookPath("python3"); err == nil {
+		return exec.CommandContext(ctx, py3, append([]string{"-m", "edge_tts"}, args...)...)
+	}
+	if py, err := exec.LookPath("python"); err == nil {
+		return exec.CommandContext(ctx, py, append([]string{"-m", "edge_tts"}, args...)...)
+	}
+	return exec.CommandContext(ctx, "python3", append([]string{"-m", "edge_tts"}, args...)...)
+}
+
 func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, string, error) {
 	tmpMP3, err := os.CreateTemp("", "edge-tts-*.mp3")
 	if err != nil {
@@ -118,14 +154,15 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 
 	rateArg, pitchArg, audioFilter := edgeTTSProsody(voice, style)
 
-	cmd := exec.CommandContext(ctx, "python3", "-m", "edge_tts",
+	edgeArgs := []string{
 		"--voice", voice,
-		"--rate="+rateArg,
-		"--pitch="+pitchArg,
+		"--rate=" + rateArg,
+		"--pitch=" + pitchArg,
 		"--file", txtPath,
 		"--write-media", mp3Path,
 		"--write-subtitles", srtTmpPath,
-	)
+	}
+	cmd := buildEdgeTTSCommand(ctx, edgeArgs)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, 0, "", fmt.Errorf("edge_tts error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}

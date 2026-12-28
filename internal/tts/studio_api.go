@@ -430,8 +430,23 @@ func (h *Handler) synthesizePCMForVoice(ctx context.Context, model, voice, style
 	if effectiveModel == "edge-neural-khmer" {
 		pcm, rate, edgeSRT, err := callEdgeTTS(ctx, voice, spokenText, appliedStyle)
 		if err != nil {
-			time.Sleep(600 * time.Millisecond)
-			pcm, rate, edgeSRT, err = callEdgeTTS(ctx, voice, spokenText, appliedStyle)
+			// Auto-fix: if python/edge_tts is missing on this machine, seamlessly fail over to Gemini API TTS when a key is available.
+			keys := h.resolveKeys(apiKeyOverride)
+			if len(keys) > 0 {
+				fallbackVoice := "Charon"
+				if strings.Contains(strings.ToLower(voice), "sreymom") {
+					fallbackVoice = "Kore"
+				}
+				fallbackStyle := appliedStyle
+				if strings.TrimSpace(fallbackStyle) == "" {
+					fallbackStyle = config.ReelStyle
+				}
+				log.Printf("edge_tts unavailable (%v); auto-failing over to Gemini API (%s)", err, fallbackVoice)
+				pcm2, rate2, err2 := h.callGeminiTTS(ctx, "gemini-3.8-flash-tts", fallbackVoice, fallbackStyle, spokenText, keys)
+				if err2 == nil {
+					return pcm2, rate2, "", "gemini-3.8-flash-tts", nil
+				}
+			}
 		}
 		return pcm, rate, edgeSRT, effectiveModel, err
 	}
@@ -498,7 +513,7 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 		hint := "Check GEMINI_API_KEY in Settings or try free native voices (Piseth / Sreymom)."
 		switch matched.Engine {
 		case "desktop":
-			hint = "Sign in to Gemini Auth (/gemini-auth) first, or pick a Gemini API / Free Native Khmer voice."
+			hint = "Gemini Web Listen did not return an audio stream in headless mode. For fast reliable audio, use Piseth/Sreymom (Free · No API Key) or Charon/Kore (Gemini API Key)."
 		case "edge":
 			hint = "Check internet connection for Free Native Khmer Neural TTS."
 		}

@@ -94,6 +94,24 @@ const installAudioCaptureJS = `(() => {
 		};
 	}
 
+	const scanBatchTextForAudio = (txt, source) => {
+		if (!txt || txt.length < 800) return;
+		const cleaned = txt.replace(/\\\//g, "/");
+		const patterns = [
+			{ re: /(SUQz[A-Za-z0-9+/=_-]{800,})/, mime: "audio/mpeg" },
+			{ re: /(\/\/[uqt][A-Za-z0-9+/=_-]{800,})/, mime: "audio/mpeg" },
+			{ re: /(T2dnUw[A-Za-z0-9+/=_-]{800,})/, mime: "audio/ogg" },
+			{ re: /(UklGR[A-Za-z0-9+/=_-]{800,})/, mime: "audio/wav" }
+		];
+		for (const p of patterns) {
+			const m = cleaned.match(p.re);
+			if (m && m[1]) {
+				pushB64(m[1].replace(/-/g, "+").replace(/_/g, "/"), p.mime, source);
+				break;
+			}
+		}
+	};
+
 	const origFetch = window.fetch.bind(window);
 	window.fetch = async function(...args) {
 		const resp = await origFetch(...args);
@@ -102,25 +120,59 @@ const installAudioCaptureJS = `(() => {
 			if (ct.startsWith("audio/")) {
 				resp.clone().blob().then(b => blobToPush(b, "fetch-audio")).catch(() => {});
 			} else if (String(args[0] || "").includes("batchexecute")) {
-				resp.clone().text().then(txt => {
-					const patterns = [
-						{ re: /"(SUQz[A-Za-z0-9+/=_-]{800,})"/, mime: "audio/mpeg" },
-						{ re: /"(\/\/[uqt][A-Za-z0-9+/=_-]{800,})"/, mime: "audio/mpeg" },
-						{ re: /"(T2dnUw[A-Za-z0-9+/=_-]{800,})"/, mime: "audio/ogg" },
-						{ re: /"(UklGR[A-Za-z0-9+/=_-]{800,})"/, mime: "audio/wav" }
-					];
-					for (const p of patterns) {
-						const m = txt.match(p.re);
-						if (m && m[1]) {
-							pushB64(m[1].replace(/-/g, "+").replace(/_/g, "/"), p.mime, "batchexecute");
-							break;
-						}
-					}
-				}).catch(() => {});
+				resp.clone().text().then(txt => scanBatchTextForAudio(txt, "fetch-batchexecute")).catch(() => {});
 			}
 		} catch (_) {}
 		return resp;
 	};
+
+	if (window.XMLHttpRequest) {
+		const origOpen = XMLHttpRequest.prototype.open;
+		const origSend = XMLHttpRequest.prototype.send;
+		XMLHttpRequest.prototype.open = function(method, url) {
+			this.__krsUrl = String(url || "");
+			return origOpen.apply(this, arguments);
+		};
+		XMLHttpRequest.prototype.send = function() {
+			this.addEventListener("load", function() {
+				try {
+					const ct = (this.getResponseHeader("content-type") || "").toLowerCase();
+					if (ct.startsWith("audio/") && this.response instanceof ArrayBuffer) {
+						pushB64(arrayBufToB64(this.response), ct, "xhr-audio");
+					} else if (this.__krsUrl && this.__krsUrl.includes("batchexecute") && typeof this.responseText === "string") {
+						scanBatchTextForAudio(this.responseText, "xhr-batchexecute");
+					}
+				} catch (_) {}
+			});
+			return origSend.apply(this, arguments);
+		};
+	}
+
+	if (window.SourceBuffer && SourceBuffer.prototype.appendBuffer) {
+		const origAppend = SourceBuffer.prototype.appendBuffer;
+		window.__krsMseChunks = [];
+		SourceBuffer.prototype.appendBuffer = function(data) {
+			try {
+				const bytes = data instanceof ArrayBuffer
+					? new Uint8Array(data.slice(0))
+					: new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+				if (bytes.byteLength > 200) {
+					window.__krsMseChunks.push(bytes);
+					const total = window.__krsMseChunks.reduce((acc, c) => acc + c.byteLength, 0);
+					if (total > 1200) {
+						const merged = new Uint8Array(total);
+						let off = 0;
+						for (const c of window.__krsMseChunks) {
+							merged.set(c, off);
+							off += c.byteLength;
+						}
+						pushB64(arrayBufToB64(merged.buffer), "audio/mpeg", "mse-appendBuffer");
+					}
+				}
+			} catch (_) {}
+			return origAppend.apply(this, arguments);
+		};
+	}
 
 	return "HOOKED";
 })()`
