@@ -1871,14 +1871,32 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 
 	taskState, taskErr := activateGeminiTaskMode(ctx, cdp, projectPath)
 	if taskErr != nil {
-		if !headless && strings.Contains(taskState.URL, "accounts.google.com") {
-			acc.Status = "expired"
-			acc.LastError = taskErr.Error()
-			_ = m.db.UpsertGeminiAuthAccount(*acc)
+		if strings.Contains(taskState.URL, "accounts.google.com") {
+			if !headless {
+				acc.Status = "expired"
+				acc.LastError = taskErr.Error()
+				_ = m.db.UpsertGeminiAuthAccount(*acc)
+			}
+			return "", taskErr
 		}
-		return "", taskErr
+		// Graceful fallback: if Gemini Tasks is not enabled on this account, use standard Gemini Web Chat (/app).
+		log.Printf("Gemini Web (%s): Tasks mode unavailable (%v) — falling back to standard Gemini Web Chat", eng, taskErr)
+		if !taskState.HasComposer || !strings.Contains(taskState.URL, "/app") {
+			_ = cdp.Navigate(ctx, geminiAppURL)
+			for i := 0; i < 12; i++ {
+				time.Sleep(700 * time.Millisecond)
+				u, _, hasComp := extractPageSessionInfo(ctx, cdp)
+				if strings.Contains(u, "accounts.google.com") {
+					return "", fmt.Errorf("Session expired during request — please Login in Browser again.")
+				}
+				if hasComp {
+					break
+				}
+			}
+		}
+	} else {
+		log.Printf("Gemini Web (%s): verified Tasks mode (url=%s, hint=%s)", eng, taskState.URL, taskState.MatchedHint)
 	}
-	log.Printf("Gemini Web (%s): verified Tasks mode (url=%s, hint=%s)", eng, taskState.URL, taskState.MatchedHint)
 
 	if detectedModel := extractActiveModel(ctx, cdp); detectedModel != "" {
 		acc.ActiveModel = detectedModel
