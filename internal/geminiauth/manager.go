@@ -51,11 +51,12 @@ type Manager struct {
 	httpClient *http.Client
 	authRoot   string
 
-	mu                 sync.Mutex
-	loginSessions      map[string]*LoginSession
-	profileLocks       map[string]*sync.Mutex
-	warmEngines        map[string]*warmEngine
-	workerStarted      bool
+	mu                   sync.Mutex
+	loginSessions        map[string]*LoginSession
+	profileLocks         map[string]*sync.Mutex
+	warmEngines          map[string]*warmEngine
+	studioGeminiTargetID string
+	workerStarted        bool
 	lastSweepAt        string
 	obscuraCDPDisabled bool
 	obscuraDisabledBin string
@@ -589,192 +590,44 @@ func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profi
 }
 
 func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	port, err := allocateFreePort()
+	m.mu.Lock()
+	preferredID := m.studioGeminiTargetID
+	m.mu.Unlock()
+
+	cdp, _, targetID, targetURL, err := attachOrOpenDedicatedLiveChromeTab(ctx, preferredID, geminiAppURL, false)
 	if err != nil {
 		return nil, "", nil, err
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+	m.mu.Lock()
+	m.studioGeminiTargetID = targetID
+	m.mu.Unlock()
 
-	if useObscura {
-		obscuraBin := m.FindObscura()
-		if obscuraBin == "" {
-			cancel()
-			return nil, "", nil, fmt.Errorf("obscura binary not installed")
-		}
-		cookies, cErr := LoadCookiesFile(cookiesFile)
-		if cErr != nil || len(cookies) == 0 {
-			cancel()
-			return nil, "", nil, fmt.Errorf("no exported cookies.json for obscura")
-		}
-
-		cmd := exec.CommandContext(runCtx, obscuraBin,
-			"serve",
-			"--port", fmt.Sprintf("%d", port),
-			"--stealth",
-		)
-		if err := cmd.Start(); err != nil {
-			cancel()
-			return nil, "", nil, err
-		}
-		cleanup := func() {
-			cancel()
-			_ = cmd.Wait()
-		}
-
-		obscuraWaitCtx, obscuraCancel := context.WithTimeout(runCtx, 5*time.Second)
-		target, err := waitForPageTarget(obscuraWaitCtx, port)
-		obscuraCancel()
-		if err != nil {
-			m.disableObscuraCDP(obscuraBin)
-			cleanup()
-			return nil, "", nil, err
-		}
-		cdp, err := dialCDP(runCtx, target.WebSocketDebuggerURL)
-		if err != nil {
-			cleanup()
-			return nil, "", nil, err
-		}
-		_ = cdp.SetCookies(runCtx, cookies)
-		if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
+	// Always start on a clean /app new chat (never reuse an existing conversation thread)
+	trimmedURL := strings.TrimRight(strings.TrimSpace(targetURL), "/")
+	if trimmedURL != geminiAppURL {
+		if navErr := cdp.Navigate(ctx, geminiAppURL); navErr != nil {
 			cdp.Close()
-			cleanup()
-			return nil, "", nil, err
-		}
-		return cdp, "obscura", func() {
-			cdp.Close()
-			cleanup()
-		}, nil
-	}
-
-	browserPath := m.FindBrowser()
-	if browserPath == "" {
-		cancel()
-		return nil, "", nil, fmt.Errorf("no Chrome/Chromium browser binary found")
-	}
-
-	launchChrome := func(targetProfileDir string, useHeadless bool) (*exec.Cmd, chan error, int, error) {
-		p, pErr := allocateFreePort()
-		if pErr != nil {
-			return nil, nil, 0, pErr
-		}
-		cleanStaleProfileLocks(targetProfileDir)
-		args := []string{
-			"--no-sandbox",
-			"--disable-dev-shm-usage",
-			"--disable-blink-features=AutomationControlled",
-			"--disable-component-update",
-			"--disable-background-networking",
-			"--no-service-autorun",
-			"--user-data-dir=" + targetProfileDir,
-			"--remote-debugging-address=127.0.0.1",
-			fmt.Sprintf("--remote-debugging-port=%d", p),
-			"--no-first-run",
-			"--no-default-browser-check",
-			"--window-size=1280,900",
-		}
-		if useHeadless {
-			args = append(args,
-				"--headless=new",
-				"--disable-gpu",
-				"--disable-extensions",
-				"--blink-settings=imagesEnabled=false",
-			)
-		} else {
-			args = append(args, "--window-position=-2400,-2400")
-		}
-		if targetProfileDir == profileDir {
-			if sub := detectProfileDirName(profileDir); sub != "" {
-				args = append(args, "--profile-directory="+sub)
-			}
-		}
-		args = append(args, "about:blank")
-		c := exec.CommandContext(runCtx, browserPath, args...)
-		if sErr := c.Start(); sErr != nil {
-			return nil, nil, 0, sErr
-		}
-		ch := make(chan error, 1)
-		go func() { ch <- c.Wait() }()
-		return c, ch, p, nil
-	}
-
-	_, doneCh, activePort, err := launchChrome(profileDir, headless)
-	if err != nil {
-		cancel()
-		return nil, "", nil, err
-	}
-	var tempProfileDir string
-	cleanup := func() {
-		cancel()
-		select {
-		case <-doneCh:
-		case <-time.After(3 * time.Second):
-		}
-		if tempProfileDir != "" {
-			_ = os.RemoveAll(tempProfileDir)
+			return nil, "", nil, navErr
 		}
 	}
-
-	subProfile := detectProfileDirName(profileDir)
-	target, err := waitForPageTargetWithExit(runCtx, activePort, 20*time.Second, doneCh)
-	if err != nil && strings.Contains(err.Error(), "browser exited before DevTools port") {
-		// Profile dir is likely locked by another Chrome instance on Windows/macOS.
-		// Retry with a clean temporary user-data-dir and inject saved cookies.json.
-		if tmpDir, mkErr := os.MkdirTemp("", "krs-cdp-*"); mkErr == nil {
-			tempProfileDir = tmpDir
-			subProfile = ""
-			if _, retryDone, retryPort, retryStartErr := launchChrome(tempProfileDir, headless); retryStartErr == nil {
-				doneCh = retryDone
-				activePort = retryPort
-				target, err = waitForPageTargetWithExit(runCtx, activePort, 20*time.Second, doneCh)
-			}
-		}
-	}
-	if err != nil {
-		cleanup()
-		return nil, "", nil, err
-	}
-	cdp, err := dialCDP(runCtx, target.WebSocketDebuggerURL)
-	if err != nil {
-		cleanup()
-		return nil, "", nil, err
-	}
-	cdp.ApplyStealth(runCtx)
-
-	activeProfilePath := filepath.Join(profileDir, "Default")
-	if tempProfileDir != "" {
-		activeProfilePath = filepath.Join(tempProfileDir, "Default")
-	} else if subProfile != "" {
-		activeProfilePath = filepath.Join(profileDir, subProfile)
-	}
-	if tempProfileDir != "" || !hasProfileCookies(activeProfilePath) {
-		if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
-			_ = cdp.SetCookies(runCtx, cookies)
-		}
-	}
-	if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
+	return cdp, "live-chrome", func() {
 		cdp.Close()
-		cleanup()
-		return nil, "", nil, err
-	}
-	engName := "chrome-headless"
-	if !headless {
-		engName = "chrome-window"
-	}
-	return cdp, engName, func() {
-		cdp.Close()
-		cleanup()
 	}, nil
 }
 
 func friendlyAuthError(raw string) (string, string) {
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	switch {
+	case strings.Contains(lower, "full disk access") || strings.Contains(lower, "macos blocked") || strings.Contains(lower, "chrome_macos_permission_required"):
+		return ErrLiveChromePermissionDenied.Error(), "chrome_macos_permission_required"
+	case strings.Contains(lower, "remote-debugging") || strings.Contains(lower, "running chrome") || strings.Contains(lower, "chrome_remote_debugging_required"):
+		return ErrLiveChromeUnavailable.Error(), "chrome_remote_debugging_required"
 	case strings.Contains(lower, "no chrome") || strings.Contains(lower, "browser binary"):
 		return "Google Chrome or Microsoft Edge was not found on this computer. Please install Chrome and try again.", "browser_missing"
 	case strings.Contains(lower, "timed out waiting for browser") || strings.Contains(lower, "devtools") || strings.Contains(lower, "exited before"):
 		return "The sign-in window took too long to respond. Click Try Again to open a fresh sign-in window.", "launch_failed"
 	case strings.Contains(lower, "closed before") || strings.Contains(lower, "not authenticated yet"):
-		return "The sign-in window closed before Google sign-in finished. Click Try Again and complete sign-in inside the window.", "browser_closed"
+		return "The sign-in tab closed before Google sign-in finished. Click Try Again and complete sign-in inside your Chrome tab.", "browser_closed"
 	case strings.Contains(lower, "timed out") || strings.Contains(lower, "canceled"):
 		return "Sign-in was canceled or timed out. Click Try Again whenever you're ready.", "timeout"
 	default:
@@ -838,22 +691,11 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 }
 
 func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSession, error) {
-	// Release any warm headless Chrome using this profile before opening interactive login
+	// Release any warm CDP handle for this account before starting interactive login
 	m.closeWarmEngine(id)
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode != "desktop" {
 		mode = "chrome"
-	}
-
-	browserPath := m.FindBrowser()
-	desktopAppPath := FindGeminiDesktopApp()
-	if mode == "chrome" && browserPath == "" {
-		msg, _ := friendlyAuthError("no Chrome browser binary found")
-		return nil, fmt.Errorf("%s", msg)
-	}
-	if mode == "desktop" && desktopAppPath == "" && browserPath == "" {
-		msg, _ := friendlyAuthError("no Chrome browser binary found")
-		return nil, fmt.Errorf("%s", msg)
 	}
 
 	acc, err := m.db.GetGeminiAuthAccount(id)
@@ -867,19 +709,34 @@ func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSess
 	}
 	_ = m.db.UpsertGeminiAuthAccount(*acc)
 
-	requestedProfile := strings.TrimSpace(chromeProfile)
-	var chosenChrome *ChromeProfile
-	if shouldSeedExternalChromeProfile(runtime.GOOS) {
-		chosenChrome = resolveRequestedChromeProfile(requestedProfile, DiscoverChromeProfiles())
-	}
-
 	m.CancelLogin(id)
 
-	openMsg := "Opening sign-in window..."
-	if mode == "desktop" {
-		openMsg = "Opening Gemini Desktop App..."
-	} else if name := BrowserDisplayName(browserPath); name != "" {
-		openMsg = fmt.Sprintf("Opening %s sign-in window...", name)
+	checkCtx, checkCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	liveEp, liveErr := DiscoverLiveChrome(checkCtx)
+	checkCancel()
+	if liveErr != nil || liveEp == nil {
+		now := time.Now().UTC().Format(time.RFC3339)
+		errMsg := ErrLiveChromeUnavailable.Error()
+		errCode := "chrome_remote_debugging_required"
+		if liveErr != nil {
+			errMsg, errCode = friendlyAuthError(liveErr.Error())
+		}
+		sess := &LoginSession{
+			AccountID: id,
+			Mode:      mode,
+			Stage:     "error",
+			Status:    "error",
+			Output:    errMsg,
+			Error:     errMsg,
+			ErrorCode: errCode,
+			StartedAt: now,
+			EndedAt:   now,
+		}
+		m.mu.Lock()
+		m.loginSessions[id] = sess
+		m.mu.Unlock()
+		cp := *sess
+		return &cp, nil
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -888,7 +745,7 @@ func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSess
 		Mode:      mode,
 		Stage:     "launching",
 		Status:    "waiting_browser",
-		Output:    openMsg,
+		Output:    fmt.Sprintf("Opening Gemini in your %s...", liveEp.Browser),
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 		cancel:    cancel,
 	}
@@ -896,299 +753,127 @@ func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSess
 	m.loginSessions[id] = sess
 	m.mu.Unlock()
 
-	go m.runLoginFlow(ctx, cancel, id, mode, profileDir, browserPath, desktopAppPath, chosenChrome)
+	go m.runLiveChromeLoginFlow(ctx, cancel, id, liveEp)
 
 	cp := *sess
 	cp.cancel = nil
 	return &cp, nil
 }
 
-func (m *Manager) runLoginFlow(
+func (m *Manager) runLiveChromeLoginFlow(
 	ctx context.Context,
 	cancel context.CancelFunc,
-	id, mode, profileDir, browserPath, desktopAppPath string,
-	chosenChrome *ChromeProfile,
+	id string,
+	liveEp *LiveChromeEndpoint,
 ) {
 	unlock := m.lockProfile(id)
 	defer unlock()
 	defer cancel()
 
-	// In desktop mode, if a valid saved session already exists, verify and finish immediately.
-	if mode == "desktop" {
-		if existing, qErr := m.checkAccountQuietLocked(id); qErr == nil && existing != nil && existing.Status == "healthy" {
-			m.updateLoginProgress(id, "verifying", "Existing Gemini session detected — verifying connection...", geminiAppURL)
-			if checked, cErr := m.checkAccountLocked(id); cErr == nil && checked != nil && (checked.Status == "healthy" || checked.Status == "expiring") {
-				msg := "Connected to Gemini!"
-				if checked.Email != "" {
-					msg = fmt.Sprintf("Connected as %s!", checked.Email)
-				}
-				m.finishLogin(id, "authenticated", msg, "", "")
-				return
-			}
-		}
-
-		// Try native Gemini Desktop App first if installed; attach CDP if it exposes one.
-		if desktopAppPath != "" {
-			if ok := m.tryNativeDesktopAppLogin(ctx, id, desktopAppPath); ok {
-				return
-			}
-			if ctx.Err() != nil {
-				msg, code := friendlyAuthError("canceled")
-				m.finishLogin(id, "error", msg, msg, code)
-				return
-			}
-			if browserPath == "" {
-				m.finishLogin(
-					id,
-					"error",
-					"Gemini Desktop App opened, but automatic session sync needs Google Chrome or Edge.",
-					"Install Google Chrome or Microsoft Edge for 1-click automatic sync.",
-					"desktop_app_unverified",
-				)
-				return
-			}
-			m.updateLoginProgress(id, "launching", "Opening Gemini Desktop window for automatic sign-in...", "")
-		}
-	}
-
-	// Prepare isolated profile directory safely (never copy locked/DPAPI Chrome files on Windows).
-	if chosenChrome != nil && shouldSeedExternalChromeProfile(runtime.GOOS) {
-		_ = seedProfileFromChrome(*chosenChrome, profileDir)
-		saveProfileDirName(profileDir, chosenChrome.ProfileDir)
-		saveChromeProfileSource(filepath.Join(m.authRoot, id), chosenChrome)
-	} else {
-		if runtime.GOOS == "windows" {
-			if _, cStat := os.Stat(m.cookiesPath(id)); cStat != nil {
-				_ = os.RemoveAll(profileDir)
-				_ = os.MkdirAll(profileDir, 0o700)
-			}
-		}
-		saveProfileDirName(profileDir, "")
-		saveChromeProfileSource(filepath.Join(m.authRoot, id), nil)
-	}
-
-	// Automatic retry (up to 2 attempts) if the first browser launch fails to bind CDP.
-	var lastErr error
-	for attempt := 1; attempt <= 2; attempt++ {
-		if ctx.Err() != nil {
-			msg, code := friendlyAuthError("canceled")
-			m.finishLogin(id, "error", msg, msg, code)
-			return
-		}
-		if attempt == 2 {
-			m.updateLoginProgress(id, "launching", "Retrying sign-in window with a fresh connection...", "")
-		}
-
-		cleanStaleProfileLocks(profileDir)
-		port, err := allocateFreePort()
-		if err != nil {
-			lastErr = err
-			continue
-		}
-
-		args := buildLoginChromeArgs(profileDir, port, mode, chosenChrome)
-		attemptCtx, attemptCancel := context.WithCancel(ctx)
-		cmd := exec.CommandContext(attemptCtx, browserPath, args...)
-		if err := cmd.Start(); err != nil {
-			attemptCancel()
-			lastErr = err
-			continue
-		}
-
-		pid := 0
-		if cmd.Process != nil {
-			pid = cmd.Process.Pid
-		}
-		doneCh := make(chan error, 1)
-		go func() {
-			doneCh <- cmd.Wait()
-		}()
-
-		// Wait up to 14s for CDP to become ready (handles Windows launcher PID handoff).
-		initTarget, initErr := waitForPageTargetWithExit(attemptCtx, port, 14*time.Second, doneCh)
-		if initErr != nil {
-			attemptCancel()
-			lastErr = initErr
-			m.appendErrorLog("gemini-login-launch", id, fmt.Sprintf("attempt=%d err=%v", attempt, initErr))
-			continue
-		}
-
-		// Bring browser window to foreground immediately so it is never hidden behind the desktop app.
-		go bringProcessWindowToFront(pid, "Gemini")
-		if initTarget != nil && initTarget.WebSocketDebuggerURL != "" {
-			if cdp, dErr := dialCDP(attemptCtx, initTarget.WebSocketDebuggerURL); dErr == nil {
-				cdp.BringToFront(attemptCtx)
-				cdp.Close()
-			}
-		}
-
-		waitMsg := "Sign-in window is open — sign in to your Google account and this screen will connect automatically."
-		if mode == "desktop" {
-			waitMsg = "Gemini Desktop window is open — sign in to your Google account and this screen will connect automatically."
-		}
-		m.updateLoginProgress(id, "waiting_signin", waitMsg, initTarget.URL)
-
-		m.monitorCDPAuthLoop(attemptCtx, attemptCancel, id, port, doneCh)
+	cdp, ep, _, initialURL, err := attachOrOpenLiveChromeTab(ctx, "gemini.google.com", geminiAppURL, true)
+	if err != nil {
+		userMsg, code := friendlyAuthError(err.Error())
+		m.finishLogin(id, "error", userMsg, userMsg, code)
 		return
 	}
+	defer cdp.Close()
 
-	rawErr := "launch failed"
-	if lastErr != nil {
-		rawErr = lastErr.Error()
+	browserName := "Google Chrome"
+	if ep != nil && ep.Browser != "" {
+		browserName = ep.Browser
+	} else if liveEp != nil && liveEp.Browser != "" {
+		browserName = liveEp.Browser
 	}
-	userMsg, code := friendlyAuthError(rawErr)
-	m.finishLogin(id, "error", userMsg, userMsg, code)
+
+	m.updateLoginProgress(
+		id,
+		"waiting_signin",
+		fmt.Sprintf("Gemini tab is open in your %s — sign in to your Google account and this screen will connect automatically.", browserName),
+		initialURL,
+	)
+
+	m.monitorLiveChromeAuthLoop(ctx, id, cdp)
 }
 
-func (m *Manager) tryNativeDesktopAppLogin(ctx context.Context, id, desktopAppPath string) bool {
-	port, err := allocateFreePort()
-	if err != nil {
-		return false
-	}
-	attemptCtx, attemptCancel := context.WithCancel(ctx)
-	var cmd *exec.Cmd
-	if runtime.GOOS == "darwin" && strings.HasSuffix(desktopAppPath, ".app") {
-		cmd = exec.CommandContext(attemptCtx, "open", "-a", desktopAppPath, "--args", fmt.Sprintf("--remote-debugging-port=%d", port))
-	} else {
-		cmd = exec.CommandContext(attemptCtx, desktopAppPath, fmt.Sprintf("--remote-debugging-port=%d", port))
-	}
-	if err := cmd.Start(); err != nil {
-		attemptCancel()
-		return false
-	}
-	pid := 0
-	if cmd.Process != nil {
-		pid = cmd.Process.Pid
-	}
-	go bringProcessWindowToFront(pid, "Gemini")
-
-	doneCh := make(chan error, 1)
-	go func() {
-		doneCh <- cmd.Wait()
-	}()
-
-	waitDur := 5 * time.Second
-	if isGeminiDesktopAppRunning() {
-		waitDur = 2500 * time.Millisecond
-	}
-	target, err := waitForPageTargetWithExit(attemptCtx, port, waitDur, doneCh)
-	if err != nil || target == nil {
-		attemptCancel()
-		return false
-	}
-
-	m.updateLoginProgress(id, "waiting_signin", "Gemini Desktop App is open — sign in to connect automatically.", target.URL)
-	m.monitorCDPAuthLoop(attemptCtx, attemptCancel, id, port, doneCh)
-	return true
-}
-
-func (m *Manager) monitorCDPAuthLoop(
-	ctx context.Context,
-	cancel context.CancelFunc,
-	id string,
-	port int,
-	doneCh chan error,
-) {
-	defer cancel()
+func (m *Manager) monitorLiveChromeAuthLoop(ctx context.Context, id string, cdp *cdpClient) {
 	ticker := time.NewTicker(1200 * time.Millisecond)
 	defer ticker.Stop()
 
 	missedTicks := 0
 
+	checkOnce := func() bool {
+		pageURL, email, hasComposer := extractPageSessionInfo(ctx, cdp)
+		if pageURL == "" {
+			missedTicks++
+			return false
+		}
+		missedTicks = 0
+
+		m.mu.Lock()
+		if s, ok := m.loginSessions[id]; ok {
+			s.CurrentURL = pageURL
+		}
+		m.mu.Unlock()
+
+		if !strings.Contains(pageURL, "gemini.google.com") || strings.Contains(pageURL, "accounts.google.com") {
+			return false
+		}
+
+		cookies, cErr := cdp.GetCookies(ctx)
+		if cErr != nil {
+			return false
+		}
+		hasAuth, hasRot, earliestExp := evaluateSessionCookies(cookies)
+		signedInReady := hasAuth && (hasComposer || email != "" || hasRot)
+		if !signedInReady {
+			return false
+		}
+
+		activeModel := extractActiveModel(ctx, cdp)
+		m.updateLoginProgress(id, "capturing", "Google sign-in detected — saving your session securely...", pageURL)
+		_ = SaveCookiesFile(m.cookiesPath(id), cookies)
+		now := time.Now().UTC()
+		if cur, gErr := m.db.GetGeminiAuthAccount(id); gErr == nil {
+			if email != "" {
+				cur.Email = email
+			}
+			if activeModel != "" {
+				cur.ActiveModel = activeModel
+			}
+			cur.Status = "healthy"
+			cur.HasRefreshToken = hasRot || hasAuth
+			if !earliestExp.IsZero() {
+				cur.ExpiresAt = earliestExp.Format(time.RFC3339)
+			}
+			cur.LastCheckedAt = now.Format(time.RFC3339)
+			cur.LastRefreshedAt = now.Format(time.RFC3339)
+			cur.LastError = ""
+			_ = m.db.UpsertGeminiAuthAccount(*cur)
+		}
+
+		msg := "Connected to Gemini using your Chrome! Your session is saved privately on this computer."
+		if email != "" {
+			msg = fmt.Sprintf("Connected as %s using your Chrome! Your session is saved privately on this computer.", email)
+		}
+		m.finishLogin(id, "authenticated", msg, "", "")
+		return true
+	}
+
+	// Check immediately in case the user is already signed in inside their Chrome tab.
+	if checkOnce() {
+		return
+	}
+
 	for {
 		select {
-		case <-doneCh:
-			// On Windows, chrome.exe launcher exits while the real window + CDP port stay alive.
-			if runtime.GOOS == "windows" {
-				alive := false
-				for i := 0; i < 6; i++ {
-					time.Sleep(500 * time.Millisecond)
-					if targets, tErr := fetchCDPTargets(ctx, port); tErr == nil && len(targets) > 0 {
-						alive = true
-						break
-					}
-				}
-				if alive {
-					doneCh = nil
-					continue
-				}
-			}
-			m.handleLoginWindowClosed(id)
-			return
-
 		case <-ticker.C:
-			targets, tErr := fetchCDPTargets(ctx, port)
-			if tErr != nil {
-				missedTicks++
-				// If CDP was previously connected and is now gone for ~5s, the user closed the window.
-				if missedTicks >= 4 {
-					m.handleLoginWindowClosed(id)
-					return
-				}
-				continue
+			if checkOnce() {
+				return
 			}
-			missedTicks = 0
-
-			geminiTarget := selectGeminiPageTarget(targets)
-			if geminiTarget == nil {
-				continue
+			if missedTicks >= 4 {
+				m.handleLoginWindowClosed(id)
+				return
 			}
-
-			m.mu.Lock()
-			if s, ok := m.loginSessions[id]; ok {
-				s.CurrentURL = geminiTarget.URL
-			}
-			m.mu.Unlock()
-
-			if strings.Contains(geminiTarget.URL, "gemini.google.com") && !strings.Contains(geminiTarget.URL, "accounts.google.com") {
-				cdp, dErr := dialCDP(ctx, geminiTarget.WebSocketDebuggerURL)
-				if dErr != nil {
-					continue
-				}
-				cookies, _ := cdp.GetCookies(ctx)
-				hasAuth, hasRot, earliestExp := evaluateSessionCookies(cookies)
-				_, email, hasComposer := extractPageSessionInfo(ctx, cdp)
-				signedInReady := hasAuth && (hasComposer || email != "" || hasRot)
-				activeModel := ""
-				if signedInReady {
-					activeModel = extractActiveModel(ctx, cdp)
-				}
-
-				if signedInReady {
-					m.updateLoginProgress(id, "capturing", "Google sign-in detected — saving your session securely...", geminiTarget.URL)
-					_ = SaveCookiesFile(m.cookiesPath(id), cookies)
-					now := time.Now().UTC()
-					if cur, gErr := m.db.GetGeminiAuthAccount(id); gErr == nil {
-						if email != "" {
-							cur.Email = email
-						}
-						if activeModel != "" {
-							cur.ActiveModel = activeModel
-						}
-						cur.Status = "healthy"
-						cur.HasRefreshToken = hasRot || hasAuth
-						if !earliestExp.IsZero() {
-							cur.ExpiresAt = earliestExp.Format(time.RFC3339)
-						}
-						cur.LastCheckedAt = now.Format(time.RFC3339)
-						cur.LastRefreshedAt = now.Format(time.RFC3339)
-						cur.LastError = ""
-						_ = m.db.UpsertGeminiAuthAccount(*cur)
-					}
-					cdp.CloseBrowser(ctx)
-					cdp.Close()
-					time.Sleep(800 * time.Millisecond)
-					cancel()
-					msg := "Connected to Gemini! Your session is saved privately on this computer."
-					if email != "" {
-						msg = fmt.Sprintf("Connected as %s! Your session is saved privately on this computer.", email)
-					}
-					m.finishLogin(id, "authenticated", msg, "", "")
-					return
-				}
-				cdp.Close()
-			}
-
 		case <-ctx.Done():
 			userMsg, code := friendlyAuthError("timeout")
 			m.finishLogin(id, "error", userMsg, userMsg, code)
@@ -2081,6 +1766,22 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 		}
 	}
 
+	// Snapshot existing response count & text BEFORE sending so we never return an old reply
+	beforeRaw, _ := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
+		const nodes = deepQueryAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content, [data-test-id*="task-response" i], [data-message-author-role="model"], .markdown');
+		let latest = "";
+		for (let idx = nodes.length - 1; idx >= 0; idx--) {
+			const txt = (nodes[idx].innerText || "").trim();
+			if (txt) { latest = txt; break; }
+		}
+		return JSON.stringify({ count: nodes.length, text: latest });
+	})()`)
+	var beforeSnap struct {
+		Count int    `json:"count"`
+		Text  string `json:"text"`
+	}
+	_ = json.Unmarshal([]byte(beforeRaw), &beforeSnap)
+
 	promptJSON, _ := json.Marshal(prompt)
 	submitJS := fmt.Sprintf(`(() => {`+deepQueryAllJS+`
 		const text = %s;
@@ -2194,37 +1895,40 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 				const txt = (nodes[idx].innerText || "").trim();
 				if (txt) { latest = txt; break; }
 			}
-			return JSON.stringify({ generating: !!stopBtn, text: latest });
+			return JSON.stringify({ generating: !!stopBtn, count: nodes.length, text: latest });
 		})()`)
 		if eErr != nil || rawState == "" {
 			continue
 		}
 		var state struct {
 			Generating bool   `json:"generating"`
+			Count      int    `json:"count"`
 			Text       string `json:"text"`
 		}
 		if json.Unmarshal([]byte(rawState), &state) != nil {
 			continue
 		}
-		if state.Text != "" {
-			if state.Text == lastText && !state.Generating {
-				stableTicks++
-				if stableTicks >= 1 {
-					if cookies, cErr := cdp.GetCookies(ctx); cErr == nil && len(cookies) > 0 {
-						_ = SaveCookiesFile(cookiesFile, cookies)
-					}
-					now := time.Now().UTC().Format(time.RFC3339)
-					acc.Status = "healthy"
-					acc.LastCheckedAt = now
-					acc.LastRefreshedAt = now
-					acc.LastError = ""
-					_ = m.db.UpsertGeminiAuthAccount(*acc)
-					return SanitizeKhmerEnglish(state.Text), nil
+		// Never return an old response that was already on the page before we clicked Send
+		if state.Text == "" || (state.Count <= beforeSnap.Count && state.Text == beforeSnap.Text) {
+			continue
+		}
+		if state.Text == lastText && !state.Generating {
+			stableTicks++
+			if stableTicks >= 2 {
+				if cookies, cErr := cdp.GetCookies(ctx); cErr == nil && len(cookies) > 0 {
+					_ = SaveCookiesFile(cookiesFile, cookies)
 				}
-			} else {
-				lastText = state.Text
-				stableTicks = 0
+				now := time.Now().UTC().Format(time.RFC3339)
+				acc.Status = "healthy"
+				acc.LastCheckedAt = now
+				acc.LastRefreshedAt = now
+				acc.LastError = ""
+				_ = m.db.UpsertGeminiAuthAccount(*acc)
+				return SanitizeKhmerEnglish(state.Text), nil
 			}
+		} else {
+			lastText = state.Text
+			stableTicks = 0
 		}
 	}
 
@@ -2423,35 +2127,7 @@ func (m *Manager) OpenDesktopApp(id string) error {
 		return nil
 	}
 
-	browserPath := m.FindBrowser()
-	if browserPath == "" {
-		return fmt.Errorf("no Chrome, Brave, or Edge browser found to open Gemini Desktop App")
-	}
-	acc, err := m.db.GetGeminiAuthAccount(id)
-	if err != nil {
-		return err
-	}
-	profileDir := m.ensureProfileDir(acc)
-	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
-	args := []string{
-		"--user-data-dir=" + profileDir,
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--disable-blink-features=AutomationControlled",
-		"--window-size=1320,880",
-	}
-	if subProfile := detectProfileDirName(profileDir); subProfile != "" {
-		args = append(args, "--profile-directory="+subProfile)
-	}
-	args = append(args, "--app="+geminiAppURL)
-	cmd := exec.Command(browserPath, args...)
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to launch Gemini Desktop App: %w", err)
-	}
-	go func() {
-		_ = cmd.Wait()
-	}()
-	return nil
+	return openDefaultBrowserURL(geminiAppURL)
 }
 
 func (m *Manager) OpenDefaultBrowserLogin() error {
@@ -2459,6 +2135,10 @@ func (m *Manager) OpenDefaultBrowserLogin() error {
 		return fmt.Errorf("opening your default browser requires running Khmer Reel Studio natively on your computer")
 	}
 	return openDefaultBrowserURL(geminiAppURL)
+}
+
+func (m *Manager) OpenPrivacySettings() error {
+	return openOSPrivacySettings()
 }
 
 func isRunningInDocker() bool {
@@ -2472,10 +2152,18 @@ func (m *Manager) StatusSnapshot() map[string]any {
 	obscuraPath := m.FindObscura()
 	desktopAppPath := FindGeminiDesktopApp()
 	desktopAppRunning := isGeminiDesktopAppRunning()
-	fastEngine := "chrome-headless"
-	if m.canUseObscuraCDP() {
-		fastEngine = "obscura"
+	liveCtx, liveCancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+	liveEp, liveErr := DiscoverLiveChrome(liveCtx)
+	liveCancel()
+	liveChromeConnected := liveEp != nil
+	liveChromePermissionDenied := liveErr != nil && strings.Contains(strings.ToLower(liveErr.Error()), "full disk access")
+	liveChromeBrowser := ""
+	liveChromePort := 0
+	if liveEp != nil {
+		liveChromeBrowser = liveEp.Browser
+		liveChromePort = liveEp.Port
 	}
+	fastEngine := "live-chrome"
 	healthyCount := 0
 	for _, a := range accounts {
 		if a.Status == "healthy" || a.Status == "expiring" {
@@ -2499,6 +2187,11 @@ func (m *Manager) StatusSnapshot() map[string]any {
 		"browserInstalled":     browserPath != "",
 		"browserName":          BrowserDisplayName(browserPath),
 		"browserPath":          browserPath,
+		"liveChromeConnected":        liveChromeConnected,
+		"liveChromePermissionDenied": liveChromePermissionDenied,
+		"liveChromeBrowser":          liveChromeBrowser,
+		"liveChromePort":             liveChromePort,
+		"liveChromeHintUrl":          ChromeRemoteDebuggingHintURL,
 		"desktopAppInstalled":  desktopAppPath != "",
 		"desktopAppRunning":    desktopAppRunning,
 		"desktopAppPath":       desktopAppPath,

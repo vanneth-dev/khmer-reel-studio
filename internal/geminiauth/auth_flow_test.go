@@ -259,7 +259,7 @@ func TestFullLoginLifecycle_MockCDP(t *testing.T) {
 
 			var result any
 			switch req.Method {
-			case "Network.getAllCookies":
+			case "Storage.getCookies", "Network.getAllCookies":
 				result = map[string]any{
 					"cookies": []cdpCookie{
 						{
@@ -339,7 +339,13 @@ func TestFullLoginLifecycle_MockCDP(t *testing.T) {
 	}
 	mgr.mu.Unlock()
 
-	mgr.monitorCDPAuthLoop(ctx, cancel, acc.ID, port, nil)
+	cdp, err := dialCDP(ctx, fmt.Sprintf("ws://127.0.0.1:%d/devtools/page/1", port))
+	if err != nil {
+		t.Fatalf("dialCDP failed: %v", err)
+	}
+	defer cdp.Close()
+
+	mgr.monitorLiveChromeAuthLoop(ctx, acc.ID, cdp)
 
 	sess := mgr.GetLoginSession(acc.ID)
 	if sess == nil || sess.Status != "authenticated" || sess.Stage != "authenticated" {
@@ -357,6 +363,55 @@ func TestFullLoginLifecycle_MockCDP(t *testing.T) {
 	savedCookies, err := LoadCookiesFile(mgr.cookiesPath(acc.ID))
 	if err != nil || len(savedCookies) != 2 {
 		t.Fatalf("expected 2 persisted cookies, got %d err=%v", len(savedCookies), err)
+	}
+}
+
+func TestSelectLiveChromeTarget(t *testing.T) {
+	targets := []cdpTargetInfo{
+		{TargetID: "t1", Type: "page", URL: "https://www.youtube.com/"},
+		{TargetID: "t2", Type: "page", URL: "https://gemini.google.com/"},
+		{TargetID: "t3", Type: "page", URL: "https://gemini.google.com/app"},
+		{TargetID: "t4", Type: "page", URL: "https://www.tiktok.com/login"},
+	}
+
+	gotGemini := selectLiveChromeTarget(targets, "gemini.google.com")
+	if gotGemini == nil || gotGemini.TargetID != "t3" {
+		t.Fatalf("expected t3 (gemini.google.com/app), got %+v", gotGemini)
+	}
+
+	gotTikTok := selectLiveChromeTarget(targets, "tiktok.com")
+	if gotTikTok == nil || gotTikTok.TargetID != "t4" {
+		t.Fatalf("expected t4 (tiktok.com), got %+v", gotTikTok)
+	}
+
+	gotMissing := selectLiveChromeTarget(targets, "example.com")
+	if gotMissing != nil {
+		t.Fatalf("expected nil for missing host, got %+v", gotMissing)
+	}
+}
+
+func TestDiscoverLiveChromeFromDevToolsActivePort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot bind localhost listener in sandbox: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	rootDir := t.TempDir()
+	content := fmt.Sprintf("%d\n/devtools/browser/test-guid\n", port)
+	if err := os.WriteFile(filepath.Join(rootDir, "DevToolsActivePort"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ep, err := discoverLiveChromeFromRoots(context.Background(), []browserDataRoot{
+		{Browser: "Google Chrome", Path: rootDir},
+	})
+	if err != nil {
+		t.Fatalf("expected live chrome endpoint, got err=%v", err)
+	}
+	if ep.Browser != "Google Chrome" || ep.Port != port || ep.WSURL != fmt.Sprintf("ws://127.0.0.1:%d/devtools/browser/test-guid", port) {
+		t.Fatalf("unexpected endpoint: %+v", ep)
 	}
 }
 

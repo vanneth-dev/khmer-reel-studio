@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -255,18 +256,60 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		FinishedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 
+	savedLog, _ := h.socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:     firstLine,
+		PostText:  postText,
+		SourceURL: srcURL,
+		Source:    sourceLabel,
+	})
+
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"source":      sourceLabel,
 		"title":       firstLine,
 		"sourceUrl":   srcURL,
 		"postText":    postText,
+		"logId":       savedLog.ID,
+		"log":         savedLog,
 		"historyList": history,
 	})
 }
 
+func (h *Handler) handleListNewsPostLogs(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	logs, err := h.socialDB.ListNewsPostLogs(limit)
+	if err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":   true,
+		"logs": logs,
+	})
+}
+
+func (h *Handler) handleDeleteNewsPostLog(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		httpjson.Error(w, http.StatusBadRequest, "News log ID is required.")
+		return
+	}
+	if err := h.socialDB.DeleteNewsPostLog(id); err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		LogID          string   `json:"logId,omitempty"`
+		Source         string   `json:"source,omitempty"`
 		PostText       string   `json:"postText"`
 		SourceURL      string   `json:"sourceUrl"`
 		DestinationIDs []string `json:"destinationIds"`
@@ -402,10 +445,43 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		Detail:   fmt.Sprintf("Published @devnewskh text post to %d/%d destination(s)", publishedCount, len(targets)),
 	})
 
+	postedAt := time.Now().UTC().Format(time.RFC3339)
+	postedTargets := make([]db.NewsPostedTarget, 0, len(results))
+	for _, rItem := range results {
+		postedTargets = append(postedTargets, db.NewsPostedTarget{
+			DestinationID:   rItem.DestinationID,
+			DestinationName: rItem.DestinationName,
+			Platform:        rItem.Platform,
+			Status:          rItem.Status,
+			RemoteID:        rItem.RemoteID,
+			RemoteURL:       rItem.RemoteURL,
+			Message:         rItem.Message,
+			PostedAt:        postedAt,
+		})
+	}
+	var savedLog *db.NewsPostLog
+	if strings.TrimSpace(req.LogID) != "" {
+		if updated, uErr := h.socialDB.AppendNewsPostTargets(req.LogID, title, postText, req.SourceURL, postedTargets); uErr == nil {
+			savedLog = updated
+		}
+	}
+	if savedLog == nil {
+		created, _ := h.socialDB.InsertNewsPostLog(db.NewsPostLog{
+			Title:         title,
+			PostText:      postText,
+			SourceURL:     req.SourceURL,
+			Source:        firstNonEmpty(req.Source, "Manual Post"),
+			PostedTargets: postedTargets,
+		})
+		savedLog = &created
+	}
+
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":             publishedCount > 0,
 		"publishedCount": publishedCount,
 		"results":        results,
+		"logId":          savedLog.ID,
+		"log":            savedLog,
 	})
 }
 
@@ -760,6 +836,8 @@ Use this exact @devnewskh layout (under 3,500 characters):
 	}
 
 	published := 0
+	var postedTargets []db.NewsPostedTarget
+	postedAt := time.Now().UTC().Format(time.RFC3339)
 	for _, d := range allDests {
 		if !d.Enabled {
 			continue
@@ -772,19 +850,71 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		}
 		creds, decErr := h.cipher.DecryptMap(d.EncryptedCreds)
 		if decErr != nil {
+			postedTargets = append(postedTargets, db.NewsPostedTarget{
+				DestinationID:   d.ID,
+				DestinationName: d.Name,
+				Platform:        d.Platform,
+				Status:          "failed",
+				Message:         "Failed to decrypt credentials",
+				PostedAt:        postedAt,
+			})
 			continue
 		}
 		switch d.Platform {
 		case "facebook":
-			if _, pErr := h.publishFacebookTextFeed(ctx, d, creds, postText, srcURL); pErr == nil {
+			if res, pErr := h.publishFacebookTextFeed(ctx, d, creds, postText, srcURL); pErr == nil {
 				published++
+				postedTargets = append(postedTargets, db.NewsPostedTarget{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "published",
+					RemoteID:        res.RemoteID,
+					RemoteURL:       res.RemoteURL,
+					PostedAt:        postedAt,
+				})
+			} else {
+				postedTargets = append(postedTargets, db.NewsPostedTarget{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "failed",
+					Message:         pErr.Error(),
+					PostedAt:        postedAt,
+				})
 			}
 		case "telegram":
-			if _, pErr := h.publishTelegramTextMessage(ctx, d, creds, postText, srcURL); pErr == nil {
+			if res, pErr := h.publishTelegramTextMessage(ctx, d, creds, postText, srcURL); pErr == nil {
 				published++
+				postedTargets = append(postedTargets, db.NewsPostedTarget{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "published",
+					RemoteID:        res.RemoteID,
+					RemoteURL:       res.RemoteURL,
+					PostedAt:        postedAt,
+				})
+			} else {
+				postedTargets = append(postedTargets, db.NewsPostedTarget{
+					DestinationID:   d.ID,
+					DestinationName: d.Name,
+					Platform:        d.Platform,
+					Status:          "failed",
+					Message:         pErr.Error(),
+					PostedAt:        postedAt,
+				})
 			}
 		}
 	}
+
+	_, _ = h.socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:         firstLine,
+		PostText:      postText,
+		SourceURL:     srcURL,
+		Source:        "Auto-News Worker",
+		PostedTargets: postedTargets,
+	})
 
 	status := "completed"
 	if published == 0 {

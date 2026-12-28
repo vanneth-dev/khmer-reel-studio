@@ -33,6 +33,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/import-cookies", h.handleImportCookies)
 	mux.HandleFunc("POST /api/gemini-auth/accounts/{id}/open-desktop", h.handleOpenDesktopApp)
 	mux.HandleFunc("POST /api/gemini-auth/open-browser", h.handleOpenDefaultBrowser)
+	mux.HandleFunc("POST /api/gemini-auth/open-privacy-settings", h.handleOpenPrivacySettings)
 }
 
 func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +232,14 @@ func (h *Handler) handleOpenDesktopApp(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleOpenDefaultBrowser(w http.ResponseWriter, r *http.Request) {
 	if err := h.mgr.OpenDefaultBrowserLogin(); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) handleOpenPrivacySettings(w http.ResponseWriter, r *http.Request) {
+	if err := h.mgr.OpenPrivacySettings(); err != nil {
 		httpjson.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

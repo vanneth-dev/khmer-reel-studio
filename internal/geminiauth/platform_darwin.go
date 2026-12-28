@@ -36,3 +36,14 @@ func openDefaultBrowserURL(rawURL string) error {
 	}()
 	return nil
 }
+
+func openOSPrivacySettings() error {
+	cmd := exec.Command("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() {
+		_ = cmd.Wait()
+	}()
+	return nil
+}

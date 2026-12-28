@@ -1,7 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -15,6 +17,7 @@ interface SignInProgressCardProps {
   onCancel?: () => void;
   onRetry?: () => void;
   onOpenDefaultBrowser?: () => void;
+  onOpenPrivacySettings?: () => void;
 }
 
 function stepIndexFromStage(stage?: string, status?: string): number {
@@ -35,22 +38,71 @@ export const SignInProgressCard: React.FC<SignInProgressCardProps> = ({
   onCancel,
   onRetry,
   onOpenDefaultBrowser,
+  onOpenPrivacySettings,
 }) => {
   const { t } = useI18n();
+  const [copiedInspect, setCopiedInspect] = useState(false);
   const activeIdx = stepIndexFromStage(session.stage, session.status);
+  const needsRemoteDebugging =
+    session.errorCode === "chrome_remote_debugging_required";
+  const needsMacPermission =
+    session.errorCode === "chrome_macos_permission_required";
+
+  const handleCopyInspectUrl = async () => {
+    try {
+      await navigator.clipboard.writeText("chrome://inspect/#remote-debugging");
+      setCopiedInspect(true);
+      window.setTimeout(() => setCopiedInspect(false), 1800);
+    } catch {
+      return;
+    }
+  };
 
   if (session.status === "error") {
     return (
       <div className="rounded-[3px] border border-amber-200 bg-amber-50/90 p-3.5 space-y-2.5">
         <div className="flex items-start gap-2.5">
           <AlertCircle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-          <div className="min-w-0 flex-1 space-y-1">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <p className="text-[12px] font-medium text-amber-950 khmer-safe">
               {session.error || session.output}
             </p>
+            {needsRemoteDebugging && (
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="rounded-[2px] border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-mono text-slate-800">
+                  chrome://inspect/#remote-debugging
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyInspectUrl()}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  {copiedInspect ? (
+                    <Check className="h-3 w-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span className="khmer-safe">
+                    {copiedInspect
+                      ? t("gemini.copiedInspectUrl")
+                      : t("gemini.copyInspectUrl")}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 pl-6">
+          {needsMacPermission && onOpenPrivacySettings && (
+            <button
+              type="button"
+              onClick={onOpenPrivacySettings}
+              className="inline-flex items-center gap-1.5 rounded-[3px] bg-amber-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-amber-700"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span className="khmer-safe">{t("gemini.openPrivacySettings")}</span>
+            </button>
+          )}
           {onRetry && (
             <button
               type="button"

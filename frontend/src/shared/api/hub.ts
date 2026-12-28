@@ -511,6 +511,28 @@ export interface DevNewsPublishResult {
   message?: string;
 }
 
+export interface NewsPostedTarget {
+  destinationId: string;
+  destinationName: string;
+  platform: string;
+  status: "published" | "skipped" | "failed" | string;
+  remoteId?: string;
+  remoteUrl?: string;
+  message?: string;
+  postedAt: string;
+}
+
+export interface NewsPostLog {
+  id: string;
+  title: string;
+  postText: string;
+  sourceUrl?: string;
+  source?: string;
+  postedTargets: NewsPostedTarget[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export async function generateDevNewsPost(options: {
   topics?: string;
   source: "devnewskh" | "gemini";
@@ -520,6 +542,8 @@ export async function generateDevNewsPost(options: {
   title: string;
   sourceUrl: string;
   postText: string;
+  logId?: string;
+  log?: NewsPostLog;
   historyList: DevNewsHistoryItem[];
 }> {
   const { data } = await publicApi.post<{
@@ -527,6 +551,8 @@ export async function generateDevNewsPost(options: {
     title: string;
     sourceUrl: string;
     postText: string;
+    logId?: string;
+    log?: NewsPostLog;
     historyList?: DevNewsHistoryItem[];
   }>(
     "/news/generate-post",
@@ -542,8 +568,22 @@ export async function generateDevNewsPost(options: {
     title: data.title,
     sourceUrl: data.sourceUrl,
     postText: data.postText,
+    logId: data.logId,
+    log: data.log,
     historyList: data.historyList ?? [],
   };
+}
+
+export async function listNewsPostLogs(limit = 50): Promise<NewsPostLog[]> {
+  const { data } = await publicApi.get<{ ok: boolean; logs?: NewsPostLog[] }>(
+    "/news/logs",
+    { params: { limit } },
+  );
+  return data.logs ?? [];
+}
+
+export async function deleteNewsPostLog(id: string): Promise<void> {
+  await publicApi.delete(`/news/logs/${encodeURIComponent(id)}`);
 }
 
 export interface NewsLinkPreview {
@@ -566,6 +606,8 @@ export async function previewNewsUrl(url: string): Promise<NewsLinkPreview> {
 }
 
 export async function publishDevNewsPost(payload: {
+  logId?: string;
+  source?: string;
   postText: string;
   sourceUrl?: string;
   destinationIds: string[];
@@ -573,11 +615,15 @@ export async function publishDevNewsPost(payload: {
   ok: boolean;
   publishedCount: number;
   results: DevNewsPublishResult[];
+  logId?: string;
+  log?: NewsPostLog;
 }> {
   const { data } = await publicApi.post<{
     ok: boolean;
     publishedCount: number;
     results: DevNewsPublishResult[];
+    logId?: string;
+    log?: NewsPostLog;
   }>("/news/publish-post", payload, { timeout: 60000 });
   return data;
 }

@@ -123,3 +123,65 @@ func MarshalCookiesCompact(cookies []CapturedBrowserCookie) string {
 	}
 	return string(raw)
 }
+
+// LiveChromeSession is an attached tab session inside the user's running Chrome browser.
+type LiveChromeSession struct {
+	cdp        *cdpClient
+	Endpoint   *LiveChromeEndpoint
+	TargetID   string
+	InitialURL string
+}
+
+// OpenOrReuseLiveChromeTab attaches to an existing tab matching matchSubstr in the user's
+// running Chrome, or opens openURL in a new tab inside that same Chrome window.
+func OpenOrReuseLiveChromeTab(ctx context.Context, matchSubstr, openURL string, activate bool) (*LiveChromeSession, error) {
+	cdp, ep, targetID, targetURL, err := attachOrOpenLiveChromeTab(ctx, matchSubstr, openURL, activate)
+	if err != nil {
+		return nil, err
+	}
+	return &LiveChromeSession{
+		cdp:        cdp,
+		Endpoint:   ep,
+		TargetID:   targetID,
+		InitialURL: targetURL,
+	}, nil
+}
+
+// Close detaches from the Chrome tab without closing the user's Chrome browser.
+func (s *LiveChromeSession) Close() {
+	if s != nil && s.cdp != nil {
+		s.cdp.Close()
+	}
+}
+
+// CaptureCookiesAndEval reads cookies and evaluates jsExpr on the attached live Chrome tab.
+func (s *LiveChromeSession) CaptureCookiesAndEval(ctx context.Context, jsExpr string) ([]CapturedBrowserCookie, string, error) {
+	if s == nil || s.cdp == nil {
+		return nil, "", ErrLiveChromeUnavailable
+	}
+	rawCookies, err := s.cdp.GetCookies(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	evalOut := ""
+	if jsExpr != "" {
+		evalOut, _ = s.cdp.EvalString(ctx, jsExpr)
+	}
+	out := make([]CapturedBrowserCookie, 0, len(rawCookies))
+	for _, c := range rawCookies {
+		exp := c.Expires
+		if exp <= 0 && c.ExpirationDate > 0 {
+			exp = c.ExpirationDate
+		}
+		out = append(out, CapturedBrowserCookie{
+			Name:     c.Name,
+			Value:    c.Value,
+			Domain:   c.Domain,
+			Path:     c.Path,
+			Expires:  exp,
+			Secure:   c.Secure,
+			HTTPOnly: c.HTTPOnly,
+		})
+	}
+	return out, evalOut, nil
+}

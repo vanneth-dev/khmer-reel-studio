@@ -33,6 +33,7 @@ import {
   getAutomationState,
   listDestinationGroups,
   listDestinations,
+  listNewsPostLogs,
   pauseAutomation,
   previewNewsUrl,
   publishDevNewsPost,
@@ -46,8 +47,10 @@ import {
   type DevNewsHistoryItem,
   type DevNewsPublishResult,
   type NewsLinkPreview,
+  type NewsPostLog,
   type SocialDestination,
 } from "../../shared/api/hub";
+import { NewsPostLogPanel } from "./NewsPostLogPanel";
 import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
@@ -180,11 +183,14 @@ export const AutomationPage: React.FC = () => {
   const [postingNewsText, setPostingNewsText] = useState(false);
   const [newsDraftText, setNewsDraftText] = useState("");
   const [newsDraftUrl, setNewsDraftUrl] = useState("");
+  const [newsDraftLogId, setNewsDraftLogId] = useState<string>("");
   const [newsLinkPreview, setNewsLinkPreview] = useState<NewsLinkPreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [newsSource, setNewsSource] = useState("");
   const [devNewsHistory, setDevNewsHistory] = useState<DevNewsHistoryItem[]>([]);
   const [newsPublishResults, setNewsPublishResults] = useState<DevNewsPublishResult[]>([]);
+  const [newsPostLogs, setNewsPostLogs] = useState<NewsPostLog[]>([]);
+  const [loadingNewsLogs, setLoadingNewsLogs] = useState(false);
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -202,15 +208,28 @@ export const AutomationPage: React.FC = () => {
     "all" | "auto_video" | "completed" | "failed" | "research"
   >("all");
 
+  const loadNewsLogs = useCallback(async () => {
+    setLoadingNewsLogs(true);
+    try {
+      const items = await listNewsPostLogs(50);
+      setNewsPostLogs(items);
+    } catch {
+      // non-fatal
+    } finally {
+      setLoadingNewsLogs(false);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [state, groupList, destList, gemAuth] = await Promise.all([
+      const [state, groupList, destList, gemAuth, newsLogs] = await Promise.all([
         getAutomationState(),
         listDestinationGroups(),
         listDestinations().catch(() => [] as SocialDestination[]),
         getGeminiAuthStatus().catch(() => null),
+        listNewsPostLogs(50).catch(() => [] as NewsPostLog[]),
       ]);
       setConfig(state.config);
       setSavedSnapshot(JSON.stringify(state.config));
@@ -219,6 +238,7 @@ export const AutomationPage: React.FC = () => {
       setDestinations(destList);
       setLive(state.autoGenLive ?? null);
       setGeminiStatus(gemAuth);
+      setNewsPostLogs(newsLogs);
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load automation state."));
     } finally {
@@ -366,8 +386,10 @@ export const AutomationPage: React.FC = () => {
       const res = await generateDevNewsPost({ source: "devnewskh" });
       setNewsDraftText(res.postText);
       setNewsDraftUrl(res.sourceUrl);
+      setNewsDraftLogId(res.logId ?? "");
       setNewsSource(res.source);
       setDevNewsHistory(res.historyList);
+      void loadNewsLogs();
       showNotice(
         lang === "km"
           ? "បានទាញអត្ថបទព័ត៌មានចុងក្រោយពី DevNewsKH រួចរាល់!"
@@ -388,6 +410,8 @@ export const AutomationPage: React.FC = () => {
     try {
       let textToPost = newsDraftText.trim();
       let urlToPost = newsDraftUrl.trim();
+      let activeLogId = newsDraftLogId;
+      let activeSource = newsSource;
       if (!textToPost) {
         // Generate fresh @devnewskh text post first if draft box is empty
         const gen = await generateDevNewsPost({
@@ -397,17 +421,26 @@ export const AutomationPage: React.FC = () => {
         });
         textToPost = gen.postText;
         urlToPost = gen.sourceUrl;
+        activeLogId = gen.logId ?? "";
+        activeSource = gen.source;
         setNewsDraftText(textToPost);
         setNewsDraftUrl(urlToPost);
+        setNewsDraftLogId(activeLogId);
         setNewsSource(gen.source);
         setDevNewsHistory(gen.historyList);
       }
       const res = await publishDevNewsPost({
+        logId: activeLogId || undefined,
+        source: activeSource || undefined,
         postText: textToPost,
         sourceUrl: urlToPost,
         destinationIds: config.defaultDestinationIds ?? [],
       });
+      if (res.logId) {
+        setNewsDraftLogId(res.logId);
+      }
       setNewsPublishResults(res.results ?? []);
+      void loadNewsLogs();
       if (res.publishedCount > 0) {
         showNotice(
           lang === "km"
@@ -459,8 +492,10 @@ export const AutomationPage: React.FC = () => {
       });
       setNewsDraftText(res.postText);
       setNewsDraftUrl(res.sourceUrl);
+      setNewsDraftLogId(res.logId ?? "");
       setNewsSource(res.source);
       setDevNewsHistory(res.historyList);
+      void loadNewsLogs();
       showNotice(
         lang === "km"
           ? `បានស្រាវជ្រាវអត្ថបទ @devnewskh តាម ${res.source}!`
@@ -1389,6 +1424,22 @@ export const AutomationPage: React.FC = () => {
                     )}
                   </div>
                 )}
+
+                <NewsPostLogPanel
+                  logs={newsPostLogs}
+                  destinations={destinations}
+                  loading={loadingNewsLogs}
+                  onRefresh={loadNewsLogs}
+                  onLoadToEditor={(log) => {
+                    setNewsDraftText(log.postText);
+                    setNewsDraftUrl(log.sourceUrl || "");
+                    setNewsDraftLogId(log.id);
+                    setNewsSource(log.source || "Saved Log");
+                    setNewsPublishResults([]);
+                  }}
+                  onNotice={(msg) => showNotice(msg)}
+                  onError={(msg) => setError(msg)}
+                />
               </div>
             </section>
           )}

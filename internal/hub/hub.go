@@ -119,6 +119,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/news/generate-post", h.handleGenerateDevNewsPost)
 	mux.HandleFunc("POST /api/news/publish-post", h.handlePublishDevNewsTextPost)
 	mux.HandleFunc("POST /api/news/preview-url", h.handlePreviewNewsURL)
+	mux.HandleFunc("GET /api/news/logs", h.handleListNewsPostLogs)
+	mux.HandleFunc("DELETE /api/news/logs/{id}", h.handleDeleteNewsPostLog)
 	mux.HandleFunc("GET /api/research/topics", h.handleListResearchTopics)
 	mux.HandleFunc("PATCH /api/research/topics/{id}", h.handleUpdateResearchTopicStatus)
 	mux.HandleFunc("GET /api/research/chat-history", h.handleListAIChatHistory)

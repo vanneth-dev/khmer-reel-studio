@@ -114,3 +114,7 @@ func openDefaultBrowserURL(rawURL string) error {
 	}()
 	return nil
 }
+
+func openOSPrivacySettings() error {
+	return nil
+}

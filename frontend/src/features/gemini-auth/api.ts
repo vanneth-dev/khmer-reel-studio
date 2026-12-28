@@ -34,6 +34,11 @@ export interface GeminiAuthStatus {
   browserInstalled: boolean;
   browserName?: string;
   browserPath: string;
+  liveChromeConnected?: boolean;
+  liveChromePermissionDenied?: boolean;
+  liveChromeBrowser?: string;
+  liveChromePort?: number;
+  liveChromeHintUrl?: string;
   desktopAppInstalled?: boolean;
   desktopAppRunning?: boolean;
   desktopAppPath?: string;
@@ -201,4 +206,8 @@ export async function openGeminiDesktopApp(id: string): Promise<void> {
 
 export async function openGeminiDefaultBrowser(): Promise<void> {
   await publicApi.post("/gemini-auth/open-browser");
+}
+
+export async function openMacPrivacySettings(): Promise<void> {
+  await publicApi.post("/gemini-auth/open-privacy-settings");
 }

@@ -107,6 +107,7 @@ func New(cfg config.AppConfig) *Server {
 	socialDB.InitActivitySchema()
 	socialDB.InitGeminiAuthSchema()
 	socialDB.InitSettingsSchema()
+	socialDB.InitNewsLogSchema()
 
 	cipher := crypto.NewTokenCipher(cfg.StudioRoot)
 	memStore := memory.NewStore(cfg.MemoryPath)

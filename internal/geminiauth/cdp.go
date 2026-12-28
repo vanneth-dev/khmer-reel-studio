@@ -42,10 +42,18 @@ type cdpCookie struct {
 }
 
 type cdpClient struct {
-	conn   net.Conn
-	reader *bufio.Reader
-	mu     sync.Mutex
-	nextID int
+	conn      net.Conn
+	reader    *bufio.Reader
+	mu        sync.Mutex
+	nextID    int
+	sessionID string
+}
+
+type cdpTargetInfo struct {
+	TargetID string `json:"targetId"`
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
 }
 
 func isExecutableFile(p string) bool {
@@ -635,7 +643,7 @@ func (c *cdpClient) readMessage() ([]byte, error) {
 	}
 }
 
-func (c *cdpClient) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+func (c *cdpClient) callRaw(ctx context.Context, sessionID, method string, params map[string]any) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -650,6 +658,9 @@ func (c *cdpClient) Call(ctx context.Context, method string, params map[string]a
 	reqObj := map[string]any{
 		"id":     id,
 		"method": method,
+	}
+	if sessionID != "" {
+		reqObj["sessionId"] = sessionID
 	}
 	if params != nil {
 		reqObj["params"] = params
@@ -686,6 +697,80 @@ func (c *cdpClient) Call(ctx context.Context, method string, params map[string]a
 		}
 		return env.Result, nil
 	}
+}
+
+func (c *cdpClient) CallBrowser(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	return c.callRaw(ctx, "", method, params)
+}
+
+func (c *cdpClient) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	return c.callRaw(ctx, c.sessionID, method, params)
+}
+
+func (c *cdpClient) ListTargets(ctx context.Context) ([]cdpTargetInfo, error) {
+	res, err := c.CallBrowser(ctx, "Target.getTargets", nil)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		TargetInfos []cdpTargetInfo `json:"targetInfos"`
+	}
+	if err := json.Unmarshal(res, &parsed); err != nil {
+		return nil, err
+	}
+	return parsed.TargetInfos, nil
+}
+
+func (c *cdpClient) CreateTarget(ctx context.Context, targetURL string) (string, error) {
+	res, err := c.CallBrowser(ctx, "Target.createTarget", map[string]any{"url": targetURL})
+	if err != nil {
+		return "", err
+	}
+	var parsed struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := json.Unmarshal(res, &parsed); err != nil {
+		return "", err
+	}
+	if parsed.TargetID == "" {
+		return "", fmt.Errorf("CDP Target.createTarget returned empty targetId")
+	}
+	return parsed.TargetID, nil
+}
+
+func (c *cdpClient) AttachToTarget(ctx context.Context, targetID string) (string, error) {
+	res, err := c.CallBrowser(ctx, "Target.attachToTarget", map[string]any{
+		"targetId": targetID,
+		"flatten":  true,
+	})
+	if err != nil {
+		return "", err
+	}
+	var parsed struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(res, &parsed); err != nil {
+		return "", err
+	}
+	if parsed.SessionID == "" {
+		return "", fmt.Errorf("CDP Target.attachToTarget returned empty sessionId")
+	}
+	c.sessionID = parsed.SessionID
+	return parsed.SessionID, nil
+}
+
+func (c *cdpClient) ActivateTarget(ctx context.Context, targetID string) {
+	if strings.TrimSpace(targetID) == "" {
+		return
+	}
+	_, _ = c.CallBrowser(ctx, "Target.activateTarget", map[string]any{"targetId": targetID})
+}
+
+func (c *cdpClient) CloseTarget(ctx context.Context, targetID string) {
+	if strings.TrimSpace(targetID) == "" {
+		return
+	}
+	_, _ = c.CallBrowser(ctx, "Target.closeTarget", map[string]any{"targetId": targetID})
 }
 
 func (c *cdpClient) EvalString(ctx context.Context, expr string) (string, error) {
@@ -725,6 +810,14 @@ func (c *cdpClient) EvalString(ctx context.Context, expr string) (string, error)
 }
 
 func (c *cdpClient) GetCookies(ctx context.Context) ([]cdpCookie, error) {
+	if res, err := c.Call(ctx, "Storage.getCookies", nil); err == nil {
+		var parsed struct {
+			Cookies []cdpCookie `json:"cookies"`
+		}
+		if json.Unmarshal(res, &parsed) == nil && len(parsed.Cookies) > 0 {
+			return parsed.Cookies, nil
+		}
+	}
 	res, err := c.Call(ctx, "Network.getAllCookies", nil)
 	if err != nil {
 		return nil, err
