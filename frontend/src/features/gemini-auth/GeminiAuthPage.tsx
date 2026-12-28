@@ -23,6 +23,11 @@ import { useI18n } from "../../shared/i18n/I18nContext";
 import { extractErrorMessage } from "../../shared/types/studio";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import {
+  confirmDangerAction,
+  showErrorAlert,
+  showSuccessToast,
+} from "../../shared/utils/swal";
+import {
   activateGeminiAccount,
   askGeminiWeb,
   cancelGeminiLogin,
@@ -321,11 +326,13 @@ export const GeminiAuthPage: React.FC = () => {
   };
 
   const handleDelete = async (acc: GeminiAuthAccount) => {
-    if (
-      !window.confirm(
-        `Remove "${acc.label}"${acc.email ? ` (${acc.email})` : ""} and delete its local session?`,
-      )
-    ) {
+    const confirmed = await confirmDangerAction({
+      title: `Delete "${acc.label}"?`,
+      text: `Remove "${acc.label}"${acc.email ? ` (${acc.email})` : ""} and delete its local session?`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
+    });
+    if (!confirmed) {
       return;
     }
     setBusyId(acc.id);
@@ -333,8 +340,11 @@ export const GeminiAuthPage: React.FC = () => {
     try {
       await deleteGeminiAccount(acc.id);
       await loadStatus();
+      void showSuccessToast(`Deleted "${acc.label}"`);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      const msg = extractErrorMessage(err, "Failed to delete Gemini account.");
+      setError(msg);
+      void showErrorAlert("Delete failed", msg);
     } finally {
       setBusyId(null);
     }
