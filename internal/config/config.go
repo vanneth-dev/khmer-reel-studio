@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// DefaultOAuthBrokerURL can be baked into release binaries via:
+// DefaultOAuthBrokerURL can be overridden at build time via:
 // -ldflags "-X khmer-reel-studio/go/internal/config.DefaultOAuthBrokerURL=https://auth.example.com"
-var DefaultOAuthBrokerURL = ""
+var DefaultOAuthBrokerURL = "https://khmer-reel-studio-oauth-broker.vanneth-dev.workers.dev"
 
 // AppConfig centralizes all endpoints, models, voices, presets, and runtime settings.
 type AppConfig struct {
