@@ -53,6 +53,10 @@ func isExecutableFile(p string) bool {
 	if err != nil || info.IsDir() {
 		return false
 	}
+	if runtime.GOOS == "windows" {
+		ext := strings.ToLower(filepath.Ext(p))
+		return ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".com"
+	}
 	return info.Mode()&0o111 != 0
 }
 
@@ -147,24 +151,47 @@ func FindBrowserBinary(studioRoot string) string {
 		}
 	}
 	home, _ := os.UserHomeDir()
-	candidates := []string{
-		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-		filepath.Join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
-		"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-		filepath.Join(home, "Applications", "Brave Browser.app", "Contents", "MacOS", "Brave Browser"),
-		"/Applications/Chromium.app/Contents/MacOS/Chromium",
-		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-		"/Applications/Arc.app/Contents/MacOS/Arc",
-		"/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
-		"/Applications/Opera.app/Contents/MacOS/Opera",
+	var candidates []string
+	if runtime.GOOS == "windows" {
+		programFiles := os.Getenv("ProgramFiles")
+		programFilesX86 := os.Getenv("ProgramFiles(x86)")
+		localAppData := os.Getenv("LOCALAPPDATA")
+		for _, base := range []string{programFiles, programFilesX86, localAppData} {
+			if strings.TrimSpace(base) == "" {
+				continue
+			}
+			candidates = append(candidates,
+				filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"),
+				filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
+				filepath.Join(base, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+			)
+		}
+		candidates = append(candidates,
+			`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+			`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+			`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+			`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+		)
+	} else {
+		candidates = []string{
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			filepath.Join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+			"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+			"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+			filepath.Join(home, "Applications", "Brave Browser.app", "Contents", "MacOS", "Brave Browser"),
+			"/Applications/Chromium.app/Contents/MacOS/Chromium",
+			"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+			"/Applications/Arc.app/Contents/MacOS/Arc",
+			"/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
+			"/Applications/Opera.app/Contents/MacOS/Opera",
+		}
 	}
 	for _, p := range candidates {
 		if isExecutableFile(p) {
 			return p
 		}
 	}
-	for _, bin := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"} {
+	for _, bin := range []string{"chrome.exe", "msedge.exe", "brave.exe", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"} {
 		if p, err := exec.LookPath(bin); err == nil {
 			return p
 		}

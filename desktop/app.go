@@ -149,7 +149,8 @@ func (a *DesktopApp) domReady(ctx context.Context) {
 				_ = resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 500 {
 					js := fmt.Sprintf(
-						"if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') { window.location.replace(%q); }",
+						"if (window.location.origin !== %q) { window.location.replace(%q); }",
+						a.studioURL,
 						a.studioURL,
 					)
 					wailsRuntime.WindowExecJS(ctx, js)

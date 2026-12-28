@@ -276,13 +276,21 @@ func findRenderBrowser(preferred string) string {
 		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 		"/Applications/Chromium.app/Contents/MacOS/Chromium",
 		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+		`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+		`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Google", "Chrome", "Application", "chrome.exe"),
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
 	}
 	for _, c := range candidates {
-		if _, err := os.Stat(c); err == nil {
-			return c
+		if c != "" {
+			if _, err := os.Stat(c); err == nil {
+				return c
+			}
 		}
 	}
-	for _, bin := range []string{"google-chrome", "chromium", "chromium-browser"} {
+	for _, bin := range []string{"chrome.exe", "msedge.exe", "google-chrome", "chromium", "chromium-browser"} {
 		if p, err := exec.LookPath(bin); err == nil {
 			return p
 		}

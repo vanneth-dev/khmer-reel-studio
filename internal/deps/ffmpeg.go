@@ -28,12 +28,26 @@ func FindFFmpeg(studioRoot string) string {
 	if info, err := os.Stat(localCandidate); err == nil && !info.IsDir() {
 		return localCandidate
 	}
+	kitCandidate := filepath.Join(studioRoot, "studio", "cartoon-shorts-kit", ".bin", binName)
+	if info, err := os.Stat(kitCandidate); err == nil && !info.IsDir() {
+		return kitCandidate
+	}
 	if p, err := exec.LookPath(binName); err == nil {
 		return p
 	}
-	for _, extra := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"} {
-		if info, err := os.Stat(extra); err == nil && !info.IsDir() {
-			return extra
+	extras := []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"}
+	if runtime.GOOS == "windows" {
+		extras = []string{
+			`C:\ffmpeg\bin\ffmpeg.exe`,
+			`C:\Program Files\ffmpeg\bin\ffmpeg.exe`,
+			filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
+		}
+	}
+	for _, extra := range extras {
+		if extra != "" {
+			if info, err := os.Stat(extra); err == nil && !info.IsDir() {
+				return extra
+			}
 		}
 	}
 	return ""

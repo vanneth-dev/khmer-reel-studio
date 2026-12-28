@@ -138,28 +138,17 @@
       <span id="msg">Opening Studio...</span>
     </div>
     <div id="fallback" class="fallback">
-      <a href="http://127.0.0.1:8787">Open Studio</a>
+      <a href="#" onclick="if (window.go && window.go.main && window.go.main.DesktopApp) { window.go.main.DesktopApp.OpenStudio(); } return false;">Open Studio</a>
     </div>
   </div>
   <script>
     (function () {
-      var target = "http:" + "//" + "127.0.0.1:8787";
-      var attempts = 0;
-      function check() {
-        attempts++;
-        fetch(target + "/api/settings", { mode: "no-cors", cache: "no-store" })
-          .then(function () {
-            window.location.replace(target);
-          })
-          .catch(function () {
-            if (attempts > 25) {
-              document.getElementById("msg").textContent = "Still starting local engine...";
-              document.getElementById("fallback").style.display = "block";
-            }
-            setTimeout(check, 200);
-          });
-      }
-      setTimeout(check, 150);
+      setTimeout(function () {
+        var msg = document.getElementById("msg");
+        if (msg) msg.textContent = "Still starting local engine...";
+        var fb = document.getElementById("fallback");
+        if (fb) fb.style.display = "block";
+      }, 5000);
     })();
   </script>
 </body>

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -51,6 +52,24 @@ func IsAlreadyRunning(addr string) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+func isReactStudioRunning(studioURL string) bool {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := client.Get(studioURL + "/")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if err != nil {
+		return false
+	}
+	html := string(body)
+	return strings.Contains(html, `<div id="root"></div>`) && !strings.Contains(html, "<title>Gemini TTS Studio</title>")
 }
 
 func openBrowserURL(target string) {
@@ -156,8 +175,30 @@ func StartBackground(webFS fs.FS) (*http.Server, http.Handler, string, error) {
 	}
 
 	if IsAlreadyRunning(addr) {
-		log.Printf("Khmer Reel Studio is already running on %s — attaching desktop window to existing instance", studioURL)
-		return nil, handler, studioURL, nil
+		if isReactStudioRunning(studioURL) {
+			log.Printf("Khmer Reel Studio is already running on %s — attaching desktop window to existing instance", studioURL)
+			return nil, handler, studioURL, nil
+		}
+		// Port is occupied by an older/legacy server (e.g. old web/index.html) or another app.
+		// Pick a free local port so the desktop window always loads the current React frontend.
+		ln, listenErr := net.Listen("tcp", cfg.Host+":0")
+		if listenErr != nil {
+			return nil, nil, "", listenErr
+		}
+		addr = ln.Addr().String()
+		studioURL = "http://" + addr
+		log.Printf("Port %s:%s is occupied by a legacy server; starting fresh React Khmer Reel Studio on %s", cfg.Host, cfg.Port, studioURL)
+
+		httpSrv := &http.Server{
+			Addr:    addr,
+			Handler: handler,
+		}
+		go func() {
+			if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+				log.Printf("http server notice (%s): %v", addr, err)
+			}
+		}()
+		return httpSrv, handler, studioURL, nil
 	}
 
 	httpSrv := &http.Server{

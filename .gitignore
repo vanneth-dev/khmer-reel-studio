@@ -28,6 +28,7 @@ gemini-tts-studio
 gemini-tts-studio.exe
 /server
 *.exe
+*.exe~
 *.dmg
 *.msi
 *.AppImage
@@ -36,6 +37,7 @@ gemini-tts-studio.exe
 .update-new-*
 /Khmer Reel Studio.app/
 /desktop/build/bin/
+Microsoft/
 *.log
 /logs/
 /tmp/
