@@ -1281,9 +1281,38 @@ func (h *Handler) FetchDestinationAnalytics(ctx context.Context, d db.SocialDest
 // --- Shared Token-Scoped Helpers ---
 
 func (h *Handler) exchangeYouTubeRefreshToken(ctx context.Context, clientID, clientSecret, refreshToken string) (string, error) {
-	if clientID == "" || clientSecret == "" || refreshToken == "" {
-		return "", fmt.Errorf("missing YouTube clientId, clientSecret, or refreshToken")
+	refreshToken = strings.TrimSpace(refreshToken)
+	if refreshToken == "" {
+		return "", fmt.Errorf("missing YouTube refreshToken")
 	}
+
+	// Broker-backed refresh when local clientId/clientSecret are not stored on the user's machine.
+	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" {
+		brokerURL := h.oauthBrokerURL()
+		if brokerURL == "" {
+			return "", fmt.Errorf("missing YouTube clientId, clientSecret, or OAUTH_BROKER_URL")
+		}
+		payload, _ := json.Marshal(map[string]string{"refresh_token": refreshToken})
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, brokerURL+"/auth/youtube/refresh", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := h.httpClient.Do(req)
+		if err != nil {
+			return "", err
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			return "", fmt.Errorf("YouTube OAuth broker refresh failed (%d): %s", resp.StatusCode, truncateErr(raw))
+		}
+		var tok struct {
+			AccessToken string `json:"access_token"`
+		}
+		if err := json.Unmarshal(raw, &tok); err != nil || tok.AccessToken == "" {
+			return "", fmt.Errorf("YouTube OAuth broker returned empty access_token")
+		}
+		return tok.AccessToken, nil
+	}
+
 	form := url.Values{}
 	form.Set("client_id", clientID)
 	form.Set("client_secret", clientSecret)

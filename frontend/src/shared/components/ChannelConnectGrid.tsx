@@ -103,6 +103,7 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
 }) => {
   const { t } = useI18n();
   const [overviews, setOverviews] = useState<Record<string, ChannelPlatformOverview>>({});
+  const [oauthBrokerConfigured, setOauthBrokerConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [busyCard, setBusyCard] = useState<CardKey | null>(null);
@@ -139,6 +140,7 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
   const loadOverview = useCallback(async () => {
     try {
       const res = await getChannelsOverview();
+      setOauthBrokerConfigured(Boolean(res.oauthBrokerConfigured));
       const map: Record<string, ChannelPlatformOverview> = {};
       for (const p of res.platforms || []) {
         map[p.platform] = p;
@@ -242,7 +244,7 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
         setNotice(sess.message);
         await loadOverview();
         onChanged?.();
-      } else if (sess.status === "error" && (card === "youtube" || card === "meta")) {
+      } else if (sess.status === "error" && (card === "youtube" || card === "meta") && !oauthBrokerConfigured) {
         setAdvancedOpen((prev) => ({ ...prev, [card]: true }));
       }
     } catch (err) {
@@ -410,6 +412,9 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
             <p className="text-[12px] text-slate-500 khmer-safe">
               {t("channels.subtitle")}
             </p>
+            <p className="text-[11px] text-slate-400 mt-0.5 khmer-safe">
+              {t("channels.trustNote")}
+            </p>
           </div>
           <button
             type="button"
@@ -532,20 +537,33 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
                           </p>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleDisconnect(acc)}
-                        disabled={disconnectingId === acc.id}
-                        className="h-7 inline-flex items-center gap-1 rounded-[2px] border border-slate-200 bg-white px-2 text-[11px] text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                        title={t("channels.disconnect")}
-                      >
-                        {disconnectingId === acc.id ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3 w-3" />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {acc.status === "needs_reconnect" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleStartConnect(card.key)}
+                            disabled={isBusy}
+                            className="h-7 inline-flex items-center gap-1 rounded-[2px] bg-amber-600 px-2 text-[11px] font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span className="khmer-safe">{t("channels.reconnect")}</span>
+                          </button>
                         )}
-                        {!compact && <span className="khmer-safe">{t("channels.disconnect")}</span>}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnect(acc)}
+                          disabled={disconnectingId === acc.id}
+                          className="h-7 inline-flex items-center gap-1 rounded-[2px] border border-slate-200 bg-white px-2 text-[11px] text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                          title={t("channels.disconnect")}
+                        >
+                          {disconnectingId === acc.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
+                          {!compact && <span className="khmer-safe">{t("channels.disconnect")}</span>}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -555,18 +573,31 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
               {isCardSession && activeSession && (
                 <div className="rounded-[3px] border border-indigo-200 bg-indigo-50/70 p-3 space-y-2.5">
                   {activeSession.status === "pending" && (
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-[12px] text-indigo-900 khmer-safe">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F46E5]" />
                         <span>{activeSession.message}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCancelSession()}
-                        className="rounded-[2px] border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
-                      >
-                        {t("channels.cancel")}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {activeSession.authUrl && (
+                          <a
+                            href={activeSession.authUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-[2px] border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50 khmer-safe"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            {t("channels.reopenBrowser")}
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelSession()}
+                          className="rounded-[2px] border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50 khmer-safe"
+                        >
+                          {t("channels.cancel")}
+                        </button>
+                      </div>
                     </div>
                   )}
 

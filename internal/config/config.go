@@ -9,6 +9,10 @@ import (
 	"strings"
 )
 
+// DefaultOAuthBrokerURL can be baked into release binaries via:
+// -ldflags "-X gemini-tts-studio/go/internal/config.DefaultOAuthBrokerURL=https://auth.example.com"
+var DefaultOAuthBrokerURL = ""
+
 // AppConfig centralizes all endpoints, models, voices, presets, and runtime settings.
 type AppConfig struct {
 	StudioRoot        string
@@ -27,6 +31,7 @@ type AppConfig struct {
 	StylePresets      []StylePreset
 	Facebook          FacebookConfig
 	YouTube           YouTubeConfig
+	OAuthBrokerURL    string
 	TelegramAPIBase   string
 	TikTokAPIBase     string
 }
@@ -69,6 +74,13 @@ type StylePreset struct {
 	Name   string `json:"name"`
 	Prompt string `json:"prompt"`
 	Engine string `json:"engine,omitempty"`
+}
+
+func firstNonEmptyEnv(envName, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+		return v
+	}
+	return strings.TrimSpace(fallback)
 }
 
 func Load() AppConfig {
@@ -149,6 +161,7 @@ func Load() AppConfig {
 			ClientSecret:  strings.TrimSpace(os.Getenv("YOUTUBE_CLIENT_SECRET")),
 			RefreshToken:  strings.TrimSpace(os.Getenv("YOUTUBE_REFRESH_TOKEN")),
 		},
+		OAuthBrokerURL:  strings.TrimRight(firstNonEmptyEnv("OAUTH_BROKER_URL", DefaultOAuthBrokerURL), "/"),
 		TelegramAPIBase: strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_API_BASE_URL")), "/"),
 		TikTokAPIBase:   strings.TrimRight(strings.TrimSpace(os.Getenv("TIKTOK_API_BASE_URL")), "/"),
 		Models: []OptionItem{

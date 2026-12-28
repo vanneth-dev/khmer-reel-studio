@@ -55,6 +55,7 @@ export interface ChannelsOverviewResponse {
   ok: boolean;
   encryptionSource: string;
   browserInstalled: boolean;
+  oauthBrokerConfigured?: boolean;
   platforms: ChannelPlatformOverview[];
 }
 

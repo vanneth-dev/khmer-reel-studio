@@ -259,10 +259,17 @@ func (h *Handler) postYouTubeComment(ctx context.Context, videoID, token, text s
 	return id, nil
 }
 
-func (h *Handler) resolveYouTubeOAuthCreds() (clientID, clientSecret, refreshToken string, source string) {
+func (h *Handler) oauthBrokerURL() string {
+	if u := strings.TrimRight(strings.TrimSpace(h.cfg.OAuthBrokerURL), "/"); u != "" {
+		return u
+	}
+	return strings.TrimRight(strings.TrimSpace(os.Getenv("OAUTH_BROKER_URL")), "/")
+}
+
+func (h *Handler) resolveYouTubeOAuthCreds() (clientID, clientSecret, refreshToken, brokerURL, source string) {
 	cfg := h.cfg.YouTube
 	if cfg.ClientID != "" && cfg.ClientSecret != "" && cfg.RefreshToken != "" {
-		return cfg.ClientID, cfg.ClientSecret, cfg.RefreshToken, "env"
+		return cfg.ClientID, cfg.ClientSecret, cfg.RefreshToken, "", "env"
 	}
 	if h.socialDB != nil && h.cipher != nil {
 		if dests, err := h.socialDB.ListDestinations(); err == nil {
@@ -282,18 +289,22 @@ func (h *Handler) resolveYouTubeOAuthCreds() (clientID, clientSecret, refreshTok
 					cid := strings.TrimSpace(creds["clientId"])
 					csec := strings.TrimSpace(creds["clientSecret"])
 					rtok := strings.TrimSpace(creds["refreshToken"])
-					if cid != "" && csec != "" && rtok != "" {
-						return cid, csec, rtok, "accounts:" + d.Name
+					burl := strings.TrimRight(strings.TrimSpace(creds["brokerUrl"]), "/")
+					if burl == "" {
+						burl = h.oauthBrokerURL()
+					}
+					if rtok != "" && ((cid != "" && csec != "") || burl != "") {
+						return cid, csec, rtok, burl, "accounts:" + d.Name
 					}
 				}
 			}
 		}
 	}
-	return cfg.ClientID, cfg.ClientSecret, cfg.RefreshToken, ""
+	return cfg.ClientID, cfg.ClientSecret, cfg.RefreshToken, h.oauthBrokerURL(), ""
 }
 
 // resolveYouTubeAccessToken uses an explicit Bearer token override if provided,
-// otherwise exchanges YOUTUBE_REFRESH_TOKEN (from .env or a connected YouTube account in /accounts) via Google OAuth2.
+// otherwise exchanges YOUTUBE_REFRESH_TOKEN (from .env or a connected YouTube account in /accounts) via Google OAuth2 or the OAuth Broker.
 func (h *Handler) ResolveAccessToken(ctx context.Context, r *http.Request, bodyToken string) (string, error) {
 	if tok := strings.TrimSpace(bodyToken); tok != "" {
 		return tok, nil
@@ -302,9 +313,34 @@ func (h *Handler) ResolveAccessToken(ctx context.Context, r *http.Request, bodyT
 		return tok, nil
 	}
 
-	clientID, clientSecret, refreshToken, _ := h.resolveYouTubeOAuthCreds()
-	if clientID == "" || clientSecret == "" || refreshToken == "" {
-		return "", fmt.Errorf("YouTube OAuth credentials missing. Add a YouTube account in Accounts (/accounts), set YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET/YOUTUBE_REFRESH_TOKEN in .env, or provide an Access Token override")
+	clientID, clientSecret, refreshToken, brokerURL, _ := h.resolveYouTubeOAuthCreds()
+	if refreshToken == "" || ((clientID == "" || clientSecret == "") && brokerURL == "") {
+		return "", fmt.Errorf("YouTube OAuth credentials missing. Connect your YouTube channel in Accounts (/accounts) or set YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET/YOUTUBE_REFRESH_TOKEN in .env")
+	}
+
+	if clientID == "" || clientSecret == "" {
+		payload, _ := json.Marshal(map[string]string{"refresh_token": refreshToken})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, brokerURL+"/auth/youtube/refresh", bytes.NewReader(payload))
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := h.httpClient.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", fmt.Errorf("%s", ParseError(raw, resp.StatusCode))
+		}
+		var parsed struct {
+			AccessToken string `json:"access_token"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil || parsed.AccessToken == "" {
+			return "", fmt.Errorf("failed to parse YouTube OAuth broker access_token")
+		}
+		return parsed.AccessToken, nil
 	}
 
 	form := url.Values{}
@@ -371,9 +407,9 @@ func (h *Handler) ytDoJSON(ctx context.Context, method, endpoint, accessToken st
 }
 
 func (h *Handler) handleYouTubeConfig(w http.ResponseWriter, r *http.Request) {
-	clientID, clientSecret, refreshToken, source := h.resolveYouTubeOAuthCreds()
+	clientID, clientSecret, refreshToken, brokerURL, source := h.resolveYouTubeOAuthCreds()
 	base := h.APIBase()
-	configured := clientID != "" && clientSecret != "" && refreshToken != ""
+	configured := refreshToken != "" && ((clientID != "" && clientSecret != "") || brokerURL != "")
 
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"configured":      configured,

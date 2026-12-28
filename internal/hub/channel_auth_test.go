@@ -298,3 +298,160 @@ func TestTikTokBrowserSessionHealthAndOverview(t *testing.T) {
 		t.Fatal("tiktok platform missing from overview")
 	}
 }
+
+func TestOAuthBrokerZeroKeyYouTubeAndMetaConnect(t *testing.T) {
+	mockBroker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth/youtube/refresh" && r.Method == http.MethodPost {
+			var body struct {
+				RefreshToken string `json:"refresh_token"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.RefreshToken != "broker-yt-refresh" {
+				http.Error(w, "bad refresh token", http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token": "fresh-broker-access-token",
+				"expires_in":   3600,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockBroker.Close()
+
+	mockGoogle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/youtube/v3/channels") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{
+					{
+						"id": "UC_BROKER_1",
+						"snippet": map[string]any{
+							"title":     "Zero Key Creator",
+							"customUrl": "@zerokey",
+							"thumbnails": map[string]any{
+								"medium": map[string]any{"url": "https://img.example.com/zk.jpg"},
+							},
+						},
+						"statistics": map[string]any{"subscriberCount": "500"},
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockGoogle.Close()
+
+	mockMeta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/me/accounts") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{
+					{
+						"id":           "PAGE_BROKER_1",
+						"name":         "Khmer Easy Page",
+						"username":     "khmereasy",
+						"access_token": "never-expiring-page-token",
+						"fan_count":    4200,
+						"picture":      map[string]any{"data": map[string]any{"url": "https://img.example.com/fb.jpg"}},
+					},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer mockMeta.Close()
+
+	var cfg config.AppConfig
+	cfg.OAuthBrokerURL = mockBroker.URL
+	cfg.YouTube.APIBaseURL = mockGoogle.URL
+	cfg.Facebook.GraphBaseURL = mockMeta.URL
+	cfg.Facebook.GraphAPIVersion = "v21.0"
+	h, mux := newTestChannelHub(t, cfg)
+
+	// 1. Overview should report 1-click ready for YouTube & Facebook even with zero local API keys.
+	ovReq := httptest.NewRequest(http.MethodGet, "/api/channels/overview", nil)
+	ovRec := httptest.NewRecorder()
+	mux.ServeHTTP(ovRec, ovReq)
+	if ovRec.Code != http.StatusOK {
+		t.Fatalf("overview failed: %d %s", ovRec.Code, ovRec.Body.String())
+	}
+	var ov struct {
+		OK                    bool                      `json:"ok"`
+		OAuthBrokerConfigured bool                      `json:"oauthBrokerConfigured"`
+		Platforms             []ChannelPlatformOverview `json:"platforms"`
+	}
+	if err := json.Unmarshal(ovRec.Body.Bytes(), &ov); err != nil {
+		t.Fatal(err)
+	}
+	if !ov.OAuthBrokerConfigured {
+		t.Fatal("expected oauthBrokerConfigured=true")
+	}
+	for _, p := range ov.Platforms {
+		if (p.Platform == "youtube" || p.Platform == "facebook") && !p.HasOneClickReady {
+			t.Fatalf("expected %s to have hasOneClickReady=true with broker", p.Platform)
+		}
+	}
+
+	// 2. YouTube broker callback -> discover -> save -> refresh via broker
+	ytSessID := "ch-youtube-broker-1"
+	h.saveSession(&ChannelConnectSession{
+		SessionID: ytSessID,
+		Platform:  "youtube",
+		Mode:      "oauth",
+		Stage:     "waiting_signin",
+		Status:    "pending",
+		brokerURL: mockBroker.URL,
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+	})
+	ytCB := httptest.NewRequest(http.MethodGet, "/api/channels/connect/youtube/callback?state="+ytSessID+"&broker=1&access_token=init-tok&refresh_token=broker-yt-refresh", nil)
+	ytRec := httptest.NewRecorder()
+	mux.ServeHTTP(ytRec, ytCB)
+	if ytRec.Code != http.StatusOK {
+		t.Fatalf("youtube broker callback failed: %d", ytRec.Code)
+	}
+	ytSess := h.getSessionCopy(ytSessID)
+	if ytSess == nil || ytSess.Status != "selecting" || len(ytSess.Discovered) != 1 {
+		t.Fatalf("expected 1 discovered YouTube channel, got %+v", ytSess)
+	}
+	ytSave := httptest.NewRequest(http.MethodPost, "/api/channels/connect/youtube/save", bytes.NewBufferString(`{"sessionId":"`+ytSessID+`","selectedIds":["UC_BROKER_1"]}`))
+	ytSaveRec := httptest.NewRecorder()
+	mux.ServeHTTP(ytSaveRec, ytSave)
+	if ytSaveRec.Code != http.StatusOK {
+		t.Fatalf("youtube broker save failed: %d %s", ytSaveRec.Code, ytSaveRec.Body.String())
+	}
+
+	refreshed, err := h.exchangeYouTubeRefreshToken(t.Context(), "", "", "broker-yt-refresh")
+	if err != nil || refreshed != "fresh-broker-access-token" {
+		t.Fatalf("expected broker YouTube refresh to succeed, got token=%q err=%v", refreshed, err)
+	}
+
+	// 3. Meta broker callback -> discover -> save
+	fbSessID := "ch-meta-broker-1"
+	h.saveSession(&ChannelConnectSession{
+		SessionID: fbSessID,
+		Platform:  "facebook",
+		Mode:      "oauth",
+		Stage:     "waiting_signin",
+		Status:    "pending",
+		brokerURL: mockBroker.URL,
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+	})
+	fbCB := httptest.NewRequest(http.MethodGet, "/api/channels/connect/meta/callback?state="+fbSessID+"&broker=1&user_access_token=long-lived-user-tok", nil)
+	fbRec := httptest.NewRecorder()
+	mux.ServeHTTP(fbRec, fbCB)
+	if fbRec.Code != http.StatusOK {
+		t.Fatalf("meta broker callback failed: %d", fbRec.Code)
+	}
+	fbSess := h.getSessionCopy(fbSessID)
+	if fbSess == nil || fbSess.Status != "selecting" || len(fbSess.Discovered) != 1 {
+		t.Fatalf("expected 1 discovered Facebook page, got %+v", fbSess)
+	}
+	fbSave := httptest.NewRequest(http.MethodPost, "/api/channels/connect/meta/save", bytes.NewBufferString(`{"sessionId":"`+fbSessID+`","selectedIds":["PAGE_BROKER_1"]}`))
+	fbSaveRec := httptest.NewRecorder()
+	mux.ServeHTTP(fbSaveRec, fbSave)
+	if fbSaveRec.Code != http.StatusOK {
+		t.Fatalf("meta broker save failed: %d %s", fbSaveRec.Code, fbSaveRec.Body.String())
+	}
+}

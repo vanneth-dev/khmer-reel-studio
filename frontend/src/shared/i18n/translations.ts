@@ -227,6 +227,9 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "channels.metaDesc": "Auto-detect your Facebook Pages and linked Instagram accounts.",
     "channels.tiktokDesc": "Sign in to TikTok in 1 click to publish videos automatically.",
     "channels.telegramDesc": "Verify your bot and auto-detect your Telegram channel in 2 steps.",
+    "channels.trustNote": "We only post when you click Publish. We never see your password.",
+    "channels.reopenBrowser": "Open Browser Again",
+    "channels.oneClickReady": "1-Click Ready",
   },
   km: {
     "app.name": "Khmer Reel Studio",
@@ -454,5 +457,8 @@ export const TRANSLATIONS: Record<UILang, Record<string, string>> = {
     "channels.metaDesc": "រកឃើញ Facebook Pages និងគណនី Instagram ដែលភ្ជាប់គ្នាដោយស្វ័យប្រវត្តិ។",
     "channels.tiktokDesc": "ចូលគណនី TikTok ដោយ ១ ចុច ដើម្បីបង្ហោះវីដេអូដោយស្វ័យប្រវត្តិ។",
     "channels.telegramDesc": "ផ្ទៀងផ្ទាត់ Bot និងរកឆានែល Telegram របស់អ្នកក្នុង ២ ជំហានងាយៗ។",
+    "channels.trustNote": "យើងបង្ហោះវីដេអូតែពេលអ្នកចុច បង្ហោះ ប៉ុណ្ណោះ។ យើងមិនដែលដឹងពាក្យសម្ងាត់របស់អ្នកឡើយ។",
+    "channels.reopenBrowser": "បើកកម្មវិធីរុករកម្តងទៀត",
+    "channels.oneClickReady": "រួចរាល់សម្រាប់ ១ ចុច",
   },
 };

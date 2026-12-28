@@ -1,0 +1,6 @@
+name = "khmer-reel-studio-oauth-broker"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+FACEBOOK_GRAPH_API_VERSION = "v21.0"

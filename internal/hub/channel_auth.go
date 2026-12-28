@@ -53,6 +53,7 @@ type ChannelConnectSession struct {
 	redirectURI  string
 	clientID     string
 	clientSecret string
+	brokerURL    string
 	cancel       context.CancelFunc
 }
 
@@ -83,6 +84,10 @@ func newChannelSessionID(platform string) string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return "ch-" + platform + "-" + hex.EncodeToString(b)
+}
+
+func (h *Handler) oauthBrokerURL() string {
+	return strings.TrimRight(firstNonEmpty(h.cfg.OAuthBrokerURL, os.Getenv("OAUTH_BROKER_URL")), "/")
 }
 
 func (h *Handler) requestBaseURL(r *http.Request) string {
@@ -205,8 +210,10 @@ func (h *Handler) handleChannelsOverview(w http.ResponseWriter, r *http.Request)
 		byPlatform[d.Platform] = append(byPlatform[d.Platform], summary)
 	}
 
-	ytReady := strings.TrimSpace(h.cfg.YouTube.ClientID) != "" && strings.TrimSpace(h.cfg.YouTube.ClientSecret) != ""
-	metaReady := (strings.TrimSpace(h.cfg.Facebook.AppID) != "" && strings.TrimSpace(h.cfg.Facebook.AppSecret) != "") ||
+	brokerReady := h.oauthBrokerURL() != ""
+	ytReady := brokerReady || (strings.TrimSpace(h.cfg.YouTube.ClientID) != "" && strings.TrimSpace(h.cfg.YouTube.ClientSecret) != "")
+	metaReady := brokerReady ||
+		(strings.TrimSpace(h.cfg.Facebook.AppID) != "" && strings.TrimSpace(h.cfg.Facebook.AppSecret) != "") ||
 		strings.TrimSpace(h.cfg.Facebook.UserAccessToken) != ""
 	browserReady := geminiauth.FindBrowserBinary(h.cfg.StudioRoot) != ""
 	tiktokReady := (strings.TrimSpace(os.Getenv("TIKTOK_CLIENT_KEY")) != "" && strings.TrimSpace(os.Getenv("TIKTOK_CLIENT_SECRET")) != "") || browserReady
@@ -248,10 +255,11 @@ func (h *Handler) handleChannelsOverview(w http.ResponseWriter, r *http.Request)
 	}
 
 	httpjson.Write(w, http.StatusOK, map[string]any{
-		"ok":               true,
-		"encryptionSource": h.cipher.Source(),
-		"browserInstalled": browserReady,
-		"platforms":        overviews,
+		"ok":                    true,
+		"encryptionSource":      h.cipher.Source(),
+		"browserInstalled":      browserReady,
+		"oauthBrokerConfigured": brokerReady,
+		"platforms":             overviews,
 	})
 }
 
@@ -330,22 +338,24 @@ func writeOAuthResultHTML(w http.ResponseWriter, ok bool, title, detail string) 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	color := "#16A34A"
 	icon := "✓"
+	khmerNote := "បានភ្ជាប់ដោយជោគជ័យ! អ្នកអាចបិទផ្ទាំងនេះ ហើយត្រឡប់ទៅ Khmer Reel Studio វិញបាន។"
 	if !ok {
 		color = "#DC2626"
 		icon = "!"
+		khmerNote = "ការភ្ជាប់មិនទាន់ជោគជ័យទេ។ សូមបិទផ្ទាំងនេះ ហើយសាកល្បងម្តងទៀតក្នុង Khmer Reel Studio។"
 	}
 	fmt.Fprintf(w, `<!doctype html>
 <html><head><meta charset="utf-8"><title>%s</title>
 <style>
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
-.card{background:#fff;border:1px solid #E2E8F0;border-radius:6px;padding:28px 32px;max-width:440px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+body{font-family:'Kantumruy Pro',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:4px;padding:28px 32px;max-width:440px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,.06)}
 .badge{width:44px;height:44px;border-radius:999px;background:%s;color:#fff;font-size:22px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}
-h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#475569;margin:0;line-height:1.5}
+h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#475569;margin:0;line-height:1.6}.km{margin-top:8px;font-size:13px;color:#334155}
 </style></head>
-<body><div class="card"><div class="badge">%s</div><h1>%s</h1><p>%s</p></div>
-<script>setTimeout(function(){try{window.close();}catch(e){}},1600);</script>
+<body><div class="card"><div class="badge">%s</div><h1>%s</h1><p>%s</p><p class="km">%s</p></div>
+<script>setTimeout(function(){try{window.close();}catch(e){}},1800);</script>
 </body></html>`,
-		html.EscapeString(title), color, icon, html.EscapeString(title), html.EscapeString(detail))
+		html.EscapeString(title), color, icon, html.EscapeString(title), html.EscapeString(detail), khmerNote)
 }
 
 // --- 1. YouTube 1-Click Connect & Auto-Discovery ---
@@ -390,6 +400,33 @@ func (h *Handler) handleStartYouTubeConnect(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
+	redirectURI := h.requestBaseURL(r) + "/api/channels/connect/youtube/callback"
+	brokerURL := h.oauthBrokerURL()
+
+	// Zero-key 1-click path via Hosted OAuth Broker when no local Google client credentials are provided.
+	if (clientID == "" || clientSecret == "") && brokerURL != "" {
+		bParams := url.Values{}
+		bParams.Set("state", sessionID)
+		bParams.Set("callback", redirectURI)
+		authURL := brokerURL + "/auth/youtube/start?" + bParams.Encode()
+		sess := &ChannelConnectSession{
+			SessionID:   sessionID,
+			Platform:    "youtube",
+			Mode:        "oauth",
+			Stage:       "waiting_signin",
+			Status:      "pending",
+			Message:     "Browser opened — sign in to Google and choose your YouTube channel.",
+			AuthURL:     authURL,
+			StartedAt:   now,
+			redirectURI: redirectURI,
+			brokerURL:   brokerURL,
+		}
+		h.saveSession(sess)
+		_ = geminiauth.OpenURLInDefaultBrowser(authURL)
+		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "session": h.getSessionCopy(sessionID)})
+		return
+	}
+
 	if clientID == "" || clientSecret == "" {
 		sess := &ChannelConnectSession{
 			SessionID: sessionID,
@@ -407,7 +444,6 @@ func (h *Handler) handleStartYouTubeConnect(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	redirectURI := h.requestBaseURL(r) + "/api/channels/connect/youtube/callback"
 	params := url.Values{}
 	params.Set("client_id", clientID)
 	params.Set("redirect_uri", redirectURI)
@@ -441,14 +477,18 @@ func (h *Handler) handleYouTubeOAuthCallback(w http.ResponseWriter, r *http.Requ
 	sessionID := strings.TrimSpace(r.URL.Query().Get("state"))
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	errParam := strings.TrimSpace(r.URL.Query().Get("error"))
+	isBroker := strings.TrimSpace(r.URL.Query().Get("broker")) == "1"
+	brokerAccessToken := strings.TrimSpace(r.URL.Query().Get("access_token"))
+	brokerRefreshToken := strings.TrimSpace(r.URL.Query().Get("refresh_token"))
 
 	h.channelAuthMu.Lock()
 	sess, ok := h.channelSessions[sessionID]
-	var clientID, clientSecret, redirectURI string
+	var clientID, clientSecret, redirectURI, brokerURL string
 	if ok {
 		clientID = sess.clientID
 		clientSecret = sess.clientSecret
 		redirectURI = sess.redirectURI
+		brokerURL = sess.brokerURL
 	}
 	h.channelAuthMu.Unlock()
 
@@ -456,7 +496,7 @@ func (h *Handler) handleYouTubeOAuthCallback(w http.ResponseWriter, r *http.Requ
 		writeOAuthResultHTML(w, false, "Session Expired", "Please return to Khmer Reel Studio and click Connect YouTube again.")
 		return
 	}
-	if errParam != "" || code == "" {
+	if errParam != "" || (!isBroker && code == "") || (isBroker && brokerAccessToken == "") {
 		h.updateSession(sessionID, func(s *ChannelConnectSession) {
 			s.Status = "error"
 			s.Stage = "error"
@@ -472,50 +512,62 @@ func (h *Handler) handleYouTubeOAuthCallback(w http.ResponseWriter, r *http.Requ
 		s.Message = "Loading your YouTube channels..."
 	})
 
-	form := url.Values{}
-	form.Set("code", code)
-	form.Set("client_id", clientID)
-	form.Set("client_secret", clientSecret)
-	form.Set("redirect_uri", redirectURI)
-	form.Set("grant_type", "authorization_code")
+	accessToken := brokerAccessToken
+	refreshToken := brokerRefreshToken
+	if !isBroker {
+		form := url.Values{}
+		form.Set("code", code)
+		form.Set("client_id", clientID)
+		form.Set("client_secret", clientSecret)
+		form.Set("redirect_uri", redirectURI)
+		form.Set("grant_type", "authorization_code")
 
-	tokenEndpoint := strings.TrimSpace(h.cfg.YouTube.OAuthTokenURL)
-	if tokenEndpoint == "" {
-		tokenEndpoint = "https://oauth2.googleapis.com/token"
-	}
-	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, tokenEndpoint, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := h.httpClient.Do(req)
-	if err != nil {
-		h.updateSession(sessionID, func(s *ChannelConnectSession) {
-			s.Status = "error"
-			s.Stage = "error"
-			s.Error = "Could not finish Google sign-in. Please try again."
-			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
-		})
-		writeOAuthResultHTML(w, false, "Connection Error", "Could not reach Google. Return to Khmer Reel Studio and try again.")
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	var tokResp struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		Error        string `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &tokResp)
-	if resp.StatusCode >= 300 || tokResp.AccessToken == "" {
-		h.updateSession(sessionID, func(s *ChannelConnectSession) {
-			s.Status = "error"
-			s.Stage = "error"
-			s.Error = "Google did not approve YouTube access. Click Try Again and allow access."
-			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
-		})
-		writeOAuthResultHTML(w, false, "Sign-In Failed", "Please return to Khmer Reel Studio and try again.")
-		return
+		tokenEndpoint := strings.TrimSpace(h.cfg.YouTube.OAuthTokenURL)
+		if tokenEndpoint == "" {
+			tokenEndpoint = "https://oauth2.googleapis.com/token"
+		}
+		req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, tokenEndpoint, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := h.httpClient.Do(req)
+		if err != nil {
+			h.updateSession(sessionID, func(s *ChannelConnectSession) {
+				s.Status = "error"
+				s.Stage = "error"
+				s.Error = "Could not finish Google sign-in. Please try again."
+				s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+			})
+			writeOAuthResultHTML(w, false, "Connection Error", "Could not reach Google. Return to Khmer Reel Studio and try again.")
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		var tokResp struct {
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+			Error        string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &tokResp)
+		if resp.StatusCode >= 300 || tokResp.AccessToken == "" {
+			h.updateSession(sessionID, func(s *ChannelConnectSession) {
+				s.Status = "error"
+				s.Stage = "error"
+				s.Error = "Google did not approve YouTube access. Click Try Again and allow access."
+				s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+			})
+			writeOAuthResultHTML(w, false, "Sign-In Failed", "Please return to Khmer Reel Studio and try again.")
+			return
+		}
+		accessToken = tokResp.AccessToken
+		refreshToken = tokResp.RefreshToken
 	}
 
-	channels, err := h.fetchYouTubeChannels(r.Context(), tokResp.AccessToken, clientID, clientSecret, tokResp.RefreshToken)
+	channels, err := h.fetchYouTubeChannels(r.Context(), accessToken, clientID, clientSecret, refreshToken)
+	if isBroker && brokerURL != "" {
+		for i := range channels {
+			channels[i].Credentials["authMode"] = "broker"
+			channels[i].Credentials["brokerUrl"] = brokerURL
+		}
+	}
 	if err != nil || len(channels) == 0 {
 		h.updateSession(sessionID, func(s *ChannelConnectSession) {
 			s.Status = "error"
@@ -662,6 +714,33 @@ func (h *Handler) handleStartMetaConnect(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	redirectURI := h.requestBaseURL(r) + "/api/channels/connect/meta/callback"
+	brokerURL := h.oauthBrokerURL()
+
+	// Zero-key 1-click path via Hosted OAuth Broker when no local Meta app credentials are provided.
+	if (appID == "" || appSecret == "") && brokerURL != "" {
+		bParams := url.Values{}
+		bParams.Set("state", sessionID)
+		bParams.Set("callback", redirectURI)
+		authURL := brokerURL + "/auth/facebook/start?" + bParams.Encode()
+		sess := &ChannelConnectSession{
+			SessionID:   sessionID,
+			Platform:    "facebook",
+			Mode:        "oauth",
+			Stage:       "waiting_signin",
+			Status:      "pending",
+			Message:     "Browser opened — sign in to Facebook and choose your Pages and Instagram accounts.",
+			AuthURL:     authURL,
+			StartedAt:   now,
+			redirectURI: redirectURI,
+			brokerURL:   brokerURL,
+		}
+		h.saveSession(sess)
+		_ = geminiauth.OpenURLInDefaultBrowser(authURL)
+		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "session": h.getSessionCopy(sessionID)})
+		return
+	}
+
 	if appID == "" || appSecret == "" {
 		sess := &ChannelConnectSession{
 			SessionID: sessionID,
@@ -680,7 +759,6 @@ func (h *Handler) handleStartMetaConnect(w http.ResponseWriter, r *http.Request)
 	}
 
 	graphVer := firstNonEmpty(h.cfg.Facebook.GraphAPIVersion, "v21.0")
-	redirectURI := h.requestBaseURL(r) + "/api/channels/connect/meta/callback"
 	params := url.Values{}
 	params.Set("client_id", appID)
 	params.Set("redirect_uri", redirectURI)
@@ -712,6 +790,8 @@ func (h *Handler) handleMetaOAuthCallback(w http.ResponseWriter, r *http.Request
 	sessionID := strings.TrimSpace(r.URL.Query().Get("state"))
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	errParam := strings.TrimSpace(r.URL.Query().Get("error"))
+	isBroker := strings.TrimSpace(r.URL.Query().Get("broker")) == "1"
+	brokerUserToken := strings.TrimSpace(r.URL.Query().Get("user_access_token"))
 
 	h.channelAuthMu.Lock()
 	sess, ok := h.channelSessions[sessionID]
@@ -727,7 +807,7 @@ func (h *Handler) handleMetaOAuthCallback(w http.ResponseWriter, r *http.Request
 		writeOAuthResultHTML(w, false, "Session Expired", "Return to Khmer Reel Studio and click Connect Facebook / Instagram again.")
 		return
 	}
-	if errParam != "" || code == "" {
+	if errParam != "" || (!isBroker && code == "") || (isBroker && brokerUserToken == "") {
 		h.updateSession(sessionID, func(s *ChannelConnectSession) {
 			s.Status = "error"
 			s.Stage = "error"
@@ -743,45 +823,49 @@ func (h *Handler) handleMetaOAuthCallback(w http.ResponseWriter, r *http.Request
 		s.Message = "Loading your Facebook Pages and linked Instagram accounts..."
 	})
 
-	graphBase := strings.TrimRight(firstNonEmpty(h.cfg.Facebook.GraphBaseURL, "https://graph.facebook.com"), "/")
-	graphVer := firstNonEmpty(h.cfg.Facebook.GraphAPIVersion, "v21.0")
-	params := url.Values{}
-	params.Set("client_id", appID)
-	params.Set("client_secret", appSecret)
-	params.Set("redirect_uri", redirectURI)
-	params.Set("code", code)
+	userAccessToken := brokerUserToken
+	if !isBroker {
+		graphBase := strings.TrimRight(firstNonEmpty(h.cfg.Facebook.GraphBaseURL, "https://graph.facebook.com"), "/")
+		graphVer := firstNonEmpty(h.cfg.Facebook.GraphAPIVersion, "v21.0")
+		params := url.Values{}
+		params.Set("client_id", appID)
+		params.Set("client_secret", appSecret)
+		params.Set("redirect_uri", redirectURI)
+		params.Set("code", code)
 
-	tokenURL := fmt.Sprintf("%s/%s/oauth/access_token?%s", graphBase, graphVer, params.Encode())
-	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, tokenURL, nil)
-	resp, err := h.httpClient.Do(req)
-	if err != nil {
-		h.updateSession(sessionID, func(s *ChannelConnectSession) {
-			s.Status = "error"
-			s.Stage = "error"
-			s.Error = "Could not finish Facebook sign-in. Please try again."
-			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
-		})
-		writeOAuthResultHTML(w, false, "Connection Error", "Return to Khmer Reel Studio and try again.")
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	var tokResp struct {
-		AccessToken string `json:"access_token"`
-	}
-	_ = json.Unmarshal(raw, &tokResp)
-	if resp.StatusCode >= 300 || strings.TrimSpace(tokResp.AccessToken) == "" {
-		h.updateSession(sessionID, func(s *ChannelConnectSession) {
-			s.Status = "error"
-			s.Stage = "error"
-			s.Error = "Facebook did not approve page access. Click Try Again and select your Pages."
-			s.EndedAt = time.Now().UTC().Format(time.RFC3339)
-		})
-		writeOAuthResultHTML(w, false, "Sign-In Failed", "Please return to Khmer Reel Studio and try again.")
-		return
+		tokenURL := fmt.Sprintf("%s/%s/oauth/access_token?%s", graphBase, graphVer, params.Encode())
+		req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, tokenURL, nil)
+		resp, err := h.httpClient.Do(req)
+		if err != nil {
+			h.updateSession(sessionID, func(s *ChannelConnectSession) {
+				s.Status = "error"
+				s.Stage = "error"
+				s.Error = "Could not finish Facebook sign-in. Please try again."
+				s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+			})
+			writeOAuthResultHTML(w, false, "Connection Error", "Return to Khmer Reel Studio and try again.")
+			return
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		var tokResp struct {
+			AccessToken string `json:"access_token"`
+		}
+		_ = json.Unmarshal(raw, &tokResp)
+		if resp.StatusCode >= 300 || strings.TrimSpace(tokResp.AccessToken) == "" {
+			h.updateSession(sessionID, func(s *ChannelConnectSession) {
+				s.Status = "error"
+				s.Stage = "error"
+				s.Error = "Facebook did not approve page access. Click Try Again and select your Pages."
+				s.EndedAt = time.Now().UTC().Format(time.RFC3339)
+			})
+			writeOAuthResultHTML(w, false, "Sign-In Failed", "Please return to Khmer Reel Studio and try again.")
+			return
+		}
+		userAccessToken = tokResp.AccessToken
 	}
 
-	discovered, err := h.discoverMetaPagesAndInstagram(r.Context(), appID, appSecret, tokResp.AccessToken)
+	discovered, err := h.discoverMetaPagesAndInstagram(r.Context(), appID, appSecret, userAccessToken)
 	if err != nil || len(discovered) == 0 {
 		h.updateSession(sessionID, func(s *ChannelConnectSession) {
 			s.Status = "error"

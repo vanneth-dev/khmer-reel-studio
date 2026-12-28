@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+oauth-broker/.dev.vars
+oauth-broker/.wrangler/
 *.key
 *.pem
 *.secret
