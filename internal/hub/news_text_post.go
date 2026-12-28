@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"khmer-reel-studio/go/internal/db"
 	"khmer-reel-studio/go/internal/httpjson"
@@ -43,56 +42,21 @@ func (h *Handler) handlePreviewNewsURL(w http.ResponseWriter, r *http.Request) {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
 	}
-	rawURL := strings.TrimSpace(req.URL)
-	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
-		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "available": false, "status": 0})
-		return
-	}
-
-	client := telegramIPv4Client()
-	client.Timeout = 8 * time.Second
-	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, rawURL, nil)
-	if err != nil {
-		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "available": false, "status": 0})
-		return
-	}
-	httpReq.Header.Set("User-Agent", "TelegramBot (like TwitterBot)")
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "available": false, "status": 0, "error": err.Error()})
-		return
-	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	page := string(body)
-	meta := map[string]string{}
-	for _, tag := range metaTagRE.FindAllString(page, 120) {
-		pm := attrPropRE.FindStringSubmatch(tag)
-		cm := attrContRE.FindStringSubmatch(tag)
-		if len(pm) == 2 && len(cm) == 2 {
-			k := strings.ToLower(strings.TrimSpace(pm[1]))
-			if _, exists := meta[k]; !exists {
-				meta[k] = html.UnescapeString(strings.TrimSpace(cm[1]))
-			}
-		}
-	}
-	ogImage := firstNonEmpty(meta["og:image"], meta["twitter:image"])
-	ogTitle := firstNonEmpty(meta["og:title"], meta["twitter:title"])
-	ogDesc := firstNonEmpty(meta["og:description"], meta["twitter:description"], meta["description"])
-	siteName := meta["og:site_name"]
-	available := resp.StatusCode >= 200 && resp.StatusCode < 300 && (ogImage != "" || ogTitle != "")
-
-	httpjson.Write(w, http.StatusOK, map[string]any{
+	meta := fetchNewsLinkMeta(r.Context(), req.URL)
+	resp := map[string]any{
 		"ok":          true,
-		"available":   available,
-		"status":      resp.StatusCode,
-		"url":         rawURL,
-		"title":       ogTitle,
-		"description": ogDesc,
-		"image":       ogImage,
-		"siteName":    siteName,
-	})
+		"available":   meta.Available,
+		"status":      meta.Status,
+		"url":         meta.URL,
+		"title":       meta.Title,
+		"description": meta.Description,
+		"image":       meta.Image,
+		"siteName":    meta.SiteName,
+	}
+	if meta.Err != "" {
+		resp["error"] = meta.Err
+	}
+	httpjson.Write(w, http.StatusOK, resp)
 }
 
 func devNewsHistoryPath() string {
@@ -237,8 +201,15 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		return
 	}
 
-	// Clean accidental markdown fences if any
-	postText = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(postText, "```"), "```"))
+	// Run Deep Multi-Pass QA (3 to 4 passes: Cleanliness → Native Khmer → Grammar → Final Gate)
+	qaRes := deepQANewsPost(r.Context(), postText, func(qCtx context.Context, qPrompt string) (string, error) {
+		if h.geminiAuth == nil || !useGeminiWeb {
+			return "", fmt.Errorf("gemini web unavailable")
+		}
+		reply, _, err := h.geminiAuth.AskGeminiWeb(qCtx, "", qPrompt)
+		return reply, err
+	}, loadKhmerStyleGuide(h.cfg.StudioRoot))
+	postText = qaRes.PostText
 	firstLine := postText
 	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
 		firstLine = strings.TrimSpace(postText[:idx])
@@ -269,6 +240,9 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		"title":       firstLine,
 		"sourceUrl":   srcURL,
 		"postText":    postText,
+		"qaPasses":    qaRes.Passes,
+		"qaPassed":    qaRes.Passed,
+		"qaSummary":   qaRes.Summary,
 		"logId":       savedLog.ID,
 		"log":         savedLog,
 		"historyList": history,
@@ -318,10 +292,16 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
 	}
-	postText := strings.TrimSpace(req.PostText)
+	postText := sanitizeNewsPostText(req.PostText)
 	if postText == "" {
 		httpjson.Error(w, http.StatusBadRequest, "postText is required")
 		return
+	}
+	for _, iss := range detectNewsPostIssues(postText) {
+		if strings.HasPrefix(iss, "inappropriate_word:") {
+			httpjson.Error(w, http.StatusBadRequest, "Blocked by News QA safety check: inappropriate wording detected. Please edit and remove it before posting.")
+			return
+		}
 	}
 
 	allDests, err := h.socialDB.ListDestinations()
@@ -492,11 +472,38 @@ func (h *Handler) publishFacebookTextFeed(ctx context.Context, d db.SocialDestin
 		return AdapterPublishResult{}, fmt.Errorf("missing Facebook pageId or accessToken")
 	}
 	graphVer := "v21.0"
+	cleanLink := strings.TrimSpace(link)
+	if !strings.HasPrefix(cleanLink, "http") {
+		if m := urlExtractRE.FindString(message); m != "" {
+			cleanLink = strings.TrimRight(m, ".,)")
+		}
+	}
+
+	// Pro News Post: attach a crisp 1200x630 fitted cover image from the article's og:image / twitter:image
+	if strings.HasPrefix(cleanLink, "http") {
+		meta := fetchNewsLinkMeta(ctx, cleanLink)
+		if meta.Image != "" {
+			if jpgBytes, fitErr := downloadFittedNewsCover(ctx, meta.Image); fitErr == nil && len(jpgBytes) > 0 {
+				if res, photoErr := h.publishFacebookPhotoBytes(ctx, graphVer, pageID, token, message, jpgBytes); photoErr == nil {
+					return res, nil
+				} else {
+					log.Printf("[Facebook News] Fitted photo upload failed (%v), trying direct URL photo...", photoErr)
+				}
+			}
+			if res, photoErr := h.publishFacebookPhotoURL(ctx, graphVer, pageID, token, message, meta.Image); photoErr == nil {
+				return res, nil
+			} else {
+				log.Printf("[Facebook News] URL photo upload failed (%v), falling back to /feed link preview...", photoErr)
+			}
+		}
+	}
+
+	// Fallback: native Facebook /feed link preview card
 	endpoint := fmt.Sprintf("https://graph.facebook.com/%s/%s/feed", graphVer, url.PathEscape(pageID))
 	form := url.Values{}
 	form.Set("message", message)
-	if strings.HasPrefix(strings.TrimSpace(link), "http") {
-		form.Set("link", strings.TrimSpace(link))
+	if strings.HasPrefix(cleanLink, "http") {
+		form.Set("link", cleanLink)
 	}
 	form.Set("access_token", token)
 
@@ -771,7 +778,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 (7) '🗓 <Verified date in Khmer>'
 (8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	if h.geminiAuth == nil || !cfg.NewsUseGeminiWeb {
@@ -823,6 +830,27 @@ Use this exact @devnewskh layout (under 3,500 characters):
 			FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		})
 		return
+	}
+	// Guard 4: Deep Multi-Pass QA (3-4 passes: Cleanliness → 100% Native Khmer → Khmer Grammar → Final Gate)
+	qaRes := deepQANewsPost(ctx, postText, func(qCtx context.Context, qPrompt string) (string, error) {
+		qReply, _, qErr := h.geminiAuth.AskGeminiWeb(qCtx, "", qPrompt)
+		return qReply, qErr
+	}, loadKhmerStyleGuide(h.cfg.StudioRoot))
+	if !qaRes.Passed {
+		log.Printf("[Auto-News Worker] Blocked by Deep QA (%s); skipped.", qaRes.Summary)
+		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+			RunType:      "news_text_auto_post",
+			Topic:        "Blocked by Deep QA: " + firstLine,
+			Status:       "skipped",
+			ErrorMessage: qaRes.Summary,
+			StartedAt:    started,
+			FinishedAt:   time.Now().UTC().Format(time.RFC3339),
+		})
+		return
+	}
+	postText = qaRes.PostText
+	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
+		firstLine = strings.TrimSpace(postText[:idx])
 	}
 	srcURL := ""
 	if m := urlExtractRE.FindString(postText); m != "" {

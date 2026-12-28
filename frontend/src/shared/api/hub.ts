@@ -542,6 +542,9 @@ export async function generateDevNewsPost(options: {
   title: string;
   sourceUrl: string;
   postText: string;
+  qaPasses?: number;
+  qaPassed?: boolean;
+  qaSummary?: string;
   logId?: string;
   log?: NewsPostLog;
   historyList: DevNewsHistoryItem[];
@@ -551,6 +554,9 @@ export async function generateDevNewsPost(options: {
     title: string;
     sourceUrl: string;
     postText: string;
+    qaPasses?: number;
+    qaPassed?: boolean;
+    qaSummary?: string;
     logId?: string;
     log?: NewsPostLog;
     historyList?: DevNewsHistoryItem[];
@@ -561,13 +567,16 @@ export async function generateDevNewsPost(options: {
       source: options.source,
       useGeminiWeb: options.useGeminiWeb ?? true,
     },
-    { timeout: 180000 },
+    { timeout: 300000 },
   );
   return {
     source: data.source,
     title: data.title,
     sourceUrl: data.sourceUrl,
     postText: data.postText,
+    qaPasses: data.qaPasses,
+    qaPassed: data.qaPassed,
+    qaSummary: data.qaSummary,
     logId: data.logId,
     log: data.log,
     historyList: data.historyList ?? [],

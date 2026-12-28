@@ -187,6 +187,7 @@ export const AutomationPage: React.FC = () => {
   const [newsLinkPreview, setNewsLinkPreview] = useState<NewsLinkPreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [newsSource, setNewsSource] = useState("");
+  const [newsQASummary, setNewsQASummary] = useState("");
   const [devNewsHistory, setDevNewsHistory] = useState<DevNewsHistoryItem[]>([]);
   const [newsPublishResults, setNewsPublishResults] = useState<DevNewsPublishResult[]>([]);
   const [newsPostLogs, setNewsPostLogs] = useState<NewsPostLog[]>([]);
@@ -388,6 +389,7 @@ export const AutomationPage: React.FC = () => {
       setNewsDraftUrl(res.sourceUrl);
       setNewsDraftLogId(res.logId ?? "");
       setNewsSource(res.source);
+      setNewsQASummary(res.qaSummary ?? "");
       setDevNewsHistory(res.historyList);
       void loadNewsLogs();
       showNotice(
@@ -427,6 +429,7 @@ export const AutomationPage: React.FC = () => {
         setNewsDraftUrl(urlToPost);
         setNewsDraftLogId(activeLogId);
         setNewsSource(gen.source);
+        setNewsQASummary(gen.qaSummary ?? "");
         setDevNewsHistory(gen.historyList);
       }
       const res = await publishDevNewsPost({
@@ -494,6 +497,7 @@ export const AutomationPage: React.FC = () => {
       setNewsDraftUrl(res.sourceUrl);
       setNewsDraftLogId(res.logId ?? "");
       setNewsSource(res.source);
+      setNewsQASummary(res.qaSummary ?? "");
       setDevNewsHistory(res.historyList);
       void loadNewsLogs();
       showNotice(
@@ -1312,11 +1316,18 @@ export const AutomationPage: React.FC = () => {
                       <span className="font-semibold text-[var(--studio-ink)] khmer-safe">
                         {t("auto.newsDraftLabel")} ({newsDraftText.length} chars)
                       </span>
-                      {newsSource && (
-                        <span className="px-2 py-0.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)]">
-                          {newsSource}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {newsQASummary && (
+                          <span className="px-2 py-0.5 rounded-[2px] bg-[#DCFCE7] border border-[#BBF7D0] text-[11px] font-medium text-[#15803D]">
+                            ✓ {newsQASummary}
+                          </span>
+                        )}
+                        {newsSource && (
+                          <span className="px-2 py-0.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)]">
+                            {newsSource}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {devNewsHistory.length > 1 && (
