@@ -54,6 +54,16 @@ export interface AudioFileItem {
   wavFile?: string;
   srtFile?: string;
   vttFile?: string;
+  txtFile?: string;
+  jsonFile?: string;
+  voice?: string;
+  model?: string;
+  mode?: string;
+  script?: string;
+  mp3Size?: number;
+  wavSize?: number;
+  durationSec?: number;
+  modTime?: string;
   sizeBytes?: number;
   updatedAt?: string;
 }

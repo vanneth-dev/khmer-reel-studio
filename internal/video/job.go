@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/deps"
 	"khmer-reel-studio/go/internal/memory"
 	"khmer-reel-studio/go/internal/tts"
 	"net/http"
@@ -393,27 +394,46 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 
 	if !hasVoiceover {
 		ttsVoice, ttsModel := config.DefaultVoiceModel(req.Voice, req.Model)
-		h.appendJobLog(job.ID, fmt.Sprintf("Generating Khmer voiceover via %s (%s)...", ttsModel, ttsVoice))
+		ttsAttempts := []struct {
+			model string
+			voice string
+		}{
+			{model: ttsModel, voice: ttsVoice},
+		}
+		if ttsModel != "edge-neural-khmer" {
+			ttsAttempts = append(ttsAttempts, struct {
+				model string
+				voice string
+			}{model: "edge-neural-khmer", voice: "km-KH-PisethNeural"})
+		}
+
 		ttsURL := &url.URL{
 			Scheme: "http",
 			Host:   "127.0.0.1:" + h.cfg.Port,
 			Path:   "/api/generate",
 		}
-		ttsBody, _ := json.Marshal(map[string]any{
-			"text":      pkg.Script,
-			"model":     ttsModel,
-			"voice":     ttsVoice,
-			"style":     "",
-			"speed":     1.0,
-			"enableSfx": false,
-			"filename":  slug,
-		})
-		httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ttsURL.String(), bytes.NewReader(ttsBody))
-		httpReq.Header.Set("Content-Type", "application/json")
-		resp, ttsErr := (&http.Client{Timeout: 3 * time.Minute}).Do(httpReq)
-		if ttsErr != nil {
-			h.appendJobLog(job.ID, "TTS request warning: "+ttsErr.Error())
-		} else {
+		for idx, attempt := range ttsAttempts {
+			if idx > 0 {
+				h.appendJobLog(job.ID, fmt.Sprintf("Retrying Khmer voiceover with automatic backup %s (%s)...", attempt.model, attempt.voice))
+			} else {
+				h.appendJobLog(job.ID, fmt.Sprintf("Generating Khmer voiceover via %s (%s)...", attempt.model, attempt.voice))
+			}
+			ttsBody, _ := json.Marshal(map[string]any{
+				"text":      pkg.Script,
+				"model":     attempt.model,
+				"voice":     attempt.voice,
+				"style":     "",
+				"speed":     1.0,
+				"enableSfx": false,
+				"filename":  slug,
+			})
+			httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ttsURL.String(), bytes.NewReader(ttsBody))
+			httpReq.Header.Set("Content-Type", "application/json")
+			resp, ttsErr := (&http.Client{Timeout: 3 * time.Minute}).Do(httpReq)
+			if ttsErr != nil {
+				h.appendJobLog(job.ID, "TTS request warning: "+ttsErr.Error())
+				continue
+			}
 			rawTTS, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 			resp.Body.Close()
 			var ttsRes struct {
@@ -443,6 +463,9 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 					_ = copyFileSimple(srtSrc, filepath.Join(assetsDir, "captions.srt"))
 					h.appendJobLog(job.ID, "Subtitles staged at output/captions.srt.")
 				}
+				if hasVoiceover {
+					break
+				}
 			} else if ttsRes.Error != "" {
 				h.appendJobLog(job.ID, "TTS returned warning: "+ttsRes.Error)
 			}
@@ -451,8 +474,8 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 
 	mp4File := filepath.Join(outputDir, slug+".mp4")
 	thumbFile := filepath.Join(outputDir, "thumbnail.png")
-	ffmpegPath, ffErr := exec.LookPath("ffmpeg")
-	if ffErr == nil && hasVoiceover {
+	ffmpegPath := deps.FindFFmpeg(h.cfg.StudioRoot)
+	if ffmpegPath != "" && hasVoiceover {
 		preferredBrowser := ""
 		if h.geminiAuth != nil {
 			preferredBrowser = h.geminiAuth.FindBrowser()

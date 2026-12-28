@@ -1,5 +1,81 @@
 import { publicApi } from "../../shared/api/clients";
+import { env } from "../../shared/config/env";
 import type { AudioFileItem } from "../../shared/types/studio";
+
+export interface VoiceCatalogItem {
+  id: string;
+  name: string;
+  nameKm: string;
+  gender: "male" | "female";
+  languageTag: string;
+  accentTag: string;
+  vibeEn: string;
+  vibeKm: string;
+  engine: "gemini" | "edge" | "desktop";
+  recommendedModel: string;
+  previewTextKm: string;
+  badgeColor: string;
+  isDefault?: boolean;
+}
+
+export interface TonePresetItem {
+  id: string;
+  labelEn: string;
+  labelKm: string;
+  vibeEn: string;
+  vibeKm: string;
+  prompt: string;
+  defaultSpeed: number;
+}
+
+export interface DialogueTurn {
+  speaker: string;
+  voice: string;
+  style?: string;
+  text: string;
+}
+
+export interface ExampleScriptItem {
+  id: string;
+  labelEn: string;
+  labelKm: string;
+  mode: "single" | "dialogue";
+  toneId: string;
+  text?: string;
+  turns?: DialogueTurn[];
+}
+
+export interface VoiceSidecarCue {
+  index: number;
+  startSec: number;
+  endSec: number;
+  speaker?: string;
+  voice?: string;
+  text: string;
+}
+
+export interface VoiceSidecarJSON {
+  baseName: string;
+  mode: "single" | "dialogue" | string;
+  voice: string;
+  model: string;
+  speed: number;
+  durationSec: number;
+  script: string;
+  turns?: DialogueTurn[];
+  cues: VoiceSidecarCue[];
+  createdAt: string;
+}
+
+export interface VoiceCatalogResponse {
+  ok: boolean;
+  defaultModel: string;
+  defaultVoice: string;
+  defaultSpeed: number;
+  voices: VoiceCatalogItem[];
+  tonePresets: TonePresetItem[];
+  exampleScripts: ExampleScriptItem[];
+}
 
 export interface GenerateVoicePayload {
   filename: string;
@@ -13,15 +89,46 @@ export interface GenerateVoicePayload {
   apiKey?: string;
 }
 
+export interface GenerateDialoguePayload {
+  filename: string;
+  model: string;
+  style: string;
+  speed: number;
+  pauseMs: number;
+  enableSfx: boolean;
+  sfxLevel: string;
+  apiKey?: string;
+  turns: DialogueTurn[];
+}
+
 export interface GenerateVoiceResult {
   ok: boolean;
   baseName: string;
   mp3File: string;
   wavFile: string;
   srtFile?: string;
+  vttFile?: string;
+  txtFile?: string;
+  jsonFile?: string;
+  cueCount?: number;
+  cues?: VoiceSidecarCue[];
   durationSec: number;
   modelUsed: string;
   voice: string;
+}
+
+export async function getVoiceCatalog(): Promise<VoiceCatalogResponse> {
+  const res = await publicApi.get<VoiceCatalogResponse>("/tts/catalog");
+  return res.data;
+}
+
+export function voicePreviewUrl(voiceId: string): string {
+  return `${env.apiBaseUrl}/tts/preview/${encodeURIComponent(voiceId)}`;
+}
+
+export function audioAssetUrl(filename: string, download = false): string {
+  const base = `${env.apiBaseUrl}/audio/${encodeURIComponent(filename)}`;
+  return download ? `${base}?download=1` : base;
 }
 
 export async function listAudioFiles(): Promise<AudioFileItem[]> {
@@ -32,7 +139,42 @@ export async function listAudioFiles(): Promise<AudioFileItem[]> {
 export async function generateVoice(
   payload: GenerateVoicePayload
 ): Promise<GenerateVoiceResult> {
-  const res = await publicApi.post<GenerateVoiceResult>("/generate", payload);
+  const res = await publicApi.post<GenerateVoiceResult>("/generate", payload, {
+    timeout: 240000,
+  });
+  return res.data;
+}
+
+export async function generateDialogue(
+  payload: GenerateDialoguePayload
+): Promise<GenerateVoiceResult> {
+  const res = await publicApi.post<GenerateVoiceResult>("/tts/dialogue", payload, {
+    timeout: 300000,
+  });
+  return res.data;
+}
+
+export async function fetchVoiceSidecar(
+  baseName: string
+): Promise<VoiceSidecarJSON | null> {
+  try {
+    const res = await publicApi.get<VoiceSidecarJSON>(
+      `/audio/${encodeURIComponent(`${baseName}.json`)}`
+    );
+    return res.data;
+  } catch {
+    return null;
+  }
+}
+
+export async function renameAudioFile(
+  baseName: string,
+  newName: string
+): Promise<{ ok: boolean; baseName: string }> {
+  const res = await publicApi.patch<{ ok: boolean; baseName: string }>(
+    `/files/${encodeURIComponent(baseName)}`,
+    { newName }
+  );
   return res.data;
 }
 

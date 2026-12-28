@@ -30,20 +30,23 @@ type GenerateRequest struct {
 }
 
 type GenerateResponse struct {
-	OK            bool       `json:"ok"`
-	BaseName      string     `json:"baseName"`
-	MP3File       string     `json:"mp3File"`
-	WAVFile       string     `json:"wavFile"`
-	SRTFile       string     `json:"srtFile,omitempty"`
-	VTTFile       string     `json:"vttFile,omitempty"`
-	CueCount      int        `json:"cueCount,omitempty"`
-	SFXCount      int        `json:"sfxCount,omitempty"`
-	SFXEvents     []SFXEvent `json:"sfxEvents,omitempty"`
-	DurationSec   float64    `json:"durationSec"`
-	ModelUsed     string     `json:"modelUsed"`
-	Voice         string     `json:"voice"`
-	OutputDir     string     `json:"outputDir"`
-	AppliedMemory bool       `json:"appliedMemory"`
+	OK            bool              `json:"ok"`
+	BaseName      string            `json:"baseName"`
+	MP3File       string            `json:"mp3File"`
+	WAVFile       string            `json:"wavFile"`
+	SRTFile       string            `json:"srtFile,omitempty"`
+	VTTFile       string            `json:"vttFile,omitempty"`
+	TXTFile       string            `json:"txtFile,omitempty"`
+	JSONFile      string            `json:"jsonFile,omitempty"`
+	CueCount      int               `json:"cueCount,omitempty"`
+	Cues          []VoiceSidecarCue `json:"cues,omitempty"`
+	SFXCount      int               `json:"sfxCount,omitempty"`
+	SFXEvents     []SFXEvent        `json:"sfxEvents,omitempty"`
+	DurationSec   float64           `json:"durationSec"`
+	ModelUsed     string            `json:"modelUsed"`
+	Voice         string            `json:"voice"`
+	OutputDir     string            `json:"outputDir"`
+	AppliedMemory bool              `json:"appliedMemory"`
 }
 
 type AudioGroup struct {
@@ -52,6 +55,12 @@ type AudioGroup struct {
 	WAVFile     string  `json:"wavFile,omitempty"`
 	SRTFile     string  `json:"srtFile,omitempty"`
 	VTTFile     string  `json:"vttFile,omitempty"`
+	TXTFile     string  `json:"txtFile,omitempty"`
+	JSONFile    string  `json:"jsonFile,omitempty"`
+	Voice       string  `json:"voice,omitempty"`
+	Model       string  `json:"model,omitempty"`
+	Mode        string  `json:"mode,omitempty"`
+	Script      string  `json:"script,omitempty"`
 	MP3Size     int64   `json:"mp3Size,omitempty"`
 	WAVSize     int64   `json:"wavSize,omitempty"`
 	DurationSec float64 `json:"durationSec"`
@@ -89,6 +98,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/generate", h.handleGenerate)
 	mux.HandleFunc("GET /api/audio/{filename}", h.handleServeAudio)
 	mux.HandleFunc("DELETE /api/files/{baseName}", h.handleDeleteFile)
+	mux.HandleFunc("PATCH /api/files/{baseName}", h.handleRenameFile)
+	mux.HandleFunc("GET /api/tts/catalog", h.handleCatalog)
+	mux.HandleFunc("GET /api/tts/preview/{voiceId}", h.handleVoicePreview)
+	mux.HandleFunc("POST /api/tts/dialogue", h.handleGenerateDialogue)
 }
 
 func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +135,7 @@ func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		name := entry.Name()
 		ext := strings.ToLower(filepath.Ext(name))
-		if ext != ".mp3" && ext != ".wav" && ext != ".srt" && ext != ".vtt" {
+		if ext != ".mp3" && ext != ".wav" && ext != ".srt" && ext != ".vtt" && ext != ".txt" && ext != ".json" {
 			return
 		}
 		info, err := entry.Info()
@@ -149,6 +162,19 @@ func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
 			g.SRTFile = name
 		case ".vtt":
 			g.VTTFile = name
+		case ".txt":
+			g.TXTFile = name
+		case ".json":
+			g.JSONFile = name
+			if raw, rErr := os.ReadFile(filepath.Join(dir, name)); rErr == nil {
+				var meta VoiceSidecarJSON
+				if json.Unmarshal(raw, &meta) == nil {
+					g.Voice = meta.Voice
+					g.Model = meta.Model
+					g.Mode = meta.Mode
+					g.Script = meta.Script
+				}
+			}
 		}
 		if info.ModTime().Unix() > g.modUnix {
 			g.modUnix = info.ModTime().Unix()
@@ -158,6 +184,9 @@ func (h *Handler) handleListFiles(w http.ResponseWriter, r *http.Request) {
 
 	for _, entry := range entries {
 		if entry.IsDir() {
+			if strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
 			subDir := filepath.Join(h.cfg.OutputDir, entry.Name())
 			subEntries, err := os.ReadDir(subDir)
 			if err != nil {
@@ -293,7 +322,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	srtPath := filepath.Join(itemDir, srtName)
 	vttPath := filepath.Join(itemDir, vttName)
 
-	if err := encodeWAV(r.Context(), pcmBytes, sampleRate, req.Speed, wavPath); err != nil {
+	if err := encodeWAVWithFFmpeg(r.Context(), h.cfg.StudioRoot, pcmBytes, sampleRate, req.Speed, wavPath); err != nil {
 		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode WAV: "+err.Error())
 		return
 	}
@@ -328,12 +357,34 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := encodeMP3FromWAV(r.Context(), wavPath, mp3Path); err != nil {
+	if err := encodeMP3WithFFmpeg(r.Context(), h.cfg.StudioRoot, wavPath, mp3Path); err != nil {
 		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode MP3: "+err.Error())
 		return
 	}
 
 	dur, _ := readWAVDuration(wavPath)
+	sidecarCues := make([]VoiceSidecarCue, 0, len(cues))
+	for _, c := range cues {
+		sidecarCues = append(sidecarCues, VoiceSidecarCue{
+			Index:    c.Index,
+			StartSec: c.StartSec,
+			EndSec:   c.EndSec,
+			Voice:    req.Voice,
+			Text:     c.Text,
+		})
+	}
+	txtName, jsonName := writeTranscriptSidecars(itemDir, baseName, VoiceSidecarJSON{
+		BaseName:    baseName,
+		Mode:        "single",
+		Voice:       req.Voice,
+		Model:       req.Model,
+		Speed:       req.Speed,
+		DurationSec: dur,
+		Script:      req.Text,
+		Cues:        sidecarCues,
+		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
+	})
+
 	_, _ = h.memory.RecordRun(memory.GenerationRun{
 		BaseName:    baseName,
 		Voice:       req.Voice,
@@ -351,7 +402,10 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		WAVFile:       wavName,
 		SRTFile:       srtName,
 		VTTFile:       vttName,
+		TXTFile:       txtName,
+		JSONFile:      jsonName,
 		CueCount:      len(cues),
+		Cues:          sidecarCues,
 		SFXCount:      len(sfxEvents),
 		SFXEvents:     sfxEvents,
 		DurationSec:   dur,
@@ -365,7 +419,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleServeAudio(w http.ResponseWriter, r *http.Request) {
 	filename := filepath.Base(r.PathValue("filename"))
 	ext := strings.ToLower(filepath.Ext(filename))
-	if filename == "." || filename == "/" || (ext != ".mp3" && ext != ".wav" && ext != ".srt" && ext != ".vtt") {
+	if filename == "." || filename == "/" || (ext != ".mp3" && ext != ".wav" && ext != ".srt" && ext != ".vtt" && ext != ".txt" && ext != ".json") {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid media filename.")
 		return
 	}
@@ -381,10 +435,13 @@ func (h *Handler) handleServeAudio(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if ext == ".vtt" {
+	switch ext {
+	case ".vtt":
 		w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
-	} else if ext == ".srt" {
+	case ".srt", ".txt":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	case ".json":
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	}
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
@@ -401,7 +458,7 @@ func (h *Handler) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 
 	deleted := 0
 	itemDir := filepath.Join(h.cfg.OutputDir, baseName)
-	for _, ext := range []string{".mp3", ".wav", ".srt", ".vtt"} {
+	for _, ext := range []string{".mp3", ".wav", ".srt", ".vtt", ".txt", ".json"} {
 		if err := os.Remove(filepath.Join(itemDir, baseName+ext)); err == nil {
 			deleted++
 		}
