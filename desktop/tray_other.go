@@ -3,12 +3,14 @@
 package main
 
 import (
+	"runtime"
+
 	"fyne.io/systray"
 	"gemini-tts-studio/go/pkg/studioapp"
 )
 
 func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {
-	systray.Register(func() {
+	onReady := func() {
 		systray.SetIcon(buildTrayIconPNG())
 		systray.SetTooltip("Khmer Reel Studio — Running in Background")
 
@@ -53,5 +55,18 @@ func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func(
 				}
 			}
 		}()
-	}, func() {})
+	}
+
+	if runtime.GOOS == "windows" {
+		go func() {
+			runtime.LockOSThread()
+			systray.Run(onReady, func() {})
+		}()
+		return
+	}
+	systray.Register(onReady, func() {})
+}
+
+func stopTray() {
+	systray.Quit()
 }

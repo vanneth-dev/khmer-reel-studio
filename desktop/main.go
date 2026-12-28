@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"os"
+	"runtime"
 
 	"gemini-tts-studio/go/pkg/studioapp"
 	"github.com/wailsapp/wails/v2"
@@ -40,8 +42,14 @@ func main() {
 		MinHeight:         640,
 		DisableResize:     false,
 		WindowStartState:  options.Maximised,
-		HideWindowOnClose: true,
-		Menu:              app.buildAppMenu(),
+		HideWindowOnClose: runtime.GOOS == "darwin",
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "khmer-reel-studio-desktop-v1",
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				app.showWindow()
+			},
+		},
+		Menu: app.buildAppMenu(),
 		AssetServer: &assetserver.Options{
 			Assets:  assets,
 			Handler: studioHandler,
@@ -49,6 +57,9 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 248, G: 250, B: 252, A: 1},
 		OnStartup:        app.startup,
 		OnDomReady:       app.domReady,
+		OnShutdown: func(_ context.Context) {
+			app.forceQuit()
+		},
 		Bind: []interface{}{
 			app,
 		},

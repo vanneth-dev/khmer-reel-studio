@@ -103,3 +103,5 @@ func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func(
 		C.int(len(appPNG)),
 	)
 }
+
+func stopTray() {}
