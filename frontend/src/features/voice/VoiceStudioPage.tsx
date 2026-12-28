@@ -82,6 +82,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   const [tonePresets, setTonePresets] = useState<TonePresetItem[]>([]);
   const [exampleScripts, setExampleScripts] = useState<ExampleScriptItem[]>([]);
   const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female">("all");
+  const [voiceSearch, setVoiceSearch] = useState("");
 
   const [mode, setMode] = useState<"single" | "dialogue">("single");
   const [selectedVoiceId, setSelectedVoiceId] = useState("Charon");
@@ -150,9 +151,20 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   }, []);
 
   const filteredVoices = useMemo(() => {
-    if (genderFilter === "all") return voices;
-    return voices.filter((v) => v.gender === genderFilter);
-  }, [voices, genderFilter]);
+    const q = voiceSearch.trim().toLowerCase();
+    return voices.filter((v) => {
+      if (genderFilter !== "all" && v.gender !== genderFilter) return false;
+      if (!q) return true;
+      return (
+        v.id.toLowerCase().includes(q) ||
+        v.name.toLowerCase().includes(q) ||
+        v.nameKm.toLowerCase().includes(q) ||
+        v.accentTag.toLowerCase().includes(q) ||
+        v.vibeEn.toLowerCase().includes(q) ||
+        v.vibeKm.toLowerCase().includes(q)
+      );
+    });
+  }, [voices, genderFilter, voiceSearch]);
 
   const filteredLibrary = useMemo(() => {
     const q = libraryQuery.trim().toLowerCase();
@@ -504,31 +516,43 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
             <section className="studio-card p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-secondary)] khmer-safe">
-                  {t("voice.chooseVoice")}
+                  {t("voice.chooseVoice")} ({filteredVoices.length}/{voices.length})
                 </h2>
-                <div className="inline-flex items-center gap-1">
-                  {(["all", "male", "female"] as const).map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setGenderFilter(g)}
-                      className={`h-6 px-2.5 rounded-[2px] text-[11px] font-medium transition-colors khmer-safe ${
-                        genderFilter === g
-                          ? "bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] border border-[var(--studio-indigo-border)]"
-                          : "text-[var(--studio-muted)] hover:bg-[var(--studio-surface-subtle)]"
-                      }`}
-                    >
-                      {g === "all"
-                        ? t("voice.filterAll")
-                        : g === "male"
-                          ? t("voice.filterMale")
-                          : t("voice.filterFemale")}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="h-3 w-3 text-[var(--studio-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={voiceSearch}
+                      onChange={(e) => setVoiceSearch(e.target.value)}
+                      placeholder={t("voice.searchVoices")}
+                      className="h-6 w-40 pl-6 pr-2 rounded-[2px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/60 text-[11px] text-[var(--studio-ink)] placeholder:text-[var(--studio-muted)] khmer-safe"
+                    />
+                  </div>
+                  <div className="inline-flex items-center gap-1">
+                    {(["all", "male", "female"] as const).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setGenderFilter(g)}
+                        className={`h-6 px-2.5 rounded-[2px] text-[11px] font-medium transition-colors khmer-safe ${
+                          genderFilter === g
+                            ? "bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] border border-[var(--studio-indigo-border)]"
+                            : "text-[var(--studio-muted)] hover:bg-[var(--studio-surface-subtle)]"
+                        }`}
+                      >
+                        {g === "all"
+                          ? t("voice.filterAll")
+                          : g === "male"
+                            ? t("voice.filterMale")
+                            : t("voice.filterFemale")}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
                 {filteredVoices.map((v) => {
                   const selected = selectedVoiceId === v.id;
                   const isPreviewing = previewingId === v.id;
@@ -584,11 +608,35 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                           >
                             {lang === "km" ? v.usageLabelKm : v.usageLabelEn}
                           </span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded-[2px] font-semibold font-mono tabular-nums ${
+                              v.khmerScore >= 93
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : v.khmerScore >= 89
+                                  ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                  : "bg-amber-50 text-amber-800 border border-amber-200"
+                            }`}
+                          >
+                            {t("voice.khmerClarity")} {v.khmerScore}%
+                          </span>
                           {v.previewCached && (
                             <span className="px-1.5 py-0.2 rounded-[2px] bg-slate-100 text-slate-600 khmer-safe">
                               ✓ {t("voice.cachedBadge")}
                             </span>
                           )}
+                        </div>
+
+                        <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              v.khmerScore >= 93
+                                ? "bg-emerald-500"
+                                : v.khmerScore >= 89
+                                  ? "bg-indigo-500"
+                                  : "bg-amber-500"
+                            }`}
+                            style={{ width: `${Math.max(0, Math.min(100, v.khmerScore))}%` }}
+                          />
                         </div>
 
                         <p className="text-[11px] text-[var(--studio-muted)] line-clamp-2 khmer-safe">

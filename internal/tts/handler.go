@@ -258,22 +258,42 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	var err error
 
 	if useDesktopTTS {
+		var webErr error
 		if h.geminiAuth == nil {
-			httpjson.Error(w, http.StatusServiceUnavailable, "Gemini Desktop App TTS is not initialized. Open Gemini Auth (/gemini-auth) or choose a backup TTS model.")
-			return
+			webErr = fmt.Errorf("Gemini Desktop App TTS is not initialized")
+		} else {
+			rawAudio, mimeType, acc, err := h.geminiAuth.SynthesizeSpeechGeminiWeb(r.Context(), "", spokenText)
+			if err != nil {
+				webErr = err
+			} else {
+				pcmBytes, sampleRate, webErr = decodeAudioBytesToPCM(r.Context(), rawAudio, mimeType)
+				if webErr == nil && acc != nil && strings.TrimSpace(acc.Label) != "" {
+					req.Voice = fmt.Sprintf("Gemini Desktop (%s)", strings.TrimSpace(acc.Label))
+				}
+			}
 		}
-		rawAudio, mimeType, acc, webErr := h.geminiAuth.SynthesizeSpeechGeminiWeb(r.Context(), "", spokenText)
 		if webErr != nil {
-			httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Desktop App TTS failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
-			return
-		}
-		pcmBytes, sampleRate, err = decodeAudioBytesToPCM(r.Context(), rawAudio, mimeType)
-		if err != nil {
-			httpjson.Error(w, http.StatusBadGateway, "Failed to decode Gemini Desktop App TTS audio: "+err.Error())
-			return
-		}
-		if acc != nil && strings.TrimSpace(acc.Label) != "" {
-			req.Voice = fmt.Sprintf("Gemini Desktop (%s)", strings.TrimSpace(acc.Label))
+			// Auto-fix: seamlessly fail over to Gemini API TTS or Free Native Khmer Neural TTS instead of failing.
+			keys := h.resolveKeys(req.APIKey)
+			if len(keys) > 0 {
+				log.Printf("Gemini Desktop Listen failed (%v); auto-failing over to Gemini API (Charon)", webErr)
+				req.Model = "gemini-3.8-flash-tts"
+				req.Voice = "Charon"
+				if strings.TrimSpace(appliedStyle) == "" {
+					appliedStyle = config.ReelStyle
+				}
+				pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, appliedStyle, spokenText, keys)
+			} else {
+				pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), "km-KH-PisethNeural", spokenText, appliedStyle)
+				if err == nil {
+					req.Model = "edge-neural-khmer"
+					req.Voice = "km-KH-PisethNeural"
+				}
+			}
+			if err != nil {
+				httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Desktop App TTS failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
+				return
+			}
 		}
 	} else if useEdgeTTS {
 		pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), req.Voice, spokenText, appliedStyle)

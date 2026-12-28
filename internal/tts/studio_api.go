@@ -31,6 +31,7 @@ type VoiceCatalogItem struct {
 	Engine           string `json:"engine"` // "gemini" | "edge" | "desktop"
 	UsageLabelEn     string `json:"usageLabelEn"`
 	UsageLabelKm     string `json:"usageLabelKm"`
+	KhmerScore       int    `json:"khmerScore"` // 0-100 Khmer clarity rating
 	RecommendedModel string `json:"recommendedModel"`
 	PreviewTextKm    string `json:"previewTextKm"`
 	PreviewCached    bool   `json:"previewCached"`
@@ -100,163 +101,80 @@ type VoiceSidecarJSON struct {
 }
 
 func buildVoiceCatalog() []VoiceCatalogItem {
-	return []VoiceCatalogItem{
-		{
-			ID:               "Charon",
-			Name:             "Charon (Phnom Penh Bro)",
-			NameKm:           "Charon (បងប្រុសភ្នំពេញ)",
-			Gender:           "male",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Phnom Penh Native",
-			VibeEn:           "Deep, warm older brother voice — default for authentic Khmer Reels",
-			VibeKm:           "សំឡេងបុរសកក់ក្តៅ បែបបងប្រុសភ្នំពេញធម្មជាតិ — លំនាំដើមសម្រាប់ Reels",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "សួស្តីបងប្អូន! នេះគឺជាសំឡេង Charon សម្រាប់បង្កើតវីដេអូ Reels ភាសាខ្មែរធម្មជាតិ។",
-			BadgeColor:       "#4F46E5",
-			IsDefault:        true,
-		},
-		{
-			ID:               "km-KH-PisethNeural",
-			Name:             "Piseth (Native Khmer)",
-			NameKm:           "ពិសិដ្ឋ (ខ្មែរដើម · ឥតគិតថ្លៃ)",
-			Gender:           "male",
-			LanguageTag:      "Khmer Native",
-			AccentTag:        "Cambodia Free",
-			VibeEn:           "100% native Cambodian male neural voice — free, no API key",
-			VibeKm:           "សំឡេងប្រុសខ្មែរ ១០០% ច្បាស់ល្អ ឥតគិតថ្លៃ មិនត្រូវការ API Key",
-			Engine:           "edge",
-			RecommendedModel: "edge-neural-khmer",
-			PreviewTextKm:    "សួស្តីអ្នកទាំងអស់គ្នា! ខ្ញុំឈ្មោះពិសិដ្ឋ ជាសំឡេងខ្មែរធម្មជាតិឥតគិតថ្លៃ។",
-			BadgeColor:       "#0D9488",
-		},
-		{
-			ID:               "km-KH-SreymomNeural",
-			Name:             "Sreymom (Native Khmer)",
-			NameKm:           "ស្រីមុំ (ខ្មែរដើម · ឥតគិតថ្លៃ)",
-			Gender:           "female",
-			LanguageTag:      "Khmer Native",
-			AccentTag:        "Cambodia Free",
-			VibeEn:           "100% native Cambodian female neural voice — clear & friendly",
-			VibeKm:           "សំឡេងស្រីខ្មែរ ១០០% ទន់ភ្លន់ ច្បាស់ល្អ ស័ក្តិសមសម្រាប់ពន្យល់ និងផ្សាយពាណិជ្ជកម្ម",
-			Engine:           "edge",
-			RecommendedModel: "edge-neural-khmer",
-			PreviewTextKm:    "សួស្តីចាស! ខ្ញុំឈ្មោះស្រីមុំ រីករាយដែលបានជួយអានអត្ថបទវីដេអូរបស់អ្នក។",
-			BadgeColor:       "#E11D48",
-		},
-		{
-			ID:               config.DesktopTTSVoice,
-			Name:             "Gemini Desktop Listen",
-			NameKm:           "សំឡេង Gemini ផ្ទាល់ (គ្មាន Key)",
-			Gender:           "male",
-			LanguageTag:      "Khmer + Multilingual",
-			AccentTag:        "Web Session",
-			VibeEn:           "Uses your connected Gemini Web/Desktop session — zero API key",
-			VibeKm:           "ប្រើសំឡេងពីគណនី Gemini របស់អ្នកផ្ទាល់ មិនចាំបាច់មាន API Key",
-			Engine:           "desktop",
-			RecommendedModel: config.DesktopTTSModel,
-			PreviewTextKm:    "សួស្តីបងប្អូន! នេះគឺជាសំឡេងពីគណនី Gemini ផ្ទាល់របស់អ្នក។",
-			BadgeColor:       "#2563EB",
-		},
-		{
-			ID:               "Kore",
-			Name:             "Kore",
-			NameKm:           "Kore (ស្រីភ្លឺស្វាង)",
-			Gender:           "female",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Studio Clear",
-			VibeEn:           "Clear, bright female narrator — great for tutorials & product ads",
-			VibeKm:           "សំឡេងស្រីច្បាស់ ភ្លឺស្វាង ល្អសម្រាប់វីដេអូណែនាំ និងផលិតផល",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "សួស្តីចាស! ខ្ញុំឈ្មោះ Kore ត្រៀមខ្លួនជួយធ្វើឲ្យវីដេអូរបស់អ្នកកាន់តែទាក់ទាញ។",
-			BadgeColor:       "#DB2777",
-		},
-		{
-			ID:               "Orus",
-			Name:             "Orus",
-			NameKm:           "Orus (ប្រុសម៉ឺងម៉ាត់)",
-			Gender:           "male",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Confident Pro",
-			VibeEn:           "Firm, confident male — ideal for business, fintech & news",
-			VibeKm:           "សំឡេងប្រុសម៉ឺងម៉ាត់ មានទំនុកចិត្ត ល្អសម្រាប់ព័ត៌មាន និងអាជីវកម្ម",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "សួស្តី! នេះគឺជាសំឡេង Orus សម្រាប់វីដេអូព័ត៌មាន និងចំណេះដឹងអាជីវកម្ម។",
-			BadgeColor:       "#1D4ED8",
-		},
-		{
-			ID:               "Puck",
-			Name:             "Puck",
-			NameKm:           "Puck (ប្រុសរស់រវើក)",
-			Gender:           "male",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Upbeat Reels",
-			VibeEn:           "Upbeat, lively male — punchy comedy & fast TikTok hooks",
-			VibeKm:           "សំឡេងប្រុសរស់រវើក កំប្លែង ល្អសម្រាប់វីដេអូខ្លី TikTok និង Reels",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "ហេឡូបងប្អូន! សំឡេង Puck នេះដាក់ចូលវីដេអូកំប្លែងដឹងតែផ្ទុះ views ហ្មង!",
-			BadgeColor:       "#D97706",
-		},
-		{
-			ID:               "Aoede",
-			Name:             "Aoede",
-			NameKm:           "Aoede (ស្រីរួសរាយ)",
-			Gender:           "female",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Warm Friendly",
-			VibeEn:           "Breezy, friendly female — lifestyle, vlogs & storytelling",
-			VibeKm:           "សំឡេងស្រីរួសរាយ កក់ក្តៅ ស័ក្តិសមសម្រាប់និទានរឿង និងជីវិតប្រចាំថ្ងៃ",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "សួស្តីមិត្តភក្តិទាំងអស់គ្នា! ថ្ងៃនេះមកស្តាប់រឿងរ៉ាវល្អៗជាមួយ Aoede ណា៎។",
-			BadgeColor:       "#7C3AED",
-		},
-		{
-			ID:               "Fenrir",
-			Name:             "Fenrir",
-			NameKm:           "Fenrir (ប្រុសស្វាហាប់)",
-			Gender:           "male",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "High Energy",
-			VibeEn:           "Excitable, high-energy male — bold promo hooks & reactions",
-			VibeKm:           "សំឡេងប្រុសមានថាមពលខ្លាំង ល្អសម្រាប់ប្រូម៉ូសិន និង Hook ទាក់ទាញ",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "ឈប់សិន! កុំទាន់អូសរំលង! នេះគឺជាសំឡេង Fenrir ដែលមានថាមពលខ្លាំង។",
-			BadgeColor:       "#DC2626",
-		},
-		{
-			ID:               "Zephyr",
-			Name:             "Zephyr",
-			NameKm:           "Zephyr (ស្រីច្បាស់)",
-			Gender:           "female",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Crisp Modern",
-			VibeEn:           "Crisp, clear female — clean tech explainers & AI tutorials",
-			VibeKm:           "សំឡេងស្រីច្បាស់លាស់ ទាន់សម័យ ល្អសម្រាប់ពន្យល់បច្ចេកវិទ្យា និង AI",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "សួស្តីចាស! ថ្ងៃនេះយើងមករៀនប្រើឧបករណ៍ AI ថ្មីៗជាមួយគ្នា។",
-			BadgeColor:       "#0284C7",
-		},
-		{
-			ID:               "Leda",
-			Name:             "Leda",
-			NameKm:           "Leda (ស្រីក្មេងកក់ក្តៅ)",
-			Gender:           "female",
-			LanguageTag:      "Khmer + English",
-			AccentTag:        "Youthful Soft",
-			VibeEn:           "Youthful, warm female — calm podcast & gentle narration",
-			VibeKm:           "សំឡេងស្រីក្មេង ទន់ភ្លន់ កក់ក្តៅ សម្រាប់ផតខាស និងការនិទានរឿង",
-			Engine:           "gemini",
-			RecommendedModel: "gemini-3.8-flash-tts",
-			PreviewTextKm:    "សួស្តីចាស! ខ្ញុំឈ្មោះ Leda រីករាយដែលបានជួបអ្នកនៅទីនេះ។",
-			BadgeColor:       "#059669",
-		},
+	type vDef struct {
+		id, name, nameKm, gender, accent, vibeEn, vibeKm, color, engine, model, langTag string
+		khmerScore                                                                      int
+		isDefault                                                                       bool
 	}
+	defs := []vDef{
+		// Default + Free Native Khmer + Gemini Desktop Listen (always preserved!)
+		{"Charon", "Charon · Informative", "Charon (បងប្រុសភ្នំពេញ)", "male", "Phnom Penh Native", "Deep, warm older brother — default for native Phnom Penh Khmer Reels", "សំឡេងបុរសកក់ក្តៅ បែបបងប្រុសភ្នំពេញធម្មជាតិ — លំនាំដើមសម្រាប់ Reels", "#4F46E5", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 98, true},
+		{"km-KH-PisethNeural", "Piseth · Native Khmer", "ពិសិដ្ឋ (ខ្មែរដើម · ឥតគិតថ្លៃ)", "male", "Cambodia Free", "100% native Cambodian male neural voice — free, no API key", "សំឡេងប្រុសខ្មែរ ១០០% ច្បាស់ល្អ ឥតគិតថ្លៃ មិនត្រូវការ API Key", "#0D9488", "edge", "edge-neural-khmer", "Khmer Native", 100, false},
+		{"km-KH-SreymomNeural", "Sreymom · Native Khmer", "ស្រីមុំ (ខ្មែរដើម · ឥតគិតថ្លៃ)", "female", "Cambodia Free", "100% native Cambodian female neural voice — clear & friendly", "សំឡេងស្រីខ្មែរ ១០០% ទន់ភ្លន់ ច្បាស់ល្អ ឥតគិតថ្លៃ", "#E11D48", "edge", "edge-neural-khmer", "Khmer Native", 100, false},
+		{config.DesktopTTSVoice, "Gemini Desktop Listen", "សំឡេង Gemini ផ្ទាល់ (គ្មាន Key)", "male", "Web Session", "Uses your connected Gemini Web/Desktop session — no API key", "ប្រើសំឡេងពីគណនី Gemini របស់អ្នកផ្ទាល់ មិនចាំបាច់មាន API Key", "#2563EB", "desktop", config.DesktopTTSModel, "Khmer + Multilingual", 95, false},
+		// All remaining 29 Official Gemini API Khmer-speaking voices (sorted by Khmer clarity)
+		{"Kore", "Kore · Firm", "Kore (ស្រីច្បាស់)", "female", "Firm", "Clear, confident female — great for explainers & product ads", "សំឡេងស្រីច្បាស់ មានទំនុកចិត្ត ល្អសម្រាប់ពន្យល់ និងផលិតផល", "#DB2777", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 96, false},
+		{"Orus", "Orus · Firm", "Orus (ប្រុសម៉ឺងម៉ាត់)", "male", "Firm", "Firm, authoritative male — business, fintech & news", "សំឡេងប្រុសម៉ឺងម៉ាត់ ល្អសម្រាប់ព័ត៌មាន និងអាជីវកម្ម", "#1D4ED8", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 95, false},
+		{"Zephyr", "Zephyr · Bright", "Zephyr (ស្រីភ្លឺស្វាង)", "female", "Bright", "Bright, crisp female — modern tech & AI tutorials", "សំឡេងស្រីភ្លឺស្វាង ទាន់សម័យ ល្អសម្រាប់ពន្យល់ AI និងបច្ចេកវិទ្យា", "#0284C7", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 95, false},
+		{"Puck", "Puck · Upbeat", "Puck (ប្រុសរស់រវើក)", "male", "Upbeat", "Lively, upbeat male — punchy comedy & viral TikTok hooks", "សំឡេងប្រុសរស់រវើក កំប្លែង ល្អសម្រាប់ TikTok និង Reels", "#D97706", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 94, false},
+		{"Aoede", "Aoede · Breezy", "Aoede (ស្រីរួសរាយ)", "female", "Breezy", "Breezy, friendly female — lifestyle, vlogs & storytelling", "សំឡេងស្រីរួសរាយ ស័ក្តិសមសម្រាប់ Vlog និងនិទានរឿង", "#7C3AED", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 94, false},
+		{"Leda", "Leda · Youthful", "Leda (ស្រីក្មេង)", "female", "Youthful", "Youthful, warm female — casual student & creator tips", "សំឡេងស្រីក្មេង កក់ក្តៅ សម្រាប់ចែករំលែកគន្លឹះប្រចាំថ្ងៃ", "#059669", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 93, false},
+		{"Iapetus", "Iapetus · Clear", "Iapetus (ប្រុសច្បាស់)", "male", "Clear", "Crystal-clear male — step-by-step tutorials", "សំឡេងប្រុសច្បាស់ល្អ សម្រាប់បង្រៀនជាជំហានៗ", "#0284C7", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 93, false},
+		{"Erinome", "Erinome · Clear", "Erinome (ស្រីច្បាស់ល្អ)", "female", "Clear", "Clear, articulate female — Khmer & English lessons", "សំឡេងស្រីច្បាស់ល្អ សម្រាប់បង្រៀនភាសា និងមេរៀន", "#0EA5E9", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 93, false},
+		{"Fenrir", "Fenrir · Excitable", "Fenrir (ប្រុសស្វាហាប់)", "male", "Excitable", "High-energy male — bold promo hooks & reactions", "សំឡេងប្រុសមានថាមពលខ្លាំង ល្អសម្រាប់ Hook និងប្រូម៉ូសិន", "#DC2626", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 92, false},
+		{"Sulafat", "Sulafat · Warm", "Sulafat (ស្រីកក់ក្តៅ)", "female", "Warm", "Warm, welcoming female — storytelling & community", "សំឡេងស្រីកក់ក្តៅ ទន់ភ្លន់ សម្រាប់និទានរឿង", "#10B981", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 92, false},
+		{"Algieba", "Algieba · Smooth", "Algieba (ប្រុសរលូន)", "male", "Smooth", "Smooth, polished male — calm narration & reviews", "សំឡេងប្រុសរលូន ស្ងប់ស្ងាត់ ល្អសម្រាប់ពិពណ៌នា និង Review", "#2563EB", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 92, false},
+		{"Despina", "Despina · Smooth", "Despina (ស្រីរលូន)", "female", "Smooth", "Smooth, elegant female — beauty, fashion & brand ads", "សំឡេងស្រីរលូន ថ្លៃថ្នូរ សម្រាប់សម្រស់ និងម៉ាកយីហោ", "#8B5CF6", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 91, false},
+		{"Achird", "Achird · Friendly", "Achird (ប្រុសរួសរាយ)", "male", "Friendly", "Friendly, approachable male — casual conversations", "សំឡេងប្រុសរួសរាយ ស្និទ្ធស្នាល ដូចនិយាយជាមួយមិត្តភក្តិ", "#0D9488", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 91, false},
+		{"Sadaltager", "Sadaltager · Knowledgeable", "Sadaltager (ប្រុសអ្នកជំនាញ)", "male", "Knowledgeable", "Knowledgeable mentor male — deep-dive explainers", "សំឡេងប្រុសបែបអ្នកជំនាញ សម្រាប់ពន្យល់ចំណេះដឹងស៊ីជម្រៅ", "#1E40AF", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 91, false},
+		{"Schedar", "Schedar · Even", "Schedar (ប្រុសស្មើល្អ)", "male", "Even", "Balanced, even male — documentary & calm guides", "សំឡេងប្រុសស្មើល្អ ស្ងប់ស្ងាត់ សម្រាប់ឯកសារ", "#4338CA", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 90, false},
+		{"Gacrux", "Gacrux · Mature", "Gacrux (ស្រីចាស់ទុំ)", "female", "Mature", "Mature, trustworthy female — finance & documentary", "សំឡេងស្រីចាស់ទុំ មានទំនុកចិត្ត សម្រាប់ហិរញ្ញវត្ថុ និងឯកសារ", "#6D28D9", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 90, false},
+		{"Rasalgethi", "Rasalgethi · Informative", "Rasalgethi (ប្រុសពន្យល់)", "male", "Informative", "Informative male — news summaries & tech breakdowns", "សំឡេងប្រុសពន្យល់ច្បាស់ សម្រាប់សង្ខេបព័ត៌មាន", "#0F766E", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 90, false},
+		{"Callirrhoe", "Callirrhoe · Easy-going", "Callirrhoe (ស្រីធម្មជាតិ)", "female", "Easy-going", "Easy-going, natural female — conversational vlogs", "សំឡេងស្រីធម្មជាតិ រួសរាយ សម្រាប់ Vlog", "#14B8A6", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 90, false},
+		{"Umbriel", "Umbriel · Easy-going", "Umbriel (ប្រុសធម្មជាតិ)", "male", "Easy-going", "Relaxed, easy-going male — casual podcast chat", "សំឡេងប្រុសធម្មជាតិ មិនតឹងតែង ដូចផតខាស", "#047857", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 89, false},
+		{"Autonoe", "Autonoe · Bright", "Autonoe (ស្រីស្រស់ថ្លា)", "female", "Bright", "Bright, cheerful female — upbeat lifestyle & promos", "សំឡេងស្រីស្រស់ថ្លា រីករាយ សម្រាប់ប្រូម៉ូសិន", "#F59E0B", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 89, false},
+		{"Vindemiatrix", "Vindemiatrix · Gentle", "Vindemiatrix (ស្រីស្រទន់)", "female", "Gentle", "Gentle, empathetic female — calm advice & narration", "សំឡេងស្រីស្រទន់ កក់ក្តៅ សម្រាប់ផ្តល់ដំបូន្មាន", "#A855F7", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 89, false},
+		{"Alnilam", "Alnilam · Firm", "Alnilam (ប្រុសរឹងមាំ)", "male", "Firm", "Strong, steady male — educational & leadership content", "សំឡេងប្រុសរឹងមាំ ច្បាស់លាស់ សម្រាប់អប់រំ និងភាពជាអ្នកដឹកនាំ", "#334155", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 89, false},
+		{"Laomedeia", "Laomedeia · Upbeat", "Laomedeia (ស្រីរស់រវើក)", "female", "Upbeat", "Upbeat, energetic female — fast-paced TikTok hooks", "សំឡេងស្រីរស់រវើក ល្អសម្រាប់ TikTok និងផ្សាយលក់", "#F43F5E", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 88, false},
+		{"Sadachbia", "Sadachbia · Lively", "Sadachbia (ប្រុសសប្បាយ)", "male", "Lively", "Lively, expressive male — fun entertainment Reels", "សំឡេងប្រុសសប្បាយរីករាយ សម្រាប់វីដេអូកម្សាន្ត", "#E11D48", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 88, false},
+		{"Achernar", "Achernar · Soft", "Achernar (ស្រីទន់ភ្លន់)", "female", "Soft", "Soft, soothing female — wellness, quotes & calm stories", "សំឡេងស្រីទន់ភ្លន់ ស្រទន់ សម្រាប់រឿងរ៉ាវ និងសុខភាពផ្លូវចិត្ត", "#EC4899", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 88, false},
+		{"Zubenelgenubi", "Zubenelgenubi · Casual", "Zubenelgenubi (ប្រុសសាមញ្ញ)", "male", "Casual", "Casual everyday male — relatable street-style Reels", "សំឡេងប្រុសសាមញ្ញ ធម្មជាតិ ដូចនិយាយប្រចាំថ្ងៃ", "#B45309", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 87, false},
+		{"Pulcherrima", "Pulcherrima · Forward", "Pulcherrima (ប្រុសច្បាស់លាស់)", "male", "Forward", "Direct, forward male — punchy product highlights", "សំឡេងប្រុសមុតស្រួច ទាក់ទាញ សម្រាប់ណែនាំផលិតផល", "#EA580C", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 87, false},
+		{"Enceladus", "Enceladus · Breathy", "Enceladus (ប្រុសទន់)", "male", "Breathy", "Soft, breathy male — late-night storytelling & quotes", "សំឡេងប្រុសទន់ភ្លន់ សម្រាប់អានសម្រង់សម្តី និងរឿងរ៉ាវ", "#6366F1", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 86, false},
+		{"Algenib", "Algenib · Gravelly", "Algenib (ប្រុសជ្រៅ)", "male", "Gravelly", "Deep gravelly male — dramatic stories & movie recaps", "សំឡេងប្រុសជ្រៅ ធ្ងន់ ល្អសម្រាប់សង្ខេបរឿង និងឯកសារ", "#475569", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 85, false},
+	}
+
+	out := make([]VoiceCatalogItem, 0, len(defs))
+	for _, d := range defs {
+		previewKm := fmt.Sprintf("សួស្តីបងប្អូន! នេះគឺជាសំឡេង %s និយាយភាសាខ្មែរធម្មជាតិសម្រាប់ Khmer Reel Studio។", d.id)
+		if d.gender == "female" {
+			previewKm = fmt.Sprintf("សួស្តីចាស! នេះគឺជាសំឡេង %s និយាយភាសាខ្មែរធម្មជាតិសម្រាប់ Khmer Reel Studio។", d.id)
+		}
+		if d.id == "km-KH-PisethNeural" {
+			previewKm = "សួស្តីអ្នកទាំងអស់គ្នា! ខ្ញុំឈ្មោះពិសិដ្ឋ ជាសំឡេងខ្មែរធម្មជាតិឥតគិតថ្លៃ។"
+		} else if d.id == "km-KH-SreymomNeural" {
+			previewKm = "សួស្តីចាស! ខ្ញុំឈ្មោះស្រីមុំ រីករាយដែលបានជួយអានអត្ថបទវីដេអូរបស់អ្នក។"
+		} else if d.id == config.DesktopTTSVoice {
+			previewKm = "សួស្តីបងប្អូន! នេះគឺជាសំឡេងពីគណនី Gemini ផ្ទាល់របស់អ្នក។"
+		}
+		out = append(out, VoiceCatalogItem{
+			ID:               d.id,
+			Name:             d.name,
+			NameKm:           d.nameKm,
+			Gender:           d.gender,
+			LanguageTag:      d.langTag,
+			AccentTag:        d.accent,
+			VibeEn:           d.vibeEn,
+			VibeKm:           d.vibeKm,
+			Engine:           d.engine,
+			KhmerScore:       d.khmerScore,
+			RecommendedModel: d.model,
+			PreviewTextKm:    previewKm,
+			BadgeColor:       d.color,
+			IsDefault:        d.isDefault,
+		})
+	}
+	return out
 }
 
 func buildTonePresets() []TonePresetItem {
@@ -271,22 +189,40 @@ func buildTonePresets() []TonePresetItem {
 			DefaultSpeed: 1.0,
 		},
 		{
+			ID:           "comedy-bro",
+			LabelEn:      "Comedy & Playful",
+			LabelKm:      "កំប្លែង & លេងសើច",
+			VibeEn:       "Witty Phnom Penh comedic timing with light natural warmth",
+			VibeKm:       "កំប្លែង រស់រវើក មានចង្វាក់ផ្អាកមុនចំណុចសើច",
+			Prompt:       "100% native Cambodian speaker with an authentic modern Phnom Penh Khmer accent—witty, playful, lively comedic energy for Facebook Reels and TikTok. Keep natural breathing, a cheeky smile in the voice, crisp tiny pauses right before punchlines, 100% non-tonal Khmer pronunciation, and clean transitions into English terms.",
+			DefaultSpeed: 1.04,
+		},
+		{
+			ID:           "energetic-hook",
+			LabelEn:      "Energetic Reels Hook",
+			LabelKm:      "Hook ទាក់ទាញ & រស់រវើក",
+			VibeEn:       "Punchy, upbeat energy for viral TikTok & Reels",
+			VibeKm:       "សំឡេងរស់រវើក មានថាមពល ទាក់ទាញអ្នកមើលក្នុង ៣ វិនាទីដំបូង",
+			Prompt:       "Speak in a 100% authentic modern Cambodian Phnom Penh voice with bright, punchy, high-energy Reels delivery. Grab attention immediately in the first 3 seconds, keep a crisp upbeat rhythm with a natural smile in the voice, clean non-tonal Khmer pronunciation, and smooth transitions into English words.",
+			DefaultSpeed: 1.05,
+		},
+		{
 			ID:           "warm-storyteller",
 			LabelEn:      "Warm Storyteller",
-			LabelKm:      "អ្នកនិទានរឿងកក់ក្តៅ",
+			LabelKm:      "និទានរឿងកក់ក្តៅ",
 			VibeEn:       "Intimate podcast cadence with soft pauses",
 			VibeKm:       "សំឡេងស្ងប់ស្ងាត់ កក់ក្តៅ ដូចផតខាសនិទានរឿង",
 			Prompt:       "Real native Cambodian speaker using natural modern Phnom Penh Khmer into a close studio mic, intimate podcast storytelling vibe—calm, reflective, genuinely human, zero announcer polish. Use soft natural inhales between thoughts, unhurried conversational rhythm, gentle pitch drops on Khmer sentence-final particles, and smooth blending into English terms.",
 			DefaultSpeed: 0.96,
 		},
 		{
-			ID:           "energetic-hook",
-			LabelEn:      "Energetic Hook",
-			LabelKm:      "ទាក់ទាញ & រស់រវើក (Reels Hook)",
-			VibeEn:       "Punchy, upbeat energy for viral TikTok & Reels",
-			VibeKm:       "សំឡេងរស់រវើក មានថាមពល ទាក់ទាញអ្នកមើលក្នុង ៣ វិនាទីដំបូង",
-			Prompt:       "Speak in a 100% authentic modern Cambodian Phnom Penh voice with bright, punchy, high-energy Reels delivery. Grab attention immediately in the first 3 seconds, keep a crisp upbeat rhythm with a natural smile in the voice, clean non-tonal Khmer pronunciation, and smooth transitions into English words.",
-			DefaultSpeed: 1.05,
+			ID:           "product-ad",
+			LabelEn:      "Friendly Product Ad",
+			LabelKm:      "ផ្សាយលក់ & ប្រូម៉ូសិន",
+			VibeEn:       "Warm, persuasive, clear Khmer commercial voice",
+			VibeKm:       "សំឡេងរួសរាយ ច្បាស់លាស់ ទាក់ទាញអតិថិជន",
+			Prompt:       "Speak in a warm, bright, persuasive modern Phnom Penh Khmer commercial voice—friendly and trustworthy, never overly shouty. Emphasize product benefits and call-to-action clearly with authentic non-tonal Khmer pronunciation.",
+			DefaultSpeed: 1.02,
 		},
 		{
 			ID:           "calm-documentary",
@@ -416,15 +352,36 @@ func (h *Handler) synthesizePCMForVoice(ctx context.Context, model, voice, style
 	}
 
 	if effectiveModel == config.DesktopTTSModel {
-		if h.geminiAuth == nil {
-			return nil, 0, "", effectiveModel, fmt.Errorf("Gemini Desktop App TTS is not initialized")
+		var webErr error
+		if h.geminiAuth != nil {
+			rawAudio, mimeType, _, err := h.geminiAuth.SynthesizeSpeechGeminiWeb(ctx, "", spokenText)
+			if err == nil {
+				pcm, rate, decErr := decodeAudioBytesToPCM(ctx, rawAudio, mimeType)
+				if decErr == nil {
+					return pcm, rate, "", effectiveModel, nil
+				}
+				webErr = decErr
+			} else {
+				webErr = err
+			}
+		} else {
+			webErr = fmt.Errorf("Gemini Desktop App TTS is not initialized")
 		}
-		rawAudio, mimeType, _, webErr := h.geminiAuth.SynthesizeSpeechGeminiWeb(ctx, "", spokenText)
-		if webErr != nil {
-			return nil, 0, "", effectiveModel, webErr
+		// Auto-fix: seamlessly fail over to Gemini API TTS (or Edge Neural Khmer) when headless Listen capture times out.
+		if keys := h.resolveKeys(apiKeyOverride); len(keys) > 0 {
+			fallbackStyle := appliedStyle
+			if strings.TrimSpace(fallbackStyle) == "" {
+				fallbackStyle = config.ReelStyle
+			}
+			log.Printf("Gemini Desktop Listen unavailable (%v); auto-failing over to Gemini API (Charon)", webErr)
+			if pcm, rate, err := h.callGeminiTTS(ctx, "gemini-3.8-flash-tts", "Charon", fallbackStyle, spokenText, keys); err == nil {
+				return pcm, rate, "", "gemini-3.8-flash-tts", nil
+			}
 		}
-		pcm, rate, err := decodeAudioBytesToPCM(ctx, rawAudio, mimeType)
-		return pcm, rate, "", effectiveModel, err
+		if pcm, rate, edgeSRT, err := callEdgeTTS(ctx, "km-KH-PisethNeural", spokenText, appliedStyle); err == nil {
+			return pcm, rate, edgeSRT, "edge-neural-khmer", nil
+		}
+		return nil, 0, "", effectiveModel, webErr
 	}
 
 	if effectiveModel == "edge-neural-khmer" {
@@ -522,13 +479,22 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tmpWAV := filepath.Join(previewDir, SanitizeBaseName(matched.ID)+".tmp.wav")
+	tmpMP3 := filepath.Join(previewDir, SanitizeBaseName(matched.ID)+".tmp.mp3")
 	defer os.Remove(tmpWAV)
-	if err := encodeWAVWithFFmpeg(r.Context(), h.cfg.StudioRoot, pcm, rate, 1.0, tmpWAV); err != nil {
+	defer os.Remove(tmpMP3)
+
+	encCtx, encCancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer encCancel()
+	if err := encodeWAVWithFFmpeg(encCtx, h.cfg.StudioRoot, pcm, rate, 1.0, tmpWAV); err != nil {
 		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode preview WAV: "+err.Error())
 		return
 	}
-	if err := encodeMP3WithFFmpeg(r.Context(), h.cfg.StudioRoot, tmpWAV, cachePath); err != nil {
+	if err := encodeMP3WithFFmpeg(encCtx, h.cfg.StudioRoot, tmpWAV, tmpMP3); err != nil {
 		httpjson.Error(w, http.StatusInternalServerError, "Failed to encode preview MP3: "+err.Error())
+		return
+	}
+	if err := os.Rename(tmpMP3, cachePath); err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, "Failed to save preview MP3: "+err.Error())
 		return
 	}
 
@@ -563,7 +529,7 @@ func resamplePCMTo24k(ctx context.Context, studioRoot string, pcm []byte, rate i
 	_ = tmpOut.Close()
 	defer os.Remove(outPath)
 
-	cmd := exec.CommandContext(ctx, ff, "-y", "-hide_banner", "-loglevel", "error",
+	cmd := exec.CommandContext(ctx, ff, "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
 		"-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", inPath,
 		"-f", "s16le", "-ar", "24000", "-ac", "1", outPath,
 	)
@@ -590,7 +556,7 @@ func encodeWAVWithFFmpeg(ctx context.Context, studioRoot string, pcm []byte, rat
 	}
 	tmpPCM.Close()
 
-	wavArgs := []string{"-y", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", tmpPath}
+	wavArgs := []string{"-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", tmpPath}
 	if speed != 1.0 {
 		wavArgs = append(wavArgs, "-filter:a", fmt.Sprintf("atempo=%.2f", speed))
 	}
@@ -606,7 +572,7 @@ func encodeMP3WithFFmpeg(ctx context.Context, studioRoot, wavPath, mp3Path strin
 	if ff == "" {
 		ff = "ffmpeg"
 	}
-	mp3Args := []string{"-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
+	mp3Args := []string{"-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
 	if out, err := exec.CommandContext(ctx, ff, mp3Args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg mp3 error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}

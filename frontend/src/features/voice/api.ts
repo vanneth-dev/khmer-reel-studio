@@ -14,6 +14,7 @@ export interface VoiceCatalogItem {
   engine: "gemini" | "edge" | "desktop";
   usageLabelEn: string;
   usageLabelKm: string;
+  khmerScore: number;
   recommendedModel: string;
   previewTextKm: string;
   previewCached?: boolean;
