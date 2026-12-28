@@ -2,6 +2,7 @@ package tts
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -447,9 +448,22 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	customStyle := strings.TrimSpace(r.URL.Query().Get("style"))
+	style := config.ReelStyle
+	if customStyle != "" {
+		style = customStyle
+	}
+	if matched.Engine == "edge" && customStyle == "" {
+		style = ""
+	}
+
 	previewDir := filepath.Join(h.cfg.OutputDir, ".previews")
 	_ = os.MkdirAll(previewDir, 0o755)
 	cacheName := SanitizeBaseName(matched.ID) + ".mp3"
+	if customStyle != "" {
+		sum := sha256.Sum256([]byte(customStyle))
+		cacheName = fmt.Sprintf("%s-%x.mp3", SanitizeBaseName(matched.ID), sum[:4])
+	}
 	cachePath := filepath.Join(previewDir, cacheName)
 
 	forceRefresh := r.URL.Query().Get("refresh") == "1"
@@ -463,10 +477,6 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	style := config.ReelStyle
-	if matched.Engine == "edge" {
-		style = ""
-	}
 	pcm, rate, _, _, err := h.synthesizePCMForVoice(r.Context(), matched.RecommendedModel, matched.ID, style, matched.PreviewTextKm, "")
 	if err != nil {
 		hint := "Check GEMINI_API_KEY in Settings or try free native voices (Piseth / Sreymom)."

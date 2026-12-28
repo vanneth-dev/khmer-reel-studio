@@ -126,8 +126,19 @@ export async function getVoiceCatalog(): Promise<VoiceCatalogResponse> {
   return res.data;
 }
 
-export function voicePreviewUrl(voiceId: string): string {
-  return `${env.apiBaseUrl}/tts/preview/${encodeURIComponent(voiceId)}`;
+export function voicePreviewUrl(
+  voiceId: string,
+  refreshOrOpts?: boolean | { refresh?: boolean; style?: string },
+): string {
+  const params = new URLSearchParams();
+  if (typeof refreshOrOpts === "boolean") {
+    if (refreshOrOpts) params.set("refresh", "1");
+  } else if (refreshOrOpts) {
+    if (refreshOrOpts.refresh) params.set("refresh", "1");
+    if (refreshOrOpts.style?.trim()) params.set("style", refreshOrOpts.style.trim());
+  }
+  const qs = params.toString();
+  return `${env.apiBaseUrl}/tts/preview/${encodeURIComponent(voiceId)}${qs ? `?${qs}` : ""}`;
 }
 
 export function audioAssetUrl(filename: string, download = false): string {

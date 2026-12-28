@@ -957,42 +957,84 @@ export const AutomationPage: React.FC = () => {
                             </button>
 
                             {activeVoice && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  if (previewingNewsVoice && newsPreviewAudio) {
-                                    newsPreviewAudio.pause();
-                                    setPreviewingNewsVoice(false);
-                                    setNewsPreviewAudio(null);
-                                    return;
-                                  }
-                                  try {
-                                    setPreviewingNewsVoice(true);
-                                    const audio = new Audio(voicePreviewUrl(activeVoice.id));
-                                    setNewsPreviewAudio(audio);
-                                    audio.onended = () => {
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (previewingNewsVoice && newsPreviewAudio) {
+                                      newsPreviewAudio.pause();
                                       setPreviewingNewsVoice(false);
                                       setNewsPreviewAudio(null);
-                                    };
-                                    audio.onerror = () => {
+                                      return;
+                                    }
+                                    try {
+                                      setPreviewingNewsVoice(true);
+                                      const audio = new Audio(
+                                        voicePreviewUrl(activeVoice.id, {
+                                          style: config.newsVoiceStyle || "",
+                                        }),
+                                      );
+                                      setNewsPreviewAudio(audio);
+                                      audio.onended = () => {
+                                        setPreviewingNewsVoice(false);
+                                        setNewsPreviewAudio(null);
+                                      };
+                                      audio.onerror = () => {
+                                        setPreviewingNewsVoice(false);
+                                        setNewsPreviewAudio(null);
+                                      };
+                                      await audio.play();
+                                    } catch {
                                       setPreviewingNewsVoice(false);
                                       setNewsPreviewAudio(null);
-                                    };
-                                    await audio.play();
-                                  } catch {
-                                    setPreviewingNewsVoice(false);
-                                    setNewsPreviewAudio(null);
-                                  }
-                                }}
-                                className="h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] inline-flex items-center gap-1.5 shrink-0 khmer-safe"
-                              >
-                                <Play className="h-3 w-3 fill-current" />
-                                <span>
-                                  {previewingNewsVoice
-                                    ? t("voice.stopPreview")
-                                    : t("voice.preview")}
-                                </span>
-                              </button>
+                                    }
+                                  }}
+                                  className="h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] inline-flex items-center gap-1.5 shrink-0 khmer-safe"
+                                >
+                                  <Play className="h-3 w-3 fill-current" />
+                                  <span>
+                                    {previewingNewsVoice
+                                      ? t("voice.stopPreview")
+                                      : t("voice.preview")}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  title={t("voice.rebuildPreview")}
+                                  onClick={async () => {
+                                    if (newsPreviewAudio) {
+                                      newsPreviewAudio.pause();
+                                      setNewsPreviewAudio(null);
+                                    }
+                                    try {
+                                      setPreviewingNewsVoice(true);
+                                      const audio = new Audio(
+                                        `${voicePreviewUrl(activeVoice.id, {
+                                          refresh: true,
+                                          style: config.newsVoiceStyle || "",
+                                        })}&_t=${Date.now()}`,
+                                      );
+                                      setNewsPreviewAudio(audio);
+                                      audio.onended = () => {
+                                        setPreviewingNewsVoice(false);
+                                        setNewsPreviewAudio(null);
+                                      };
+                                      audio.onerror = () => {
+                                        setPreviewingNewsVoice(false);
+                                        setNewsPreviewAudio(null);
+                                      };
+                                      await audio.play();
+                                    } catch {
+                                      setPreviewingNewsVoice(false);
+                                      setNewsPreviewAudio(null);
+                                    }
+                                  }}
+                                  className="h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 shrink-0 khmer-safe"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                  <span>{t("voice.rebuildPreview")}</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         );
@@ -1025,6 +1067,7 @@ export const AutomationPage: React.FC = () => {
                       open={voicePickerOpen}
                       voices={voiceCatalog}
                       selectedVoiceId={config.newsVoice || ""}
+                      voiceStyle={config.newsVoiceStyle || ""}
                       onSelect={(v) => {
                         setConfig({ ...config, newsVoice: v.id });
                         setNewsVoicePath("");

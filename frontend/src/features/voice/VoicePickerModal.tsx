@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Play, Search, Square, Volume2 } from "lucide-react";
+import { Loader2, Play, RefreshCw, Search, Square, Volume2 } from "lucide-react";
 import { useI18n } from "../../shared/i18n/I18nContext";
 import { voicePreviewUrl, type VoiceCatalogItem } from "./api";
 
@@ -7,6 +7,7 @@ interface VoicePickerModalProps {
   open: boolean;
   voices: VoiceCatalogItem[];
   selectedVoiceId: string;
+  voiceStyle?: string;
   onSelect: (voice: VoiceCatalogItem) => void;
   onClose: () => void;
 }
@@ -15,6 +16,7 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
   open,
   voices,
   selectedVoiceId,
+  voiceStyle = "",
   onSelect,
   onClose,
 }) => {
@@ -68,19 +70,30 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
     });
   }, [voices, voiceSearch, genderFilter]);
 
-  const handleTogglePreview = async (e: React.MouseEvent, v: VoiceCatalogItem) => {
+  const handleTogglePreview = async (
+    e: React.MouseEvent,
+    v: VoiceCatalogItem,
+    forceRefresh = false,
+  ) => {
     e.stopPropagation();
     setPreviewError(null);
-    if (previewingId === v.id) {
+    if (!forceRefresh && previewingId === v.id) {
       stopPreview();
       return;
     }
     stopPreview();
     setLoadingPreviewId(v.id);
     try {
-      let srcUrl = blobCacheRef.current[v.id];
+      const cacheKey = `${v.id}::${voiceStyle.trim()}`;
+      let srcUrl = forceRefresh ? "" : blobCacheRef.current[cacheKey];
+      if (forceRefresh && blobCacheRef.current[cacheKey]) {
+        URL.revokeObjectURL(blobCacheRef.current[cacheKey]);
+        delete blobCacheRef.current[cacheKey];
+      }
       if (!srcUrl) {
-        const res = await fetch(voicePreviewUrl(v.id));
+        const res = await fetch(
+          voicePreviewUrl(v.id, { style: voiceStyle, refresh: forceRefresh }),
+        );
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
           try {
@@ -93,7 +106,7 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
         }
         const blob = await res.blob();
         srcUrl = URL.createObjectURL(blob);
-        blobCacheRef.current[v.id] = srcUrl;
+        blobCacheRef.current[cacheKey] = srcUrl;
       }
       const audio = new Audio(srcUrl);
       audioRef.current = audio;
@@ -263,25 +276,36 @@ export const VoicePickerModal: React.FC<VoicePickerModalProps> = ({
                 </div>
 
                 <div className="pt-1 flex items-center justify-between gap-2 border-t border-[var(--studio-border)]/60">
-                  <button
-                    type="button"
-                    disabled={isLoadingPrev}
-                    onClick={(e) => void handleTogglePreview(e, v)}
-                    className={`h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] border text-[11px] font-medium khmer-safe ${
-                      isPreviewing
-                        ? "border-[var(--studio-primary)] bg-[var(--studio-primary)] text-white"
-                        : "border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
-                    }`}
-                  >
-                    {isLoadingPrev ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : isPreviewing ? (
-                      <Square className="h-2.5 w-2.5 fill-current" />
-                    ) : (
-                      <Play className="h-3 w-3 fill-current" />
-                    )}
-                    <span>{isPreviewing ? t("voice.stopPreview") : t("voice.preview")}</span>
-                  </button>
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isLoadingPrev}
+                      onClick={(e) => void handleTogglePreview(e, v, false)}
+                      className={`h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] border text-[11px] font-medium khmer-safe ${
+                        isPreviewing
+                          ? "border-[var(--studio-primary)] bg-[var(--studio-primary)] text-white"
+                          : "border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                      }`}
+                    >
+                      {isLoadingPrev ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : isPreviewing ? (
+                        <Square className="h-2.5 w-2.5 fill-current" />
+                      ) : (
+                        <Play className="h-3 w-3 fill-current" />
+                      )}
+                      <span>{isPreviewing ? t("voice.stopPreview") : t("voice.preview")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLoadingPrev}
+                      onClick={(e) => void handleTogglePreview(e, v, true)}
+                      title={t("voice.rebuildPreview")}
+                      className="h-7 inline-flex items-center justify-center px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${isLoadingPrev ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
 
                   {selected && (
                     <span className="text-[10px] font-semibold text-[var(--studio-primary)]">
