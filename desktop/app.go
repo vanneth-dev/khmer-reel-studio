@@ -18,11 +18,12 @@ import (
 )
 
 type DesktopApp struct {
-	ctx        context.Context
-	studioRoot string
-	studioURL  string
-	httpSrv    *http.Server
-	quitOnce   sync.Once
+	ctx          context.Context
+	studioRoot   string
+	studioURL    string
+	httpSrv      *http.Server
+	quitOnce     sync.Once
+	redirectOnce sync.Once
 }
 
 func savedStudioRootFile() string {
@@ -142,25 +143,27 @@ func (a *DesktopApp) startup(ctx context.Context) {
 
 func (a *DesktopApp) domReady(ctx context.Context) {
 	a.ctx = ctx
-	go func() {
-		client := &http.Client{Timeout: 800 * time.Millisecond}
-		for i := 0; i < 60; i++ {
-			resp, err := client.Get(a.studioURL + "/api/settings")
-			if err == nil {
-				_ = resp.Body.Close()
-				if resp.StatusCode >= 200 && resp.StatusCode < 500 {
-					js := fmt.Sprintf(
-						"if (window.location.origin !== %q) { window.location.replace(%q); }",
-						a.studioURL,
-						a.studioURL,
-					)
-					wailsRuntime.WindowExecJS(ctx, js)
-					return
+	a.redirectOnce.Do(func() {
+		go func() {
+			client := &http.Client{Timeout: 800 * time.Millisecond}
+			for i := 0; i < 60; i++ {
+				resp, err := client.Get(a.studioURL + "/api/settings")
+				if err == nil {
+					_ = resp.Body.Close()
+					if resp.StatusCode >= 200 && resp.StatusCode < 500 {
+						js := fmt.Sprintf(
+							"if (window.location.origin !== %q) { window.location.replace(%q); }",
+							a.studioURL,
+							a.studioURL,
+						)
+						wailsRuntime.WindowExecJS(ctx, js)
+						return
+					}
 				}
+				time.Sleep(150 * time.Millisecond)
 			}
-			time.Sleep(150 * time.Millisecond)
-		}
-	}()
+		}()
+	})
 }
 
 func (a *DesktopApp) OpenStudio() {
