@@ -338,24 +338,23 @@ func writeOAuthResultHTML(w http.ResponseWriter, ok bool, title, detail string) 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	color := "#16A34A"
 	icon := "✓"
-	khmerNote := "បានភ្ជាប់ដោយជោគជ័យ! អ្នកអាចបិទផ្ទាំងនេះ ហើយត្រឡប់ទៅ Khmer Reel Studio វិញបាន។"
-	if !ok {
+	autoCloseJS := ""
+	if ok {
+		autoCloseJS = `<script>function tryClose(){try{window.open('','_self');window.close();}catch(e){}}tryClose();setTimeout(tryClose,350);setTimeout(tryClose,1000);</script>`
+	} else {
 		color = "#DC2626"
 		icon = "!"
-		khmerNote = "ការភ្ជាប់មិនទាន់ជោគជ័យទេ។ សូមបិទផ្ទាំងនេះ ហើយសាកល្បងម្តងទៀតក្នុង Khmer Reel Studio។"
 	}
 	fmt.Fprintf(w, `<!doctype html>
 <html><head><meta charset="utf-8"><title>%s</title>
 <style>
 body{font-family:'Kantumruy Pro',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
-.card{background:#fff;border:1px solid #E2E8F0;border-radius:4px;padding:28px 32px;max-width:440px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:4px;padding:28px 32px;max-width:420px;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,.06)}
 .badge{width:44px;height:44px;border-radius:999px;background:%s;color:#fff;font-size:22px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}
-h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#475569;margin:0;line-height:1.6}.km{margin-top:8px;font-size:13px;color:#334155}
+h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#475569;margin:0;line-height:1.5}
 </style></head>
-<body><div class="card"><div class="badge">%s</div><h1>%s</h1><p>%s</p><p class="km">%s</p></div>
-<script>setTimeout(function(){try{window.close();}catch(e){}},1800);</script>
-</body></html>`,
-		html.EscapeString(title), color, icon, html.EscapeString(title), html.EscapeString(detail), khmerNote)
+<body><div class="card"><div class="badge">%s</div><h1>%s</h1><p>%s</p></div>%s</body></html>`,
+		html.EscapeString(title), color, icon, html.EscapeString(title), html.EscapeString(detail), autoCloseJS)
 }
 
 // --- 1. YouTube 1-Click Connect & Auto-Discovery ---

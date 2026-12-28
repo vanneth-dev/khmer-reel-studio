@@ -15,6 +15,7 @@ import {
 import { useI18n } from "../i18n/I18nContext";
 import { extractErrorMessage } from "../types/studio";
 import { deleteDestination, type SocialPlatform } from "../api/hub";
+import { PlatformIcon } from "./PlatformIcon";
 import {
   cancelChannelConnect,
   getChannelConnectStatus,
@@ -71,28 +72,36 @@ function StatusBadge({
 function AccountAvatar({
   url,
   name,
-  badgeBg,
+  platform,
 }: {
   url?: string;
   name: string;
-  badgeBg: string;
+  platform: SocialPlatform | string;
+  badgeBg?: string;
 }) {
-  const initial = (name || "?").trim().charAt(0).toUpperCase();
-  if (url) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [url]);
+
+  if (url && !imgFailed) {
     return (
       <img
         src={url}
         alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
         className="h-7 w-7 rounded-full object-cover border border-slate-200 shrink-0"
       />
     );
   }
   return (
     <span
-      className="h-7 w-7 rounded-full text-white text-[11px] font-semibold inline-flex items-center justify-center shrink-0"
-      style={{ backgroundColor: badgeBg }}
+      className="h-7 w-7 rounded-full bg-slate-100 border border-slate-200 inline-flex items-center justify-center shrink-0"
+      title={name}
     >
-      {initial}
+      <PlatformIcon platform={platform} size={15} />
     </span>
   );
 }
@@ -467,11 +476,11 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
             >
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <span
-                    className="h-8 w-8 rounded-[3px] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 mt-0.5"
-                    style={{ backgroundColor: card.accent }}
-                  >
-                    {card.key === "meta" ? "FB" : card.key.slice(0, 2).toUpperCase()}
+                  <span className="h-8 w-8 rounded-[3px] border border-slate-200 bg-slate-50 inline-flex items-center justify-center shrink-0 mt-0.5">
+                    <PlatformIcon
+                      platform={card.key === "meta" ? "facebook" : card.key}
+                      size={18}
+                    />
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -517,6 +526,7 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
                         <AccountAvatar
                           url={acc.avatarUrl}
                           name={acc.name}
+                          platform={acc.platform}
                           badgeBg={card.accent}
                         />
                         <div className="min-w-0">
@@ -637,6 +647,7 @@ export const ChannelConnectGrid: React.FC<ChannelConnectGridProps> = ({
                                   <AccountAvatar
                                     url={ch.avatarUrl}
                                     name={ch.name}
+                                    platform={ch.platform}
                                     badgeBg={card.accent}
                                   />
                                   <div className="min-w-0">
