@@ -299,7 +299,8 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 	}
 	for _, iss := range detectNewsPostIssues(postText) {
 		if strings.HasPrefix(iss, "inappropriate_word:") {
-			httpjson.Error(w, http.StatusBadRequest, "Blocked by News QA safety check: inappropriate wording detected. Please edit and remove it before posting.")
+			word := strings.TrimPrefix(iss, "inappropriate_word:")
+			httpjson.Error(w, http.StatusBadRequest, fmt.Sprintf("Blocked by News QA safety check: inappropriate wording detected (%s). Please edit and remove it before posting.", word))
 			return
 		}
 	}

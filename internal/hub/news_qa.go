@@ -55,12 +55,13 @@ var (
 	verdictLineRE    = regexp.MustCompile(`(?im)^\s*VERDICT\s*:\s*(PASS|REVISE)\s*$`)
 )
 
-// blockedInappropriateTerms catches obvious profanity, slurs, or spammy/inappropriate wording
-// in English or Khmer that must never be published to public tech channels.
-var blockedInappropriateTerms = []string{
-	"fuck", "shit", "bitch", "asshole", "bastard", "motherfucker", "porn", "xxx",
-	"casino", "gambling", "betting", "18+",
-	"ចុយ", "ក្ត", "កន្តួយ", "អាចម៍", "មីងាប់", "អាឆ្កែ", "ល្បែងស៊ីសង", "កាស៊ីណូ",
+// blockedEnglishWordRE matches whole-word English profanity/gambling spam only (never substrings).
+var blockedEnglishWordRE = regexp.MustCompile(`(?i)\b(fuck|fucking|shit|bitch|asshole|bastard|motherfucker|porn|casino|gambling|betting)\b`)
+
+// blockedKhmerPhrases catches unambiguous Khmer profanity or gambling spam phrases
+// (never short roots like "ក្ត" that appear inside normal words such as សេចក្តី, ក្តៅ, ក្តី, ក្តារ).
+var blockedKhmerPhrases = []string{
+	"ចុយម្រាយ", "កន្តួយ", "មីងាប់", "អាឆ្កែ", "ល្បែងស៊ីសង", "កាស៊ីណូ",
 }
 
 var aiBoilerplatePrefixes = []string{
@@ -125,9 +126,11 @@ func hasKhmerScript(s string) bool {
 
 func detectNewsPostIssues(text string) []string {
 	var issues []string
-	lower := strings.ToLower(text)
-	for _, bad := range blockedInappropriateTerms {
-		if strings.Contains(lower, bad) {
+	if m := blockedEnglishWordRE.FindString(text); m != "" {
+		issues = append(issues, "inappropriate_word:"+strings.ToLower(m))
+	}
+	for _, bad := range blockedKhmerPhrases {
+		if strings.Contains(text, bad) {
 			issues = append(issues, "inappropriate_word:"+bad)
 		}
 	}

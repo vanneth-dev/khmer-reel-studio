@@ -65,4 +65,10 @@ func TestDetectNewsPostIssues_BlocksInappropriateWords(t *testing.T) {
 	if len(issues) == 0 {
 		t.Fatal("expected inappropriate words to be flagged")
 	}
+
+	// Normal Khmer words containing ក្ត (សេចក្តី, ក្តៅ, ក្តារចុច, ក្តី) must NEVER false-positive
+	cleanNormal := "🚀 ព័ត៌មានក្តៅៗអំពីសេចក្តីប្រកាសថ្មីសម្រាប់អ្នកអភិវឌ្ឍន៍\n\nក្រុមហ៊ុនបានចេញសេចក្តីជូនដំណឹងថ្មីអំពីការកែលម្អក្តារចុច និងល្បឿនកម្មវិធីដោយក្តីរីករាយសម្រាប់អ្នកប្រើប្រាស់ទូទាំងប្រទេសកម្ពុជា។"
+	if got := detectNewsPostIssues(cleanNormal); len(got) != 0 {
+		t.Fatalf("normal Khmer words false-positived: %v", got)
+	}
 }
