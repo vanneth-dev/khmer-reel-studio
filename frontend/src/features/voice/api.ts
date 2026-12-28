@@ -81,23 +81,6 @@ export interface VoiceCatalogResponse {
   exampleScripts: ExampleScriptItem[];
 }
 
-export interface VoiceCloneRefItem {
-  name: string;
-  label: string;
-  sizeBytes: number;
-  durationSec: number;
-}
-
-export interface VoiceCloneStatus {
-  ok: boolean;
-  installed: boolean;
-  pythonPath?: string;
-  seedVcDir?: string;
-  refsDir: string;
-  references: VoiceCloneRefItem[];
-  installHint: string;
-}
-
 export interface GenerateVoicePayload {
   filename: string;
   model: string;
@@ -108,8 +91,6 @@ export interface GenerateVoicePayload {
   enableSfx: boolean;
   sfxLevel: string;
   apiKey?: string;
-  voiceCloneRef?: string;
-  voiceCloneSteps?: number;
 }
 
 export interface GenerateDialoguePayload {
@@ -145,44 +126,6 @@ export async function getVoiceCatalog(): Promise<VoiceCatalogResponse> {
   return res.data;
 }
 
-export async function getVoiceCloneStatus(): Promise<VoiceCloneStatus> {
-  const res = await publicApi.get<VoiceCloneStatus>("/tts/voice-clone/status");
-  return res.data;
-}
-
-export async function uploadVoiceCloneRef(
-  file: File,
-  name?: string,
-): Promise<{ ok: boolean; uploaded: string; status: VoiceCloneStatus }> {
-  const form = new FormData();
-  form.append("file", file);
-  if (name?.trim()) form.append("name", name.trim());
-  const res = await publicApi.post<{ ok: boolean; uploaded: string; status: VoiceCloneStatus }>(
-    "/tts/voice-clone/upload",
-    form,
-    { headers: { "Content-Type": "multipart/form-data" }, timeout: 60000 },
-  );
-  return res.data;
-}
-
-export async function seedGoogleVoiceRef(
-  voice: "Charon" | "Kore" = "Charon",
-): Promise<{ ok: boolean; uploaded: string; status: VoiceCloneStatus }> {
-  const res = await publicApi.post<{ ok: boolean; uploaded: string; status: VoiceCloneStatus }>(
-    "/tts/voice-clone/seed-google-ref",
-    { voice },
-    { timeout: 120000 },
-  );
-  return res.data;
-}
-
-export async function deleteVoiceCloneRef(name: string): Promise<VoiceCloneStatus> {
-  const res = await publicApi.delete<VoiceCloneStatus>(
-    `/tts/voice-clone/ref/${encodeURIComponent(name)}`,
-  );
-  return res.data;
-}
-
 export function voicePreviewUrl(
   voiceId: string,
   refreshOrOpts?: boolean | { refresh?: boolean; style?: string },
@@ -212,7 +155,7 @@ export async function generateVoice(
   payload: GenerateVoicePayload
 ): Promise<GenerateVoiceResult> {
   const res = await publicApi.post<GenerateVoiceResult>("/generate", payload, {
-    timeout: 600000,
+    timeout: 240000,
   });
   return res.data;
 }

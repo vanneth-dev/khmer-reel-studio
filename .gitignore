@@ -48,8 +48,6 @@ Microsoft/
 __pycache__/
 *.pyc
 .venv/
-.venv-vc/
-tools/seed-vc/
 node_modules/
 /frontend/dist/
 /.vscode/
@@ -83,7 +81,6 @@ node_modules/
 /studio/style-reference/
 /studio/export/
 /studio/uploads/
-/studio/voice-refs/
 /studio/tmp/
 /studio/logs/
 /studio/backups/

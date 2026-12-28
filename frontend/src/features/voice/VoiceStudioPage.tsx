@@ -21,7 +21,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
-  Upload,
   User,
   Users,
   Volume2,
@@ -40,21 +39,16 @@ import {
 import {
   audioAssetUrl,
   deleteAudioFile,
-  deleteVoiceCloneRef,
   fetchVoiceSidecar,
   generateDialogue,
   generateVoice,
   getVoiceCatalog,
-  getVoiceCloneStatus,
   renameAudioFile,
-  seedGoogleVoiceRef,
-  uploadVoiceCloneRef,
   voicePreviewUrl,
   type DialogueTurn,
   type ExampleScriptItem,
   type TonePresetItem,
   type VoiceCatalogItem,
-  type VoiceCloneStatus,
 } from "./api";
 import { WaveformPlayer, type ActiveAudioTrack } from "./WaveformPlayer";
 
@@ -171,13 +165,6 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [activeTrack, setActiveTrack] = useState<ActiveAudioTrack | null>(null);
 
-  const [vcStatus, setVcStatus] = useState<VoiceCloneStatus | null>(null);
-  const [vcRef, setVcRef] = useState<string>("");
-  const [vcSteps, setVcSteps] = useState<number>(35);
-  const [vcUploading, setVcUploading] = useState(false);
-  const [vcSeedingGoogle, setVcSeedingGoogle] = useState(false);
-  const vcFileInputRef = useRef<HTMLInputElement | null>(null);
-
   const [libraryQuery, setLibraryQuery] = useState("");
   const [renamingBase, setRenamingBase] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -196,9 +183,6 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
           setCustomStyle(cat.tonePresets[0].prompt);
         }
       })
-      .catch(() => null);
-    void getVoiceCloneStatus()
-      .then((st) => setVcStatus(st))
       .catch(() => null);
   }, []);
 
@@ -434,8 +418,6 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
               enableSfx: sfxLevel !== "off",
               sfxLevel,
               apiKey: apiKeyOverride.trim() || undefined,
-              voiceCloneRef: vcRef || undefined,
-              voiceCloneSteps: vcRef ? vcSteps : undefined,
             });
 
       setActiveTrack({
@@ -887,144 +869,6 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                   })}
                 </div>
               </div>
-
-              {/* Local Human Voice Clone (Seed-VC · Free) */}
-              {mode === "single" && vcStatus && (
-                <div className="pt-2 border-t border-[var(--studio-border)]">
-                  <div className="rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
-                          {lang === "km" ? "បម្លែងសំឡេងមនុស្សពិត (Seed-VC · ឥតគិតថ្លៃ)" : "Human Voice Clone (Seed-VC · Local Free)"}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded-[2px] text-[10px] font-semibold border ${
-                            vcStatus.installed
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-amber-50 text-amber-800 border-amber-200"
-                          }`}
-                        >
-                          {vcStatus.installed ? "Ready" : "Not installed"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--studio-muted)] khmer-safe">
-                        {vcStatus.installed
-                          ? lang === "km"
-                            ? "បញ្ចូលសំឡេងខ្មែរពិត ៥–១៥ វិនាទី ដើម្បីបម្លែង Piseth ទៅជាសំឡេងមនុស្សពិត ១០០%"
-                            : "Upload a clean 5–15s Khmer voice clip to convert Piseth into a real human voice locally"
-                          : `Run ${vcStatus.installHint} to enable local Seed-VC voice cloning`}
-                      </p>
-                    </div>
-
-                    {vcStatus.installed && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <select
-                          value={vcRef}
-                          onChange={(e) => setVcRef(e.target.value)}
-                          className="h-7 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] max-w-[180px]"
-                        >
-                          <option value="">
-                            {lang === "km" ? "បិទ (សំឡេងដើម)" : "Off (original voice)"}
-                          </option>
-                          {vcStatus.references.map((ref) => (
-                            <option key={ref.name} value={ref.name}>
-                              {ref.label}{ref.durationSec > 0 ? ` (${ref.durationSec.toFixed(0)}s)` : ""}
-                            </option>
-                          ))}
-                        </select>
-
-                        {vcRef && (
-                          <select
-                            value={vcSteps}
-                            onChange={(e) => setVcSteps(Number(e.target.value))}
-                            title="Seed-VC Diffusion Quality"
-                            className="h-7 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
-                          >
-                            <option value={20}>Fast (20)</option>
-                            <option value={35}>Google HD (35)</option>
-                            <option value={50}>Ultra (50)</option>
-                          </select>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={vcSeedingGoogle}
-                          onClick={async () => {
-                            setVcSeedingGoogle(true);
-                            setError(null);
-                            try {
-                              const targetVoice = selectedVoiceId.toLowerCase().includes("sreymom") || selectedVoice?.gender === "female" ? "Kore" : "Charon";
-                              const res = await seedGoogleVoiceRef(targetVoice);
-                              setVcStatus(res.status);
-                              setVcRef(res.uploaded);
-                            } catch (err) {
-                              setError(extractErrorMessage(err));
-                            } finally {
-                              setVcSeedingGoogle(false);
-                            }
-                          }}
-                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[11px] font-medium text-[var(--studio-indigo-ink)] hover:bg-indigo-100 khmer-safe"
-                          title="Generate a 1-time Google Gemini TTS (Charon/Kore) reference clip so Piseth sounds like Google TTS offline"
-                        >
-                          {vcSeedingGoogle ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                          {lang === "km" ? "បង្កើតគំរូ Google TTS" : "+ Google TTS Ref"}
-                        </button>
-
-                        <input
-                          ref={vcFileInputRef}
-                          type="file"
-                          accept="audio/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = "";
-                            if (!file) return;
-                            setVcUploading(true);
-                            setError(null);
-                            try {
-                              const res = await uploadVoiceCloneRef(file);
-                              setVcStatus(res.status);
-                              setVcRef(res.uploaded);
-                            } catch (err) {
-                              setError(extractErrorMessage(err));
-                            } finally {
-                              setVcUploading(false);
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          disabled={vcUploading}
-                          onClick={() => vcFileInputRef.current?.click()}
-                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[2px] border border-[var(--studio-border-strong)] bg-white hover:border-[var(--studio-primary)] hover:text-[var(--studio-primary)] text-[11px] font-medium text-[var(--studio-ink)] khmer-safe"
-                        >
-                          {vcUploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
-                          {lang === "km" ? "បញ្ចូលសំឡេងគំរូ" : "Upload Voice Clip"}
-                        </button>
-
-                        {vcRef && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                const next = await deleteVoiceCloneRef(vcRef);
-                                setVcStatus(next);
-                                setVcRef("");
-                              } catch (err) {
-                                setError(extractErrorMessage(err));
-                              }
-                            }}
-                            className="h-7 px-1.5 rounded-[2px] border border-[var(--studio-border)] bg-white hover:bg-red-50 hover:text-red-600 text-[var(--studio-muted)]"
-                            title="Remove reference voice clip"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
 
               {/* Clean Footer Action Bar: Speed + SFX + Filename + Primary Generate Button */}
               <div className="flex flex-wrap items-end justify-between gap-3 pt-3 border-t border-[var(--studio-border)]">
