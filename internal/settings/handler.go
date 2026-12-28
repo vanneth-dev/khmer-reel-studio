@@ -31,7 +31,7 @@ type settingSpec struct {
 var allowedSettings = []settingSpec{
 	{Key: "studio_name", EnvKey: "", IsSecret: false, Default: "Khmer Reel Studio"},
 	{Key: "timezone", EnvKey: "TZ", IsSecret: false, Default: "Asia/Phnom_Penh"},
-	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: "Gemini-Desktop-Listen"},
+	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: "Charon"},
 	{Key: "default_style", EnvKey: "", IsSecret: false, Default: "charon-first-take"},
 	{Key: "setup_dismissed", EnvKey: "", IsSecret: false, Default: "false"},
 	{Key: "gemini_api_key", EnvKey: "GEMINI_API_KEY", IsSecret: true},

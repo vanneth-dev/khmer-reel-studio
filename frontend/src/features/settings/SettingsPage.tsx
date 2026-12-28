@@ -34,11 +34,11 @@ import {
 } from "./api";
 
 const VOICE_OPTIONS = [
-  { id: "Gemini-Desktop-Listen", label: "Gemini Desktop App TTS (Default — No API Key)" },
-  { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free Backup)" },
-  { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free Backup)" },
-  { id: "Charon", label: "Charon (Gemini API Backup)" },
-  { id: "Kore", label: "Kore (Gemini API Backup)" },
+  { id: "Charon", label: "Charon (Default · Native Phnom Penh Male · Gemini 3.8)" },
+  { id: "Kore", label: "Kore (Native Khmer Female · Gemini 3.8)" },
+  { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free Edge Backup)" },
+  { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free Edge Backup)" },
+  { id: "Gemini-Desktop-Listen", label: "Gemini Desktop App TTS (Web Session — No API Key)" },
 ];
 
 const STYLE_OPTIONS = [
@@ -553,7 +553,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
                 Default Voice
               </span>
               <select
-                value={form.default_voice ?? "Gemini-Desktop-Listen"}
+                value={form.default_voice ?? "Charon"}
                 onChange={(e) => setField("default_voice", e.target.value)}
                 className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
               >

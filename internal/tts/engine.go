@@ -89,36 +89,82 @@ func edgeTTSProsody(_, _ string) (rateArg, pitchArg, audioFilter string) {
 	return "+0%", "+0Hz", ""
 }
 
+func hasEdgeTTSModule(ctx context.Context, bin string, prefixArgs ...string) bool {
+	checkArgs := append(append([]string{}, prefixArgs...), "-c", "import edge_tts")
+	return exec.CommandContext(ctx, bin, checkArgs...).Run() == nil
+}
+
 func buildEdgeTTSCommand(ctx context.Context, args []string) *exec.Cmd {
-	// 1. Standalone edge-tts binary if present
+	// 1. Standalone edge-tts binary in PATH or common macOS/Linux/Windows locations
 	if bin, err := exec.LookPath("edge-tts"); err == nil {
 		return exec.CommandContext(ctx, bin, args...)
 	}
-	// 2. Local virtualenv python (Windows / macOS / Linux)
-	venvCandidates := []string{
+	home, _ := os.UserHomeDir()
+	binCandidates := []string{
+		filepath.Join(".venv", "Scripts", "edge-tts.exe"),
+		filepath.Join(".venv", "bin", "edge-tts"),
+	}
+	if runtime.GOOS != "windows" {
+		binCandidates = append(binCandidates,
+			"/opt/homebrew/bin/edge-tts",
+			"/usr/local/bin/edge-tts",
+		)
+		if home != "" {
+			binCandidates = append(binCandidates, filepath.Join(home, ".local", "bin", "edge-tts"))
+		}
+	}
+	for _, bp := range binCandidates {
+		if info, err := os.Stat(bp); err == nil && !info.IsDir() {
+			return exec.CommandContext(ctx, bp, args...)
+		}
+	}
+
+	// 2. Python interpreters (verify edge_tts module is installed so macOS /usr/bin/python3 doesn't shadow Homebrew/venv)
+	type pyCandidate struct {
+		bin        string
+		prefixArgs []string
+	}
+	var candidates []pyCandidate
+	for _, vp := range []string{
 		filepath.Join(".venv", "Scripts", "python.exe"),
 		filepath.Join(".venv", "bin", "python3"),
 		filepath.Join(".venv", "bin", "python"),
-	}
-	for _, vp := range venvCandidates {
+	} {
 		if info, err := os.Stat(vp); err == nil && !info.IsDir() {
-			return exec.CommandContext(ctx, vp, append([]string{"-m", "edge_tts"}, args...)...)
+			candidates = append(candidates, pyCandidate{bin: vp})
 		}
 	}
-	// 3. System python3 / python / Windows py launcher
 	if runtime.GOOS == "windows" {
 		if py, err := exec.LookPath("python"); err == nil {
-			return exec.CommandContext(ctx, py, append([]string{"-m", "edge_tts"}, args...)...)
+			candidates = append(candidates, pyCandidate{bin: py})
 		}
 		if pyLauncher, err := exec.LookPath("py"); err == nil {
-			return exec.CommandContext(ctx, pyLauncher, append([]string{"-3", "-m", "edge_tts"}, args...)...)
+			candidates = append(candidates, pyCandidate{bin: pyLauncher, prefixArgs: []string{"-3"}})
+		}
+	} else {
+		for _, p := range []string{"/opt/homebrew/bin/python3", "/usr/local/bin/python3"} {
+			if info, err := os.Stat(p); err == nil && !info.IsDir() {
+				candidates = append(candidates, pyCandidate{bin: p})
+			}
 		}
 	}
 	if py3, err := exec.LookPath("python3"); err == nil {
-		return exec.CommandContext(ctx, py3, append([]string{"-m", "edge_tts"}, args...)...)
+		candidates = append(candidates, pyCandidate{bin: py3})
 	}
 	if py, err := exec.LookPath("python"); err == nil {
-		return exec.CommandContext(ctx, py, append([]string{"-m", "edge_tts"}, args...)...)
+		candidates = append(candidates, pyCandidate{bin: py})
+	}
+
+	for _, c := range candidates {
+		if hasEdgeTTSModule(ctx, c.bin, c.prefixArgs...) {
+			fullArgs := append(append([]string{}, c.prefixArgs...), "-m", "edge_tts")
+			return exec.CommandContext(ctx, c.bin, append(fullArgs, args...)...)
+		}
+	}
+	if len(candidates) > 0 {
+		c := candidates[0]
+		fullArgs := append(append([]string{}, c.prefixArgs...), "-m", "edge_tts")
+		return exec.CommandContext(ctx, c.bin, append(fullArgs, args...)...)
 	}
 	return exec.CommandContext(ctx, "python3", append([]string{"-m", "edge_tts"}, args...)...)
 }

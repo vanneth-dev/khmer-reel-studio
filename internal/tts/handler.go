@@ -232,7 +232,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	req.Voice, req.Model = config.DefaultVoiceModel(req.Voice, req.Model)
 	useDesktopTTS := req.Model == config.DesktopTTSModel
 	useEdgeTTS := req.Model == "edge-neural-khmer"
-	if req.Voice == config.ReelVoice && strings.TrimSpace(req.Style) == "" {
+	if !useEdgeTTS && strings.TrimSpace(req.Style) == "" {
 		req.Style = config.ReelStyle
 	}
 	if req.Speed <= 0 {
@@ -324,10 +324,20 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		keys := h.resolveKeys(req.APIKey)
 		if len(keys) == 0 {
-			httpjson.Error(w, http.StatusBadRequest, "Gemini API backup requires a GEMINI_API_KEY (enter one in API Key Override or Settings), or switch TTS Model to Gemini Desktop App TTS (Default).")
-			return
+			fallbackVoice := "km-KH-PisethNeural"
+			if req.Voice == "Kore" || req.Voice == "Aoede" || req.Voice == "Zephyr" || req.Voice == "Leda" {
+				fallbackVoice = "km-KH-SreymomNeural"
+			}
+			pcmBytes, sampleRate, edgeSRT, err = callEdgeTTS(r.Context(), fallbackVoice, spokenText, appliedStyle)
+			if err != nil {
+				httpjson.Error(w, http.StatusBadRequest, "GEMINI_API_KEY is not set and free Edge TTS backup failed: "+err.Error())
+				return
+			}
+			req.Model = "edge-neural-khmer"
+			req.Voice = fallbackVoice
+		} else {
+			pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, appliedStyle, spokenText, keys)
 		}
-		pcmBytes, sampleRate, err = h.callGeminiTTS(r.Context(), req.Model, req.Voice, appliedStyle, spokenText, keys)
 		if err != nil {
 			httpjson.Error(w, http.StatusBadGateway, err.Error())
 			return
