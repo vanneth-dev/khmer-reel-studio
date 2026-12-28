@@ -11,6 +11,7 @@ import (
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/deps"
 	"khmer-reel-studio/go/internal/memory"
+	"khmer-reel-studio/go/internal/procutil"
 	"khmer-reel-studio/go/internal/tts"
 	"net/http"
 	"net/url"
@@ -555,13 +556,13 @@ func (h *Handler) runGeminiWebVideoJob(ctx context.Context, job *VideoJob, req V
 					mp4File,
 				}
 			}
-			ffOut, runErr := exec.CommandContext(ctx, ffmpegPath, ffArgs...).CombinedOutput()
+			ffOut, runErr := procutil.HideWindow(exec.CommandContext(ctx, ffmpegPath, ffArgs...)).CombinedOutput()
 			if runErr != nil {
 				h.appendJobLog(job.ID, "FFmpeg render warning: "+string(ffOut))
 				mp4File = ""
 			} else {
 				h.appendJobLog(job.ID, "Rendered video at "+mp4File)
-				_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-i", mp4File, "-frames:v", "1", thumbFile).Run()
+				_ = procutil.HideWindow(exec.CommandContext(ctx, ffmpegPath, "-y", "-i", mp4File, "-frames:v", "1", thumbFile)).Run()
 			}
 		}
 	} else if !hasVoiceover {
@@ -589,7 +590,7 @@ func stripDisallowedScripts(s string) string {
 }
 
 func ffmpegHasFilter(ffmpegPath, filterName string) bool {
-	out, err := exec.Command(ffmpegPath, "-hide_banner", "-filters").CombinedOutput()
+	out, err := procutil.HideWindow(exec.Command(ffmpegPath, "-hide_banner", "-filters")).CombinedOutput()
 	if err != nil {
 		return false
 	}
@@ -612,25 +613,25 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 	var cmd *exec.Cmd
 	switch agent.ID {
 	case "agy":
-		cmd = exec.CommandContext(ctx, agent.Path,
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"--dangerously-skip-permissions",
 			"--output-format", "text",
 			"-p", prompt,
-		)
+		))
 	case "codex":
-		cmd = exec.CommandContext(ctx, agent.Path,
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"exec",
 			"--dangerously-bypass-approvals-and-sandbox",
 			"--skip-git-repo-check",
 			"-",
-		)
+		))
 		cmd.Stdin = strings.NewReader(prompt)
 	case "claude":
-		cmd = exec.CommandContext(ctx, agent.Path,
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"--dangerously-skip-permissions",
 			"-p",
 			"--output-format", "text",
-		)
+		))
 		cmd.Stdin = strings.NewReader(prompt)
 	default:
 		h.finishVideoJob(job.ID, "error", "", "unsupported agent: "+agent.ID)

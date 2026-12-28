@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"khmer-reel-studio/go/internal/deps"
+	"khmer-reel-studio/go/internal/procutil"
 	"net/http"
 	"os"
 	"os/exec"
@@ -91,13 +92,13 @@ func edgeTTSProsody(_, _ string) (rateArg, pitchArg, audioFilter string) {
 
 func hasEdgeTTSModule(ctx context.Context, bin string, prefixArgs ...string) bool {
 	checkArgs := append(append([]string{}, prefixArgs...), "-c", "import edge_tts")
-	return exec.CommandContext(ctx, bin, checkArgs...).Run() == nil
+	return procutil.HideWindow(exec.CommandContext(ctx, bin, checkArgs...)).Run() == nil
 }
 
 func buildEdgeTTSCommand(ctx context.Context, args []string) *exec.Cmd {
 	// 1. Standalone edge-tts binary in PATH or common macOS/Linux/Windows locations
 	if bin, err := exec.LookPath("edge-tts"); err == nil {
-		return exec.CommandContext(ctx, bin, args...)
+		return procutil.HideWindow(exec.CommandContext(ctx, bin, args...))
 	}
 	home, _ := os.UserHomeDir()
 	binCandidates := []string{
@@ -115,7 +116,7 @@ func buildEdgeTTSCommand(ctx context.Context, args []string) *exec.Cmd {
 	}
 	for _, bp := range binCandidates {
 		if info, err := os.Stat(bp); err == nil && !info.IsDir() {
-			return exec.CommandContext(ctx, bp, args...)
+			return procutil.HideWindow(exec.CommandContext(ctx, bp, args...))
 		}
 	}
 
@@ -158,15 +159,15 @@ func buildEdgeTTSCommand(ctx context.Context, args []string) *exec.Cmd {
 	for _, c := range candidates {
 		if hasEdgeTTSModule(ctx, c.bin, c.prefixArgs...) {
 			fullArgs := append(append([]string{}, c.prefixArgs...), "-m", "edge_tts")
-			return exec.CommandContext(ctx, c.bin, append(fullArgs, args...)...)
+			return procutil.HideWindow(exec.CommandContext(ctx, c.bin, append(fullArgs, args...)...))
 		}
 	}
 	if len(candidates) > 0 {
 		c := candidates[0]
 		fullArgs := append(append([]string{}, c.prefixArgs...), "-m", "edge_tts")
-		return exec.CommandContext(ctx, c.bin, append(fullArgs, args...)...)
+		return procutil.HideWindow(exec.CommandContext(ctx, c.bin, append(fullArgs, args...)...))
 	}
-	return exec.CommandContext(ctx, "python3", append([]string{"-m", "edge_tts"}, args...)...)
+	return procutil.HideWindow(exec.CommandContext(ctx, "python3", append([]string{"-m", "edge_tts"}, args...)...))
 }
 
 func buildEdgeTTSArgs(voice, rateArg, pitchArg, txtPath, mp3Path, srtPath string) []string {
@@ -314,7 +315,7 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 		ffArgs = append(ffArgs, "-af", audioFilter)
 	}
 	ffArgs = append(ffArgs, "-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1")
-	ffCmd := exec.CommandContext(ctx, findFFmpegBin(), ffArgs...)
+	ffCmd := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(), ffArgs...))
 	var pcmBuf, errBuf bytes.Buffer
 	ffCmd.Stdout = &pcmBuf
 	ffCmd.Stderr = &errBuf
@@ -355,11 +356,11 @@ func decodeAudioBytesToPCM(ctx context.Context, rawAudio []byte, mimeType string
 	defer os.Remove(tmpPath)
 
 	const targetRate = 24000
-	ffCmd := exec.CommandContext(ctx, findFFmpegBin(),
+	ffCmd := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(),
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", tmpPath,
 		"-f", "s16le", "-ar", strconv.Itoa(targetRate), "-ac", "1", "pipe:1",
-	)
+	))
 	var pcmBuf, errBuf bytes.Buffer
 	ffCmd.Stdout = &pcmBuf
 	ffCmd.Stderr = &errBuf
@@ -533,7 +534,7 @@ func encodeWAV(ctx context.Context, pcm []byte, rate int, speed float64, wavPath
 	}
 	wavArgs = append(wavArgs, wavPath)
 
-	if out, err := exec.CommandContext(ctx, findFFmpegBin(), wavArgs...).CombinedOutput(); err != nil {
+	if out, err := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(), wavArgs...)).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg wav error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -541,7 +542,7 @@ func encodeWAV(ctx context.Context, pcm []byte, rate int, speed float64, wavPath
 
 func encodeMP3FromWAV(ctx context.Context, wavPath, mp3Path string) error {
 	mp3Args := []string{"-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
-	if out, err := exec.CommandContext(ctx, findFFmpegBin(), mp3Args...).CombinedOutput(); err != nil {
+	if out, err := procutil.HideWindow(exec.CommandContext(ctx, findFFmpegBin(), mp3Args...)).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg mp3 error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil

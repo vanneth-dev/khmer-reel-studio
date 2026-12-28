@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/procutil"
 	"os"
 	"os/exec"
 	"strings"
@@ -90,12 +91,12 @@ func (h *Handler) callLocalAgentJSON(ctx context.Context, requestedAgent, prompt
 func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt string) (string, error) {
 	switch agent.ID {
 	case "agy":
-		cmd := exec.CommandContext(ctx, agent.Path,
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"--disable-slash-commands",
 			"--effort", "low",
 			"--output-format", "text",
 			"-p", prompt,
-		)
+		))
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -121,14 +122,14 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		tmpFile.Close()
 		defer os.Remove(tmpPath)
 
-		cmd := exec.CommandContext(ctx, agent.Path,
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"exec",
 			"--ephemeral",
 			"--skip-git-repo-check",
 			"--sandbox", "read-only",
 			"-o", tmpPath,
 			"-",
-		)
+		))
 		cmd.Stdin = strings.NewReader(prompt)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
@@ -154,10 +155,10 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		return out, nil
 
 	case "claude":
-		cmd := exec.CommandContext(ctx, agent.Path,
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"-p",
 			"--output-format", "text",
-		)
+		))
 		cmd.Stdin = strings.NewReader(prompt)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
@@ -176,7 +177,7 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		return out, nil
 
 	case "gemini":
-		cmd := exec.CommandContext(ctx, agent.Path, "-p", prompt)
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, "-p", prompt))
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -196,7 +197,7 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 	case "ollama":
 		model := strings.TrimSpace(os.Getenv("TTS_OLLAMA_MODEL"))
 		if model == "" {
-			if listOut, err := exec.CommandContext(ctx, agent.Path, "list").Output(); err == nil {
+			if listOut, err := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, "list")).Output(); err == nil {
 				lines := strings.Split(strings.TrimSpace(string(listOut)), "\n")
 				if len(lines) >= 2 {
 					fields := strings.Fields(lines[1])
@@ -209,7 +210,7 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		if model == "" {
 			return "", errors.New("no Ollama model installed (set TTS_OLLAMA_MODEL or run ollama pull)")
 		}
-		cmd := exec.CommandContext(ctx, agent.Path, "run", model)
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, "run", model))
 		cmd.Stdin = strings.NewReader(prompt)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout

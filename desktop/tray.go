@@ -10,7 +10,7 @@ func openExternalURL(target string) {
 	case "darwin":
 		_ = exec.Command("open", target).Start()
 	case "windows":
-		_ = exec.Command("cmd", "/c", "start", "", target).Start()
+		_ = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target).Start()
 	default:
 		_ = exec.Command("xdg-open", target).Start()
 	}

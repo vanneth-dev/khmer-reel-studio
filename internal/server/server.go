@@ -23,6 +23,7 @@ import (
 	"khmer-reel-studio/go/internal/hub"
 	"khmer-reel-studio/go/internal/memory"
 	"khmer-reel-studio/go/internal/migration"
+	"khmer-reel-studio/go/internal/procutil"
 	"khmer-reel-studio/go/internal/projects"
 	"khmer-reel-studio/go/internal/settings"
 	"khmer-reel-studio/go/internal/tts"
@@ -77,7 +78,7 @@ func openBrowserURL(target string) {
 	case "darwin":
 		_ = exec.Command("open", target).Start()
 	case "windows":
-		_ = exec.Command("cmd", "/c", "start", "", target).Start()
+		_ = procutil.HideWindow(exec.Command("cmd", "/c", "start", "", target)).Start()
 	default:
 		_ = exec.Command("xdg-open", target).Start()
 	}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/deps"
+	"khmer-reel-studio/go/internal/procutil"
 	"khmer-reel-studio/go/internal/httpjson"
 	"khmer-reel-studio/go/internal/memory"
 	"log"
@@ -530,10 +531,10 @@ func resamplePCMTo24k(ctx context.Context, studioRoot string, pcm []byte, rate i
 	_ = tmpOut.Close()
 	defer os.Remove(outPath)
 
-	cmd := exec.CommandContext(ctx, ff, "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, ff, "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
 		"-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", inPath,
 		"-f", "s16le", "-ar", "24000", "-ac", "1", outPath,
-	)
+	))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("ffmpeg resample failed: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -562,7 +563,7 @@ func encodeWAVWithFFmpeg(ctx context.Context, studioRoot string, pcm []byte, rat
 		wavArgs = append(wavArgs, "-filter:a", fmt.Sprintf("atempo=%.2f", speed))
 	}
 	wavArgs = append(wavArgs, wavPath)
-	if out, err := exec.CommandContext(ctx, ff, wavArgs...).CombinedOutput(); err != nil {
+	if out, err := procutil.HideWindow(exec.CommandContext(ctx, ff, wavArgs...)).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg wav error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -574,7 +575,7 @@ func encodeMP3WithFFmpeg(ctx context.Context, studioRoot, wavPath, mp3Path strin
 		ff = "ffmpeg"
 	}
 	mp3Args := []string{"-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
-	if out, err := exec.CommandContext(ctx, ff, mp3Args...).CombinedOutput(); err != nil {
+	if out, err := procutil.HideWindow(exec.CommandContext(ctx, ff, mp3Args...)).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg mp3 error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil

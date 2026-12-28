@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"khmer-reel-studio/go/internal/procutil"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ func ProbeVideoMeta(ctx context.Context, videoPath string) (VideoMeta, error) {
 	if strings.TrimSpace(videoPath) == "" {
 		return VideoMeta{}, fmt.Errorf("empty video path")
 	}
-	cmd := exec.CommandContext(
+	cmd := procutil.HideWindow(exec.CommandContext(
 		ctx,
 		"ffprobe",
 		"-v", "quiet",
@@ -45,7 +46,7 @@ func ProbeVideoMeta(ctx context.Context, videoPath string) (VideoMeta, error) {
 		"-show_format",
 		"-show_streams",
 		videoPath,
-	)
+	))
 	out, err := cmd.Output()
 	if err != nil {
 		return VideoMeta{}, fmt.Errorf("ffprobe failed: %w", err)

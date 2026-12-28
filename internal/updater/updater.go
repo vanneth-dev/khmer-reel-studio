@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"khmer-reel-studio/go/internal/procutil"
 	"net/http"
 	"os"
 	"os/exec"
@@ -103,7 +104,7 @@ func isGitRepo(root string) bool {
 }
 
 func runGitCmd(ctx context.Context, dir string, args ...string) (string, error) {
-	c := exec.CommandContext(ctx, "git", args...)
+	c := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
 	c.Dir = dir
 	out, err := c.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
@@ -390,7 +391,7 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 	feDir := filepath.Join(studioRoot, "frontend")
 	if _, err := os.Stat(filepath.Join(feDir, "node_modules")); err == nil {
 		if npmBin, nErr := exec.LookPath("npm"); nErr == nil {
-			feCmd := exec.CommandContext(ctx, npmBin, "run", "build")
+			feCmd := procutil.HideWindow(exec.CommandContext(ctx, npmBin, "run", "build"))
 			feCmd.Dir = feDir
 			_ = feCmd.Run()
 		}
@@ -429,7 +430,7 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 	}
 	builtBin := filepath.Join(tmpDir, binName)
 
-	buildCmd := exec.CommandContext(ctx, goBin, "build", "-o", builtBin, "./cmd/server")
+	buildCmd := procutil.HideWindow(exec.CommandContext(ctx, goBin, "build", "-o", builtBin, "./cmd/server"))
 	buildCmd.Dir = studioRoot
 	lowerExePath := strings.ToLower(filepath.ToSlash(exePath))
 	isDesktopBin := strings.Contains(lowerExePath, "/desktop/") ||
@@ -443,7 +444,7 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 				buildArgs = append(buildArgs, "-ldflags", "-H windowsgui")
 			}
 			buildArgs = append(buildArgs, "-o", builtBin, ".")
-			buildCmd = exec.CommandContext(ctx, goBin, buildArgs...)
+			buildCmd = procutil.HideWindow(exec.CommandContext(ctx, goBin, buildArgs...))
 			buildCmd.Dir = desktopDir
 		}
 	}
@@ -791,7 +792,7 @@ func relaunchSelf(exePath string) {
 		_ = exec.Command("open", "-n", appBundle).Start()
 		os.Exit(0)
 	}
-	cmd := exec.Command(exePath, os.Args[1:]...)
+	cmd := procutil.HideWindow(exec.Command(exePath, os.Args[1:]...))
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	_ = cmd.Start()

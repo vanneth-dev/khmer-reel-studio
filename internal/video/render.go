@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"khmer-reel-studio/go/internal/procutil"
 	"math"
 	"net/url"
 	"os"
@@ -115,12 +116,12 @@ func probeAudioDuration(ctx context.Context, audioPath string) float64 {
 	if err != nil {
 		return 0
 	}
-	out, err := exec.CommandContext(ctx, ffprobePath,
+	out, err := procutil.HideWindow(exec.CommandContext(ctx, ffprobePath,
 		"-v", "error",
 		"-show_entries", "format=duration",
 		"-of", "default=noprint_wrappers=1:nokey=1",
 		audioPath,
-	).Output()
+	)).Output()
 	if err != nil {
 		return 0
 	}
@@ -303,7 +304,7 @@ func renderHTMLToPNG(ctx context.Context, browserPath string, width, height int,
 		return err
 	}
 	fileURL := (&url.URL{Scheme: "file", Path: tmpHTMLPath}).String()
-	cmd := exec.CommandContext(ctx, browserPath,
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, browserPath,
 		"--headless=new",
 		"--disable-gpu",
 		"--no-sandbox",
@@ -313,7 +314,7 @@ func renderHTMLToPNG(ctx context.Context, browserPath string, width, height int,
 		fmt.Sprintf("--window-size=%d,%d", width, height),
 		"--screenshot="+outPNGPath,
 		fileURL,
-	)
+	))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("headless browser screenshot failed: %v (%s)", err, strings.TrimSpace(string(out)))
@@ -909,7 +910,7 @@ func renderSceneVideoWithBrowser(
 		"-shortest",
 		mp4File,
 	}
-	ffCmd := exec.CommandContext(ctx, ffmpegPath, ffArgs...)
+	ffCmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegPath, ffArgs...))
 	if out, err := ffCmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg concat render failed: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
