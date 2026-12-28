@@ -1,16 +1,17 @@
 package db
 
 import (
-	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 type CachedSocialItem struct {
@@ -48,33 +49,29 @@ type PublishLogEntry struct {
 }
 
 type SocialDB struct {
-	mu      sync.Mutex
-	path    string
-	binPath string
-	ready   bool
+	mu    sync.Mutex
+	path  string
+	sqlDB *sql.DB
+	ready bool
 }
 
 func NewSocialDB(dbPath string) *SocialDB {
-	binPath, err := exec.LookPath("sqlite3")
-	if err != nil {
-		if _, statErr := os.Stat("/usr/bin/sqlite3"); statErr == nil {
-			binPath = "/usr/bin/sqlite3"
-		}
-	}
-
 	db := &SocialDB{
-		path:    dbPath,
-		binPath: binPath,
-	}
-	if binPath == "" {
-		log.Printf("WARN: sqlite3 CLI not found; SQLite caching & publish logs disabled")
-		return db
+		path: dbPath,
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		log.Printf("WARN: failed to create SQLite dir for %s: %v", dbPath, err)
 		return db
 	}
+
+	sqlDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		log.Printf("WARN: failed to open embedded SQLite at %s: %v", dbPath, err)
+		return db
+	}
+	sqlDB.SetMaxOpenConns(1)
+	db.sqlDB = sqlDB
 
 	schema := `
 PRAGMA journal_mode=WAL;
@@ -148,36 +145,55 @@ func sqlQuote(s string) string {
 }
 
 func (db *SocialDB) execSQL(sqlText string) error {
-	if db == nil || db.binPath == "" {
+	if db == nil || db.sqlDB == nil {
 		return fmt.Errorf("sqlite3 unavailable")
 	}
-	cmd := exec.Command(db.binPath, "-batch", "-noheader", db.path)
-	cmd.Stdin = strings.NewReader("PRAGMA busy_timeout=5000;\n" + sqlText)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("sqlite3 exec failed: %v (%s)", err, strings.TrimSpace(stderr.String()))
+	if _, err := db.sqlDB.Exec("PRAGMA busy_timeout=5000;\n" + sqlText); err != nil {
+		return fmt.Errorf("sqlite3 exec failed: %v", err)
 	}
 	return nil
 }
 
 func (db *SocialDB) queryJSON(sqlText string) ([]byte, error) {
-	if db == nil || db.binPath == "" {
+	if db == nil || db.sqlDB == nil {
 		return nil, fmt.Errorf("sqlite3 unavailable")
 	}
-	cmd := exec.Command(db.binPath, "-batch", "-cmd", ".timeout 5000", "-json", db.path)
-	cmd.Stdin = strings.NewReader(sqlText)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("sqlite3 query failed: %v (%s)", err, strings.TrimSpace(stderr.String()))
+	rows, err := db.sqlDB.Query(sqlText)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite3 query failed: %v", err)
 	}
-	out := bytes.TrimSpace(stdout.Bytes())
-	if len(out) == 0 {
-		return []byte("[]"), nil
+	defer rows.Close()
+
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, fmt.Errorf("sqlite3 columns failed: %v", err)
 	}
-	return out, nil
+
+	result := make([]map[string]any, 0)
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return nil, fmt.Errorf("sqlite3 scan failed: %v", err)
+		}
+		rowMap := make(map[string]any, len(cols))
+		for i, col := range cols {
+			switch v := vals[i].(type) {
+			case []byte:
+				rowMap[col] = string(v)
+			default:
+				rowMap[col] = v
+			}
+		}
+		result = append(result, rowMap)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite3 rows failed: %v", err)
+	}
+	return json.Marshal(result)
 }
 
 func (db *SocialDB) ReplacePlatformCache(platform string, items []CachedSocialItem) (string, error) {
