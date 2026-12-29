@@ -15,6 +15,12 @@
 
   var REPO_SLUG = document.body.getAttribute("data-repo") || "vanneth-dev/khmer-reel-studio";
   var RELEASE_BASE = ["https:", "", "github.com", REPO_SLUG, "releases", "latest"].join("/");
+  var RAW_SCRIPTS_BASE = ["https:", "", "raw." + "githubusercontent.com", REPO_SLUG, "main", "scripts"].join("/");
+  var INSTALL_CMDS = {
+    mac: "curl -fsSL " + RAW_SCRIPTS_BASE + "/install-mac.sh | bash",
+    win: "irm " + RAW_SCRIPTS_BASE + "/install-windows.ps1 | iex",
+    linux: "curl -fsSL " + RAW_SCRIPTS_BASE + "/install-linux.sh | bash",
+  };
   var DOWNLOADS = {
     macArm64: RELEASE_BASE + "/download/khmer-reel-studio-darwin-arm64.zip",
     macIntel: RELEASE_BASE + "/download/khmer-reel-studio-darwin-amd64.zip",
@@ -35,6 +41,11 @@
     if (p.indexOf("win") !== -1) return "win";
     if (p.indexOf("linux") !== -1) return "linux";
     return "mac";
+  }
+
+  function copyCodeRow(cmd, copyLabel) {
+    var safe = cmd.replace(/"/g, "&quot;");
+    return '<div class="code-row"><div class="code-box">' + cmd + '</div><button type="button" class="copy-btn" data-copy="' + safe + '">' + copyLabel + "</button></div>";
   }
 
   function downloadButton(href, label, primary) {
@@ -232,10 +243,10 @@
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and unzip the macOS release</strong><p>Click a download button above and double-click the zip file to extract <code>Khmer Reel Studio.app</code>.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>Move the app to Applications</strong><p>Drag <code>Khmer Reel Studio.app</code> into your <code>/Applications</code> folder so macOS registers the app icon properly.</p></div></li>' +
-            '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>Open the app</strong><p>Double-click <strong>Khmer Reel Studio</strong> from Applications or Spotlight. If macOS shows a security prompt on first launch, right-click the app and click <strong>Open</strong>.</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>Open the app</strong><p>Double-click <strong>Khmer Reel Studio</strong> from Applications or Spotlight. If macOS shows <em>"Apple could not verify Khmer Reel Studio is free of malware"</em>, open <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>, or use the 1-line installer below (no warning).</p></div></li>' +
             "</ol>" +
-            '<div class="callout callout-info"><strong>Reinstalling or refreshing the Mac icon?</strong>If you build locally or replace an older copy, run this helper once to reinstall cleanly and refresh the Dock icon:</div>' +
-            '<div class="code-row"><div class="code-box">./scripts/install-mac.sh</div><button type="button" class="copy-btn" data-copy="./scripts/install-mac.sh">Copy</button></div>' +
+            '<div class="callout callout-info"><strong>1-Line Install, Reinstall, or Refresh the Mac Icon (No Gatekeeper Warning)</strong>Run this command once in Terminal to download the latest release, install cleanly into <code>/Applications</code>, bypass the Apple verification popup, and refresh the Dock icon:</div>' +
+            copyCodeRow(INSTALL_CMDS.mac, "Copy") +
             "</div>" +
             '<div class="os-panel" data-os-panel="win">' +
             '<div class="download-box"><div class="download-box-meta"><strong>Download for Windows</strong><span>Windows 10/11 (64-bit) • Portable .zip</span></div><div class="download-actions">' +
@@ -249,6 +260,8 @@
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>Double-click Khmer Reel Studio.exe</strong><p>If Windows Defender SmartScreen appears on first run, click <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>Wait 2 seconds for auto-open</strong><p>The startup splash checks the local studio engine and opens the dashboard automatically.</p></div></li>' +
             "</ol>" +
+            '<div class="callout callout-info"><strong>1-Line Install (PowerShell)</strong>Run this in PowerShell to download the latest release, install to <code>%LOCALAPPDATA%\Programs\Khmer Reel Studio</code>, and create Start Menu &amp; Desktop shortcuts:</div>' +
+            copyCodeRow(INSTALL_CMDS.win, "Copy") +
             "</div>" +
             '<div class="os-panel" data-os-panel="linux">' +
             '<div class="download-box"><div class="download-box-meta"><strong>Download for Linux</strong><span>Ubuntu / Debian / Arch (x64 .tar.gz)</span></div><div class="download-actions">' +
@@ -261,6 +274,8 @@
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>Download and extract the Linux archive</strong><p>Click <strong>Linux (x64 .tar.gz)</strong> above and extract the release bundle into your home directory.</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>Launch Khmer Reel Studio</strong><p>Double-click the desktop app binary or run it from your app launcher. The studio starts automatically on local port <code>8787</code>.</p></div></li>' +
             "</ol>" +
+            '<div class="callout callout-info"><strong>1-Line Install (Terminal)</strong>Run this in Terminal to download the latest release, install to <code>~/.local/bin/khmer-reel-studio</code>, and register the desktop menu icon:</div>' +
+            copyCodeRow(INSTALL_CMDS.linux, "Copy") +
             "</div>" +
             '<h2 id="single-instance">Single window &amp; automatic startup</h2>' +
             "<p>Khmer Reel Studio uses single-instance protection. If the app is already running and you click its icon again, macOS or Windows brings your existing window to the front instead of opening a duplicate copy.</p>" +
@@ -303,10 +318,10 @@
             '<ol class="steps-list">' +
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ macOS</strong><p>ចុចប៊ូតុងទាញយកខាងលើ រួចចុចពីរដងលើឯកសារ zip ដើម្បីទទួលបាន <code>Khmer Reel Studio.app</code>។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>ទាញចូលទៅកាន់ថត Applications</strong><p>ទាញ <code>Khmer Reel Studio.app</code> ដាក់ក្នុងថត <code>/Applications</code> ដើម្បីឱ្យរូបតំណាង (Icon) បង្ហាញបានត្រឹមត្រូវ។</p></div></li>' +
-            '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>បើកកម្មវិធី</strong><p>ចុចពីរដងលើ <strong>Khmer Reel Studio</strong>។ បើ macOS សួរសុវត្ថិភាពលើកដំបូង សូមចុចកណ្ដុរស្ដាំលើកម្មវិធី រួចចុច <strong>Open</strong>។</p></div></li>' +
+            '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>បើកកម្មវិធី</strong><p>ចុចពីរដងលើ <strong>Khmer Reel Studio</strong>។ បើ macOS បង្ហាញសារ <em>"Apple could not verify Khmer Reel Studio is free of malware"</em> សូមចូល <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> ឬប្រើពាក្យបញ្ជាដំឡើង ១ បន្ទាត់ខាងក្រោម (គ្មានផ្ទាំងព្រមាន)។</p></div></li>' +
             "</ol>" +
-            '<div class="callout callout-info"><strong>ចង់ដំឡើងឡើងវិញ ឬធ្វើឱ្យរូបតំណាង Dock ថ្មី?</strong>អ្នកអាចរត់ពាក្យបញ្ជានេះម្តងដើម្បីដំឡើងឡើងវិញយ៉ាងស្អាត៖</div>' +
-            '<div class="code-row"><div class="code-box">./scripts/install-mac.sh</div><button type="button" class="copy-btn" data-copy="./scripts/install-mac.sh">ចម្លង</button></div>' +
+            '<div class="callout callout-info"><strong>ដំឡើង ១ បន្ទាត់ ដំឡើងឡើងវិញ ឬធ្វើឱ្យរូបតំណាង Dock ថ្មី (គ្មានផ្ទាំងព្រមាន Apple)</strong>រត់ពាក្យបញ្ជានេះក្នុង Terminal ដើម្បីទាញយក ដំឡើងចូល <code>/Applications</code> ដោយស្អាត និងធ្វើឱ្យរូបតំណាង Dock ថ្មី៖</div>' +
+            copyCodeRow(INSTALL_CMDS.mac, "ចម្លង") +
             "</div>" +
             '<div class="os-panel" data-os-panel="win">' +
             '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Windows</strong><span>Windows 10/11 (64-bit) • ឯកសារ .zip</span></div><div class="download-actions">' +
@@ -320,6 +335,8 @@
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>បើក Khmer Reel Studio.exe</strong><p>បើ Windows SmartScreen បង្ហាញការព្រមាន សូមចុច <strong>More info</strong> រួចចុច <strong>Run anyway</strong>។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>រង់ចាំ ២ វិនាទី</strong><p>កម្មវិធីនឹងចាប់ផ្តើមម៉ាស៊ីនខាងក្នុង ហើយបើកផ្ទាំង Studio ដោយស្វ័យប្រវត្តិ។</p></div></li>' +
             "</ol>" +
+            '<div class="callout callout-info"><strong>ដំឡើង ១ បន្ទាត់ (PowerShell)</strong>រត់ពាក្យបញ្ជានេះក្នុង PowerShell ដើម្បីទាញយក និងដំឡើងចូល <code>%LOCALAPPDATA%\Programs\Khmer Reel Studio</code> ព្រមទាំងបង្កើត Shortcut លើ Start Menu និង Desktop៖</div>' +
+            copyCodeRow(INSTALL_CMDS.win, "ចម្លង") +
             "</div>" +
             '<div class="os-panel" data-os-panel="linux">' +
             '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Linux</strong><span>Ubuntu / Debian / Arch (x64 .tar.gz)</span></div><div class="download-actions">' +
@@ -332,6 +349,8 @@
             '<li class="step-row"><span class="step-badge">1</span><div class="step-body"><strong>ទាញយក និងពន្លាឯកសារ Linux</strong><p>ចុច <strong>Linux (x64 .tar.gz)</strong> ខាងលើ រួចពន្លាកញ្ចប់កម្មវិធីទៅក្នុងថតផ្ទាល់ខ្លួនរបស់អ្នក។</p></div></li>' +
             '<li class="step-row"><span class="step-badge">2</span><div class="step-body"><strong>ចាប់ផ្តើមកម្មវិធី</strong><p>ចុចពីរដងលើកម្មវិធី Khmer Reel Studio។ កម្មវិធីនឹងដំណើរការលើច្រកក្នុងម៉ាស៊ីន <code>8787</code>។</p></div></li>' +
             "</ol>" +
+            '<div class="callout callout-info"><strong>ដំឡើង ១ បន្ទាត់ (Terminal)</strong>រត់ពាក្យបញ្ជានេះក្នុង Terminal ដើម្បីទាញយក និងដំឡើងចូល <code>~/.local/bin/khmer-reel-studio</code> ដោយស្វ័យប្រវត្តិ៖</div>' +
+            copyCodeRow(INSTALL_CMDS.linux, "ចម្លង") +
             "</div>" +
             '<h2 id="single-instance">បើកតែផ្ទាំងមួយ និងបើកដោយស្វ័យប្រវត្តិ</h2>' +
             "<p>បើកម្មវិធីកំពុងដំណើរការរួចហើយ ការចុចលើរូបតំណាងម្តងទៀតនឹងនាំផ្ទាំងដែលមានស្រាប់មកខាងមុខ មិនបើកកម្មវិធីត្រួតគ្នាទេ។</p>" +
@@ -693,7 +712,8 @@
             '<details class="faq-item" open><summary>Video render says FFmpeg is missing</summary><div class="faq-body">Open <strong>Settings &amp; Setup</strong> at the bottom of the sidebar and click <strong>Install FFmpeg Automatically</strong>. Wait about 20 seconds for the green checkmark, then try rendering again.</div></details>' +
             '<details class="faq-item"><summary>Gemini voice or script says session expired</summary><div class="faq-body">Open <strong>Settings &amp; Setup → Gemini Sign-In</strong> and click <strong>Sign In to Gemini</strong> again. Log in once in the browser window and close it when the studio shows <em>Connected</em>.</div></details>' +
             '<details class="faq-item"><summary>Facebook or YouTube post fails to publish</summary><div class="faq-body">Open <strong>Settings &amp; Setup → Channels</strong> and click <strong>Test Connection</strong> next to your channel. If the token expired, reconnect the channel and save.</div></details>' +
-            '<details class="faq-item"><summary>macOS Dock shows a blank/white icon when the app is closed</summary><div class="faq-body">macOS caches old app icons when an app is replaced manually. Run <code>./scripts/install-mac.sh</code> once (or drag the newest <code>Khmer Reel Studio.app</code> into <code>/Applications</code>, remove the old Dock icon, and re-pin it).</div></details>' +
+            '<details class="faq-item"><summary>macOS says "Apple could not verify Khmer Reel Studio is free of malware"</summary><div class="faq-body">Browser-downloaded zips get a macOS quarantine flag on ad-hoc signed builds. Either install via the 1-line Terminal command (<code>' + INSTALL_CMDS.mac + '</code>), or clear quarantine on an existing copy with <code>xattr -cr "/Applications/Khmer Reel Studio.app" &amp;&amp; open "/Applications/Khmer Reel Studio.app"</code> (or click <strong>Done → System Settings → Privacy &amp; Security → Open Anyway</strong>).</div></details>' +
+            '<details class="faq-item"><summary>macOS Dock shows a blank/white icon when the app is closed</summary><div class="faq-body">macOS caches old app icons when an app is replaced manually. Run <code>' + INSTALL_CMDS.mac + '</code> once to reinstall cleanly and refresh the Dock icon cache.</div></details>' +
             '<details class="faq-item"><summary>Nothing happens when I double-click the app icon</summary><div class="faq-body">Khmer Reel Studio may already be running in the background or on another desktop space. Check your Dock or system tray, or open ' +
             studioLink("/", "the local Studio link") +
             " in your browser.</div></details>" +
@@ -711,7 +731,8 @@
             '<details class="faq-item" open><summary>ផលិតវីដេអូប្រាប់ថាខ្វះ FFmpeg</summary><div class="faq-body">ចូលទៅ <strong>ការកំណត់ និងដំឡើង</strong> នៅខាងក្រោមម៉ឺនុយចំហៀង ហើយចុច <strong>Install FFmpeg Automatically</strong>។ រង់ចាំប្រហែល ២០ វិនាទី រួចសាកល្បងផលិតវីដេអូម្តងទៀត។</div></details>' +
             '<details class="faq-item"><summary>សំឡេង ឬអត្ថបទ Gemini ប្រាប់ថាផុតកំណត់ការចូលគណនី</summary><div class="faq-body">ចូលទៅ <strong>ការកំណត់ និងដំឡើង → Gemini Sign-In</strong> រួចចុច <strong>Sign In to Gemini</strong> ម្តងទៀតដើម្បីភ្ជាប់គណនីឡើងវិញ។</div></details>' +
             '<details class="faq-item"><summary>ផុសទៅ Facebook ឬ YouTube មិនជោគជ័យ</summary><div class="faq-body">ចូលទៅ <strong>ការកំណត់ និងដំឡើង → បណ្តាញសង្គម</strong> ហើយចុច <strong>Test Connection</strong>។ បើ Token ផុតកំណត់ សូមភ្ជាប់ឆានែលឡើងវិញ រួចរក្សាទុក។</div></details>' +
-            '<details class="faq-item"><summary>រូបតំណាងលើ macOS Dock បង្ហាញពណ៌សពេលបិទកម្មវិធី</summary><div class="faq-body">macOS អាចរក្សាទុករូបតំណាងចាស់ក្នុង Cache។ សូមរត់ <code>./scripts/install-mac.sh</code> ម្តង ឬទាញ <code>Khmer Reel Studio.app</code> ថ្មីចូលក្នុង <code>/Applications</code> រួចដករូបតំណាងចាស់ចេញពី Dock។</div></details>' +
+            '<details class="faq-item"><summary>macOS បង្ហាញសារ "Apple could not verify Khmer Reel Studio is free of malware"</summary><div class="faq-body">ឯកសារ zip ដែលទាញតាម Browser មានសញ្ញា Quarantine របស់ macOS។ សូមដំឡើងដោយពាក្យបញ្ជា ១ បន្ទាត់ (<code>' + INSTALL_CMDS.mac + '</code>) ឬរត់ <code>xattr -cr "/Applications/Khmer Reel Studio.app" &amp;&amp; open "/Applications/Khmer Reel Studio.app"</code> (ឬចូល <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>)។</div></details>' +
+            '<details class="faq-item"><summary>រូបតំណាងលើ macOS Dock បង្ហាញពណ៌សពេលបិទកម្មវិធី</summary><div class="faq-body">macOS អាចរក្សាទុករូបតំណាងចាស់ក្នុង Cache។ សូមរត់ <code>' + INSTALL_CMDS.mac + '</code> ម្តង ដើម្បីដំឡើងឡើងវិញ និងធ្វើឱ្យរូបតំណាង Dock ថ្មី។</div></details>' +
             '<details class="faq-item"><summary>ចុចបើកកម្មវិធីតែមិនឃើញផ្ទាំងថ្មីលោតឡើង</summary><div class="faq-body">កម្មវិធីអាចកំពុងដំណើរការរួចហើយនៅផ្ទៃខាងក្រោយ។ សូមពិនិត្យ Dock ឬចុចបើក ' +
             studioLink("/", "តំណ Studio ក្នុងម៉ាស៊ីន") +
             " នៅក្នុងកម្មវិធីរុករក។</div></details>" +

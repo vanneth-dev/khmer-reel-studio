@@ -72,11 +72,17 @@ fi
 # Strip any quarantine attribute so macOS opens cleanly without Gatekeeper warning
 xattr -cr "${DEST_APP}" >/dev/null 2>&1 || true
 
-# Refresh LaunchServices registration
+# Refresh app bundle timestamps, LaunchServices, and Dock icon cache
+touch "${DEST_APP}" "${DEST_APP}/Contents/Info.plist" "${DEST_APP}/Contents/Resources/iconfile.icns" >/dev/null 2>&1 || true
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "${LSREGISTER}" ]]; then
   "${LSREGISTER}" -f "${DEST_APP}" >/dev/null 2>&1 || true
 fi
+CACHE_DIR="$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null || true)"
+if [[ -n "${CACHE_DIR}" && -d "${CACHE_DIR}" ]]; then
+  rm -rf "${CACHE_DIR}/com.apple.dock.iconcache" "${CACHE_DIR}/com.apple.iconservices" >/dev/null 2>&1 || true
+fi
+killall Dock >/dev/null 2>&1 || true
 
 echo "==> Done! Launching Khmer Reel Studio..."
 open "${DEST_APP}"
