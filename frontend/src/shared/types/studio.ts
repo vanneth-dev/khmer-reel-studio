@@ -342,6 +342,33 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     ],
   },
   {
+    id: "cambodia-folktale-25d",
+    number: 9,
+    code: "R9",
+    category: "reels",
+    defaultFormat: "9:16",
+    defaultDuration: "45-60s",
+    accentColor: "#F97316",
+    name: "Cambodian Folktale 2.5D",
+    khmerLabel: "រឿងនិទានខ្មែរ 2.5D (2D ក្នុងពិភព 3D)",
+    engine: "2D Card-in-3D World (Mac)",
+    summary:
+      "Flat 2D Khmer characters inside painted 3D Cambodian village & night market worlds with golden-hour lighting and lip-sync.",
+    khmerSummary:
+      "តួអង្គ 2D ពាក់អាវដក់-ក្រមា ដើរនិយាយក្នុងពិភព 3D ជនបទខ្មែរ (ផ្លូវដីក្រហម ដើមត្នោត ផ្ទះខ្មែរ ស្រះឈូក រទេះគោ ឬផ្សាររាត្រី) ពន្លឺថ្ងៃលិចកក់ក្ដៅ និងផ្លាក «រឿងនិទាន» ជ្រុងឆ្វេងលើ ($0 Local)។",
+    bestFor: "Khmer folktales, village comedy, moral stories, Uncle Hong style shorts",
+    khmerBestFor: "រឿងនិទានខ្មែរ, រឿងកំប្លែងជនបទ, ពូហុង, រឿងអប់រំខ្លីៗ",
+    visualPreviewHint:
+      "ផ្លូវដីក្រហម + ដើមត្នោត + ផ្ទះខ្មែរ · ពន្លឺថ្ងៃលិច Golden Hour · ផ្លាក «រឿងនិទាន»",
+    speedHint: "Local 3D ($0)",
+    exampleTopics: [
+      "អ្នកណាក៏ថា «ជិតហ្នឹង»... ម៉េចពូហុងដើរដល់ថ្ងៃលិចអត់ទាន់ដល់?",
+      "រឿងនិទាន៖ កសិករឆ្លាត និងមេភូមិកំណាញ់នៅជនបទខ្មែរ",
+      "ពូហុងឡើងក្រុងសៀមរាបលើកដំបូង វង្វេងនៅផ្សាររាត្រី",
+    ],
+    exampleProjectSlugs: [],
+  },
+  {
     id: "yt-11a-anime-doc",
     number: 11,
     code: "Y1",

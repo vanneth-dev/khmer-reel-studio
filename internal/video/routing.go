@@ -141,6 +141,9 @@ func resolveProjectParentAndSlug(videoRoot string, req VideoGenRequest) (string,
 	}
 
 	style := strings.ToLower(req.VisualStyle)
+	if strings.Contains(style, "folktale") || strings.Contains(style, "cambodia") {
+		return "khmer-stories", slug
+	}
 	if strings.Contains(style, "comedy") || strings.Contains(style, "3d") || strings.Contains(style, "pixar") || strings.Contains(style, "cartoon") || strings.Contains(style, "stickman") || strings.HasSuffix(strings.ToLower(slug), "-3d") || strings.HasSuffix(strings.ToLower(slug), "-2d") {
 		return "dev-comedy", slug
 	}
