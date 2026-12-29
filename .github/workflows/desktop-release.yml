@@ -70,11 +70,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Built Frontend
+      - name: Download Built Frontend (for Go embed & Wails)
         uses: actions/download-artifact@v4
         with:
           name: frontend-dist
-          path: desktop/frontend/dist
+          path: frontend/dist
+
+      - name: Copy Frontend Dist for Wails
+        shell: bash
+        run: |
+          rm -rf desktop/frontend/dist
+          mkdir -p desktop/frontend
+          cp -R frontend/dist desktop/frontend/dist
 
       - name: Setup Go
         uses: actions/setup-go@v5
