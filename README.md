@@ -170,6 +170,21 @@ khmer-reel-studio/
 └── Start Khmer Reel Studio.*        # 1-click launchers (macOS .command, Windows .bat, Linux .sh)
 ```
 
+### Release a New Version
+
+`VERSION` is the single source of truth. Run `./scripts/release.sh` to automatically update `VERSION`, `internal/updater/updater.go`, `desktop/wails.json`, `frontend/package.json`, and `scripts/install-windows-app.ps1`, commit, tag, and push to trigger the GitHub Actions release build (macOS arm64/amd64, Windows amd64, Linux amd64 + `checksums.txt`):
+
+```bash
+./scripts/release.sh patch      # 1.0.0 -> 1.0.1
+./scripts/release.sh minor      # 1.0.0 -> 1.1.0
+./scripts/release.sh major      # 1.0.0 -> 2.0.0
+./scripts/release.sh 1.2.3      # exact version
+
+# Optional flags
+./scripts/release.sh patch --dry-run   # preview changes only
+./scripts/release.sh patch --no-push   # commit & tag locally without pushing
+```
+
 For a step-by-step bilingual walkthrough (Khmer & English), see [docs/user-guide.md](docs/user-guide.md).
 
 </details>
