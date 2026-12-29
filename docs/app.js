@@ -235,7 +235,7 @@
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>Open the app</strong><p>Double-click <strong>Khmer Reel Studio</strong> from Applications or Spotlight. If macOS shows a security prompt on first launch, right-click the app and click <strong>Open</strong>.</p></div></li>' +
             "</ol>" +
             '<div class="callout callout-info"><strong>Reinstalling or refreshing the Mac icon?</strong>If you build locally or replace an older copy, run this helper once to reinstall cleanly and refresh the Dock icon:</div>' +
-            '<div class="code-row"><div class="code-box">./scripts/reinstall-mac-app.sh</div><button type="button" class="copy-btn" data-copy="./scripts/reinstall-mac-app.sh">Copy</button></div>' +
+            '<div class="code-row"><div class="code-box">./scripts/install-mac.sh</div><button type="button" class="copy-btn" data-copy="./scripts/install-mac.sh">Copy</button></div>' +
             "</div>" +
             '<div class="os-panel" data-os-panel="win">' +
             '<div class="download-box"><div class="download-box-meta"><strong>Download for Windows</strong><span>Windows 10/11 (64-bit) • Portable .zip</span></div><div class="download-actions">' +
@@ -306,7 +306,7 @@
             '<li class="step-row"><span class="step-badge">3</span><div class="step-body"><strong>បើកកម្មវិធី</strong><p>ចុចពីរដងលើ <strong>Khmer Reel Studio</strong>។ បើ macOS សួរសុវត្ថិភាពលើកដំបូង សូមចុចកណ្ដុរស្ដាំលើកម្មវិធី រួចចុច <strong>Open</strong>។</p></div></li>' +
             "</ol>" +
             '<div class="callout callout-info"><strong>ចង់ដំឡើងឡើងវិញ ឬធ្វើឱ្យរូបតំណាង Dock ថ្មី?</strong>អ្នកអាចរត់ពាក្យបញ្ជានេះម្តងដើម្បីដំឡើងឡើងវិញយ៉ាងស្អាត៖</div>' +
-            '<div class="code-row"><div class="code-box">./scripts/reinstall-mac-app.sh</div><button type="button" class="copy-btn" data-copy="./scripts/reinstall-mac-app.sh">ចម្លង</button></div>' +
+            '<div class="code-row"><div class="code-box">./scripts/install-mac.sh</div><button type="button" class="copy-btn" data-copy="./scripts/install-mac.sh">ចម្លង</button></div>' +
             "</div>" +
             '<div class="os-panel" data-os-panel="win">' +
             '<div class="download-box"><div class="download-box-meta"><strong>ទាញយកសម្រាប់ Windows</strong><span>Windows 10/11 (64-bit) • ឯកសារ .zip</span></div><div class="download-actions">' +
@@ -693,7 +693,7 @@
             '<details class="faq-item" open><summary>Video render says FFmpeg is missing</summary><div class="faq-body">Open <strong>Settings &amp; Setup</strong> at the bottom of the sidebar and click <strong>Install FFmpeg Automatically</strong>. Wait about 20 seconds for the green checkmark, then try rendering again.</div></details>' +
             '<details class="faq-item"><summary>Gemini voice or script says session expired</summary><div class="faq-body">Open <strong>Settings &amp; Setup → Gemini Sign-In</strong> and click <strong>Sign In to Gemini</strong> again. Log in once in the browser window and close it when the studio shows <em>Connected</em>.</div></details>' +
             '<details class="faq-item"><summary>Facebook or YouTube post fails to publish</summary><div class="faq-body">Open <strong>Settings &amp; Setup → Channels</strong> and click <strong>Test Connection</strong> next to your channel. If the token expired, reconnect the channel and save.</div></details>' +
-            '<details class="faq-item"><summary>macOS Dock shows a blank/white icon when the app is closed</summary><div class="faq-body">macOS caches old app icons when an app is replaced manually. Run <code>./scripts/reinstall-mac-app.sh</code> once (or drag the newest <code>Khmer Reel Studio.app</code> into <code>/Applications</code>, remove the old Dock icon, and re-pin it).</div></details>' +
+            '<details class="faq-item"><summary>macOS Dock shows a blank/white icon when the app is closed</summary><div class="faq-body">macOS caches old app icons when an app is replaced manually. Run <code>./scripts/install-mac.sh</code> once (or drag the newest <code>Khmer Reel Studio.app</code> into <code>/Applications</code>, remove the old Dock icon, and re-pin it).</div></details>' +
             '<details class="faq-item"><summary>Nothing happens when I double-click the app icon</summary><div class="faq-body">Khmer Reel Studio may already be running in the background or on another desktop space. Check your Dock or system tray, or open ' +
             studioLink("/", "the local Studio link") +
             " in your browser.</div></details>" +
@@ -711,7 +711,7 @@
             '<details class="faq-item" open><summary>ផលិតវីដេអូប្រាប់ថាខ្វះ FFmpeg</summary><div class="faq-body">ចូលទៅ <strong>ការកំណត់ និងដំឡើង</strong> នៅខាងក្រោមម៉ឺនុយចំហៀង ហើយចុច <strong>Install FFmpeg Automatically</strong>។ រង់ចាំប្រហែល ២០ វិនាទី រួចសាកល្បងផលិតវីដេអូម្តងទៀត។</div></details>' +
             '<details class="faq-item"><summary>សំឡេង ឬអត្ថបទ Gemini ប្រាប់ថាផុតកំណត់ការចូលគណនី</summary><div class="faq-body">ចូលទៅ <strong>ការកំណត់ និងដំឡើង → Gemini Sign-In</strong> រួចចុច <strong>Sign In to Gemini</strong> ម្តងទៀតដើម្បីភ្ជាប់គណនីឡើងវិញ។</div></details>' +
             '<details class="faq-item"><summary>ផុសទៅ Facebook ឬ YouTube មិនជោគជ័យ</summary><div class="faq-body">ចូលទៅ <strong>ការកំណត់ និងដំឡើង → បណ្តាញសង្គម</strong> ហើយចុច <strong>Test Connection</strong>។ បើ Token ផុតកំណត់ សូមភ្ជាប់ឆានែលឡើងវិញ រួចរក្សាទុក។</div></details>' +
-            '<details class="faq-item"><summary>រូបតំណាងលើ macOS Dock បង្ហាញពណ៌សពេលបិទកម្មវិធី</summary><div class="faq-body">macOS អាចរក្សាទុករូបតំណាងចាស់ក្នុង Cache។ សូមរត់ <code>./scripts/reinstall-mac-app.sh</code> ម្តង ឬទាញ <code>Khmer Reel Studio.app</code> ថ្មីចូលក្នុង <code>/Applications</code> រួចដករូបតំណាងចាស់ចេញពី Dock។</div></details>' +
+            '<details class="faq-item"><summary>រូបតំណាងលើ macOS Dock បង្ហាញពណ៌សពេលបិទកម្មវិធី</summary><div class="faq-body">macOS អាចរក្សាទុករូបតំណាងចាស់ក្នុង Cache។ សូមរត់ <code>./scripts/install-mac.sh</code> ម្តង ឬទាញ <code>Khmer Reel Studio.app</code> ថ្មីចូលក្នុង <code>/Applications</code> រួចដករូបតំណាងចាស់ចេញពី Dock។</div></details>' +
             '<details class="faq-item"><summary>ចុចបើកកម្មវិធីតែមិនឃើញផ្ទាំងថ្មីលោតឡើង</summary><div class="faq-body">កម្មវិធីអាចកំពុងដំណើរការរួចហើយនៅផ្ទៃខាងក្រោយ។ សូមពិនិត្យ Dock ឬចុចបើក ' +
             studioLink("/", "តំណ Studio ក្នុងម៉ាស៊ីន") +
             " នៅក្នុងកម្មវិធីរុករក។</div></details>" +
@@ -736,7 +736,7 @@
             "<li><strong>Redesigned 3-Step Autopilot:</strong> Clear Hero ON/OFF switch, Step 1 (What to Create), Step 2 (When &amp; Where to Post), Step 3 (Summary &amp; Save), plus collapsible Advanced Options and Live Run Log.</li>" +
             "<li><strong>Instant Auto-Open Splash:</strong> Desktop app opens straight into Khmer Reel Studio automatically without needing to click a button.</li>" +
             "<li><strong>Quiet Background Keep-Alive:</strong> Fixed background Gemini session checks so macOS Privacy &amp; Security popups no longer interrupt your work.</li>" +
-            "<li><strong>Fixed macOS Closed-State Dock Icon:</strong> Validated app bundle metadata and added <code>scripts/reinstall-mac-app.sh</code> for clean icon refreshes.</li>" +
+            "<li><strong>Fixed macOS Closed-State Dock Icon:</strong> Validated app bundle metadata and added <code>scripts/install-mac.sh</code> for clean icon refreshes.</li>" +
             "<li><strong>Cleaner Sidebar Navigation:</strong> Renamed Settings to <strong>Settings &amp; Setup</strong> and pinned it neatly to the bottom of the sidebar.</li>" +
             "<li><strong>Redesigned Bilingual Docs:</strong> New searchable, mobile-friendly documentation with Light/Dark mode and Khmer/English support.</li>" +
             "</ul></div>" +
@@ -765,7 +765,7 @@
             "<li><strong>ទំព័រ Autopilot ៣ ជំហានថ្មី៖</strong> មានប៊ូតុងបើក/បិទច្បាស់លាស់ ជំហានទាំង ៣ ងាយយល់ និងប្រអប់បើក/បិទសម្រាប់ការកំណត់កម្រិតខ្ពស់ និងកំណត់ត្រាផ្ទាល់។</li>" +
             "<li><strong>បើកចូល Studio ដោយស្វ័យប្រវត្តិ៖</strong> កម្មវិធីបើកចូលផ្ទាំងការងារភ្លាមៗដោយមិនចាំបាច់ចុចប៊ូតុងបន្ថែម។</li>" +
             "<li><strong>បញ្ឈប់ការរំខានពីផ្ទាំងសារ macOS៖</strong> កែលម្អការពិនិត្យគណនី Gemini នៅផ្ទៃខាងក្រោយឱ្យស្ងាត់ល្អ។</li>" +
-            "<li><strong>ជួសជុលរូបតំណាង macOS Dock ពេលបិទកម្មវិធី៖</strong> កែសម្រួល Info.plist និងបន្ថែម <code>scripts/reinstall-mac-app.sh</code>។</li>" +
+            "<li><strong>ជួសជុលរូបតំណាង macOS Dock ពេលបិទកម្មវិធី៖</strong> កែសម្រួល Info.plist និងបន្ថែម <code>scripts/install-mac.sh</code>។</li>" +
             "<li><strong>រៀបចំម៉ឺនុយចំហៀងស្អាតជាងមុន៖</strong> ប្តូរឈ្មោះទៅ <strong>ការកំណត់ និងដំឡើង</strong> ហើយដាក់នៅខាងក្រោមរបារចំហៀង។</li>" +
             "<li><strong>ទំព័រឯកសារណែនាំថ្មីពីរភាសា៖</strong> មានប្រអប់ស្វែងរក របៀបភ្លឺ/ងងឹត និងគាំទ្រភាសាខ្មែរ និងអង់គ្លេសពេញលេញ។</li>" +
             "</ul></div>" +

@@ -74,7 +74,7 @@ fi
 echo "=== Khmer Reel Studio Release ==="
 echo "  Current : v${CURRENT}"
 echo "  Target  : ${TAG}"
-echo "  Files   : VERSION, internal/updater/updater.go, desktop/wails.json, frontend/package.json, scripts/install-windows-app.ps1"
+echo "  Files   : VERSION, internal/updater/updater.go, desktop/wails.json, frontend/package.json"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "  Mode    : dry-run (no files modified)"
@@ -127,14 +127,9 @@ update_file(
     r'("version"\s*:\s*")[^"]+(")',
     rf'\g<1>{ver}\g<2>',
 )
-update_file(
-    "scripts/install-windows-app.ps1",
-    r'("DisplayVersion"\s+-Value\s+")[^"]+(")',
-    rf'\g<1>{ver}\g<2>',
-)
 PY
 
-git add VERSION internal/updater/updater.go desktop/wails.json frontend/package.json scripts/install-windows-app.ps1
+git add VERSION internal/updater/updater.go desktop/wails.json frontend/package.json
 
 if [ -n "$(git diff --cached --name-only)" ]; then
   git commit -m "chore(release): ${TAG}"

@@ -4,8 +4,12 @@
 
 ## ភាសាខ្មែរ (Khmer Guide)
 
-### ១. ការដំឡើង និងបើកកម្មវិធី (មិនបាច់ប្រើ Terminal)
-1. ទាញយក និងបើក **`Khmer Reel Studio.app`** (នៅលើ Mac ទាញចូល **Applications** រួចចុចពីរដង) ឬចុចពីរដងលើកម្មវិធីលើ Windows/Linux។
+### ១. ការដំឡើង និងបើកកម្មវិធី
+- **macOS:** `./scripts/install-mac.sh` (ដំឡើងចូល `/Applications` គ្មានផ្ទាំងព្រមាន Gatekeeper)
+- **Windows (PowerShell):** `.\scripts\install-windows.ps1`
+- **Linux:** `./scripts/install-linux.sh`
+
+1. ឬទាញយក និងបើក **`Khmer Reel Studio.app`** (នៅលើ Mac ទាញចូល **Applications** រួចចុចពីរដង) ឬចុចពីរដងលើកម្មវិធីលើ Windows/Linux។
 2. ប្រសិនបើកម្មវិធីកំពុងដំណើរការរួចហើយ ការចុចម្ដងទៀតនឹងបើកផ្ទាំងដែលមានស្រាប់ឡើងវិញដោយស្វ័យប្រវត្តិ (មិនមានកំហុស Port 8787 ទៀតទេ)។
 3. ទិន្នន័យចាស់ៗរបស់អ្នក (`studio.db`, `projects/`, `audio/`, `memory.json`, `.env`) ត្រូវបានរក្សាទុក និងផ្ទេរដោយស្វ័យប្រវត្តិដោយសុវត្ថិភាព។
 
@@ -30,8 +34,12 @@
 
 ## English User Guide
 
-### 1. Install & Launch (Zero Terminal)
-1. Open **`Khmer Reel Studio.app`** (on macOS, drag to **Applications** and double-click), or launch the desktop app on Windows/Linux.
+### 1. Install & Launch (All Platforms)
+- **macOS:** `./scripts/install-mac.sh` (installs to `/Applications`, clears Gatekeeper quarantine)
+- **Windows (PowerShell):** `.\scripts\install-windows.ps1`
+- **Linux:** `./scripts/install-linux.sh`
+
+1. Or open **`Khmer Reel Studio.app`** (on macOS, drag to **Applications** and double-click), or launch the desktop app on Windows/Linux.
 2. If the studio is already running, launching it again opens the existing session cleanly — no port `8787` errors.
 3. Existing users' projects, voiceovers, `studio/studio.db`, `memory.json`, and `.env` are automatically preserved and migrated safely.
 

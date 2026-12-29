@@ -15,7 +15,7 @@ if [ ! -x "./khmer-reel-studio" ]; then
     echo "Building studio engine..."
     go build -o khmer-reel-studio ./cmd/server
   else
-    echo "Error: khmer-reel-studio binary not found. Run ./install.sh first."
+    echo "Error: khmer-reel-studio binary not found. Run ./scripts/install-mac.sh first."
     exit 1
   fi
 fi

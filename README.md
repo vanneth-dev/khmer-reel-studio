@@ -10,7 +10,17 @@ All-in-one local **Khmer AI Video, Voiceover (TTS), Topic Research & Multi-Platf
 
 You do **not** need Docker, a terminal, `.env` editing, a `GEMINI_API_KEY`, or any Chrome extension.
 
-### Step 1 · Download & Double-Click to Open
+### Step 1 · Easy Install (All Platforms)
+
+Run the installer script for your platform from `scripts/` (automatically downloads the latest GitHub Release — no manual build needed):
+
+| Platform | Installer Script | What It Does |
+| :-- | :-- | :-- |
+| **macOS** (Apple Silicon & Intel) | `./scripts/install-mac.sh` | Downloads `darwin-arm64`/`amd64`, installs to `/Applications`, clears quarantine (no Gatekeeper popup), and launches. |
+| **Windows** (PowerShell, 10 / 11) | `.\scripts\install-windows.ps1` | Downloads `windows-amd64.zip`, installs to `%LOCALAPPDATA%\Programs\Khmer Reel Studio`, creates Start Menu & Desktop shortcuts. |
+| **Linux** (Ubuntu / Debian / etc.) | `./scripts/install-linux.sh` | Downloads `linux-amd64.tar.gz`, installs to `~/.local/bin/khmer-reel-studio` with icon and `.desktop` menu entry. |
+
+**Or run from a local checkout:**
 
 | Platform                           | What to Double-Click                               |
 | :--------------------------------- | :------------------------------------------------- |
@@ -135,10 +145,7 @@ All tokens are entered visually in **Settings (`/settings`)** or **Channels (`/a
 <summary><strong>Build Native Binaries for macOS, Windows & Linux (Zero-Dependency Go)</strong></summary>
 
 ```bash
-# 1. Build frontend + cross-compile all platforms (macOS arm64/amd64, Windows x64, Linux x64)
-./scripts/build-all-platforms.sh
-
-# 2. Or build & run locally on your machine
+# Build & run locally on your machine
 cd frontend && npm run build && cd ..
 go build -o khmer-reel-studio ./cmd/server
 ./khmer-reel-studio
@@ -163,7 +170,7 @@ khmer-reel-studio/
 ├── internal/                        # Go backend domain packages (autostart, db, geminiauth, hub,
 │                                    # migration, projects, server, settings, tts, updater, video)
 ├── pkg/studioapp/                   # Public Go bridge consumed by desktop/
-├── scripts/                         # Build & macOS reinstall/icon-refresh helper scripts
+├── scripts/                         # Platform installers (macOS, Linux, Windows) & release.sh
 ├── skills/                          # AI creator & slide skills
 ├── studio/                          # Local user data: SQLite DB, audio, projects & backups
 ├── web/                             # Embedded fallback web UI
@@ -172,7 +179,7 @@ khmer-reel-studio/
 
 ### Release a New Version
 
-`VERSION` is the single source of truth. Run `./scripts/release.sh` to automatically update `VERSION`, `internal/updater/updater.go`, `desktop/wails.json`, `frontend/package.json`, and `scripts/install-windows-app.ps1`, commit, tag, and push to trigger the GitHub Actions release build (macOS arm64/amd64, Windows amd64, Linux amd64 + `checksums.txt`):
+`VERSION` is the single source of truth. Run `./scripts/release.sh` to automatically update `VERSION`, `internal/updater/updater.go`, `desktop/wails.json`, and `frontend/package.json`, commit, tag, and push to trigger the GitHub Actions release build (macOS arm64/amd64, Windows amd64, Linux amd64 + `checksums.txt`):
 
 ```bash
 ./scripts/release.sh patch      # 1.0.0 -> 1.0.1
