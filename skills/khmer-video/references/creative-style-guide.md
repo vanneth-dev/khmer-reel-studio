@@ -13,7 +13,7 @@
   - **Clean Minimal Craft:** Intentional negative space, crisp hierarchy, subtle shadows, tight `2–4 px` UI card radii (`8–12 px` max on hero cards), zero cluttered stock-template overlays.
   - **Khmer-First Typography:** `Kantumruy Pro` (Bold `700` headings/captions, Medium `500` body) paired with `Inter` (Latin) and `JetBrains Mono` (code). Active karaoke highlight in warm gold `#FACC15` or emerald `#22C55E` over a clean dark glass pill `rgba(15, 17, 21, 0.72)`.
   - **Cambodian Grounding:** Authentic Phnom Penh light, architecture, café culture, daily life, and developer desk details (see [khmer-cultural-guidelines.md](khmer-cultural-guidelines.md)).
-  - **Signature Sign-Off:** Subtle `@vannethtak · Full-Stack Developer` footer safely inside the platform safe zone.
+  - **No Default Signature:** Keep videos and thumbnails completely clean with zero creator signature/watermark by default; only add a footer signature if the user explicitly requests one.
 
 ---
 

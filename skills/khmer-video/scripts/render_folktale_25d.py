@@ -698,15 +698,16 @@ def render_chrome_and_captions(w: int, h: int, storyboard: dict, timings: dict |
         draw.rounded_rectangle([bx, by, bx + bw, by + bh], radius=14, fill=(*badge_col, 240), outline=(245, 158, 11, 255), width=4)
         draw.text((bx + int(26 * w / 1080) - bb[0], by + int(14 * h / 1920) - bb[1]), badge_txt, font=f_badge, fill=(255, 252, 240, 255))
 
-    f_brand = load_font(en_path, int(24 * w / 1080))
-    brand_txt = "@vannethtak · Full-Stack Developer"
-    bbb = draw.textbbox((0, 0), brand_txt, font=f_brand)
-    btw, bth = bbb[2] - bbb[0], bbb[3] - bbb[1]
     cx = int(501 * w / 1080)
-    px = int(cx - (btw + 36) / 2)
-    py = int(1498 * h / 1920)
-    draw.rounded_rectangle([px, py, px + btw + 36, py + bth + 18], radius=8, fill=(15, 17, 21, 145))
-    draw.text((px + 18 - bbb[0], py + 9 - bbb[1]), brand_txt, font=f_brand, fill=(245, 247, 250, 235))
+    brand_txt = (storyboard.get("signature") or "").strip()
+    if brand_txt:
+        f_brand = load_font(en_path, int(24 * w / 1080))
+        bbb = draw.textbbox((0, 0), brand_txt, font=f_brand)
+        btw, bth = bbb[2] - bbb[0], bbb[3] - bbb[1]
+        px = int(cx - (btw + 36) / 2)
+        py = int(1498 * h / 1920)
+        draw.rounded_rectangle([px, py, px + btw + 36, py + bth + 18], radius=8, fill=(15, 17, 21, 145))
+        draw.text((px + 18 - bbb[0], py + 9 - bbb[1]), brand_txt, font=f_brand, fill=(245, 247, 250, 235))
 
     cap_cache = {}
     if show_captions and timings:

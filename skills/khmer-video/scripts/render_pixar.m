@@ -247,21 +247,24 @@ static void drawLowerGradientAndFooter(CGContextRef ctx, double t, double durati
     CGGradientRelease(topGrad);
     CGColorSpaceRelease(cs);
 
-    NSString *footer = @"@vannethtak  ·  Full-Stack Developer";
-    NSFont *fFont = [NSFont fontWithName:@"AvenirNext-DemiBold" size:27.0];
-    if (!fFont) fFont = [NSFont systemFontOfSize:27.0 weight:NSFontWeightSemibold];
-    NSShadow *fShadow = [[NSShadow alloc] init];
-    fShadow.shadowColor = [NSColor colorWithCalibratedWhite:0.0 alpha:0.85];
-    fShadow.shadowOffset = NSMakeSize(0, -2);
-    fShadow.shadowBlurRadius = 6.0;
+    const char *envTag = getenv("CREATOR_TAG");
+    if (envTag && envTag[0] != '\0') {
+        NSString *footer = [NSString stringWithUTF8String:envTag];
+        NSFont *fFont = [NSFont fontWithName:@"AvenirNext-DemiBold" size:27.0];
+        if (!fFont) fFont = [NSFont systemFontOfSize:27.0 weight:NSFontWeightSemibold];
+        NSShadow *fShadow = [[NSShadow alloc] init];
+        fShadow.shadowColor = [NSColor colorWithCalibratedWhite:0.0 alpha:0.85];
+        fShadow.shadowOffset = NSMakeSize(0, -2);
+        fShadow.shadowBlurRadius = 6.0;
 
-    NSDictionary *fAttrs = @{
-        NSFontAttributeName: fFont,
-        NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.92 alpha:0.86],
-        NSShadowAttributeName: fShadow
-    };
-    NSSize fsz = [footer sizeWithAttributes:fAttrs];
-    [footer drawAtPoint:NSMakePoint(((double)W - fsz.width) * 0.5, 148.0) withAttributes:fAttrs];
+        NSDictionary *fAttrs = @{
+            NSFontAttributeName: fFont,
+            NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite:0.92 alpha:0.86],
+            NSShadowAttributeName: fShadow
+        };
+        NSSize fsz = [footer sizeWithAttributes:fAttrs];
+        [footer drawAtPoint:NSMakePoint(((double)W - fsz.width) * 0.5, 148.0) withAttributes:fAttrs];
+    }
 
     double prog = clamp01(t / fmax(1.0, durationSec));
     CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.18);

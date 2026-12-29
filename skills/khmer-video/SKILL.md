@@ -5,7 +5,7 @@ description: Use when creating, scripting, storyboarding, editing raw footage, a
 
 # Khmer AI Video Director & Studio (Shared Core & Modular Router)
 
-End-to-end **Agentic AI Video Director** and local/cloud production studio for **Vanneth Tak (`@vannethtak · Full-Stack Developer`)** — blending Cambodian/Khmer cultural authenticity, warm older-brother (`បង`) storytelling, modern software & AI craft, and deterministic Khmer sync/typography across **`9:16` (`1080×1920`)**, **`16:9` (`1920×1080`)**, and **`1:1` (`1080×1080`)** for short-form (`15–90s`) and long-form (`3–120m+`) video.
+End-to-end **Agentic AI Video Director** and local/cloud production studio — blending Cambodian/Khmer cultural authenticity, warm older-brother (`បង`) storytelling, modern software & AI craft, and deterministic Khmer sync/typography across **`9:16` (`1080×1920`)**, **`16:9` (`1920×1080`)**, and **`1:1` (`1080×1080`)** for short-form (`15–90s`) and long-form (`3–120m+`) video.
 
 ## 1. Modular Documentation Map (Load Only What Applies)
 
@@ -66,11 +66,12 @@ Keep context lean by loading only the reference modules needed for the current t
   python3 "$SKILL/scripts/organize_project.py" --resolve-path --slug "<topic-slug>" --topic "<topic>" --style "<style>"
   ```
 - **Clean `output/` Gate:** `output/` may contain ONLY final deliverables (`reel.mp4`/`video.mp4`, `thumbnail.png`, `captions.srt`, `post.txt`) — zero `tmp*` folders.
-- **Mixed Khmer + Latin Font Gate:** Never render English/digits (`AI`, `2026-2030`, `@vannethtak`) with a Khmer-only font (`Noto Sans Khmer`); always split runs and pair with `Inter` so zero `□□□` tofu boxes appear.
+- **No Default Signature Gate:** Do **NOT** burn or print any creator signature/watermark onto videos or thumbnails by default. Leave footer/signature areas completely clean unless the user explicitly asks to include a signature.
+- **Mixed Khmer + Latin Font Gate:** Never render English/digits (`AI`, `2026-2030`, `v2.0`) with a Khmer-only font (`Noto Sans Khmer`); always split runs and pair with `Inter` so zero `□□□` tofu boxes appear.
 - **Revision Clock Rule:** Keep one locked `assets/audio/voice.wav`. Any audio retake requires re-running alignment, triggers, captions, mix, and export; visual-only edits keep the locked clock.
 - **Guided Mode (Skip if Style & Topic Are Given):**
   1. **Choice 1 — Pick Style:** Ask `បងចង់ធ្វើវីដេអូ Style ណាថ្ងៃនេះ?` and offer **Reels (`R1`–`R9`, incl. `R1` 2D Sitcom & `R9` ភូមិសប្បាយ 2.5D via Blender MCP)**, **YouTube Long (`Y1`–`Y14`, incl. `Y7`/`Y12` 3D, `Y9` 2D Sitcom, `Y10` Animated Map Doc, `Y13` Full Audiobook, `Y14` Summary)**, and **Tools/Classic (`T1`–`T8`, incl. `T2` Blender 3D, `T6` Voice+SRT, `T7` Raw Footage / `16:9→9:16` Auto-Reframe, & `T8` Pro Multi-Cam Auto-Editor Screen+Face+CC+SFX)**.
-  2. **Choice 2 — Pick Topic:** Suggest 5–10 fresh Khmer topics (checking `studio/projects/` for repeats), starring the best fit + 1 defaults line (`9:16` 35–60s or `16:9` Long, `Charon` `km-KH`, `@vannethtak · Full-Stack Developer`).
+  2. **Choice 2 — Pick Topic:** Suggest 5–10 fresh Khmer topics (checking `studio/projects/` for repeats), starring the best fit + 1 defaults line (`9:16` 35–60s or `16:9` Long, `Charon` `km-KH`, no signature by default).
   3. **Auto-All Execution:** Run end-to-end automatically once chosen (pause only before paid cloud video API spend, private uploads, or destructive actions). Never auto-publish.
 
 ## 4. Core Production Pipeline

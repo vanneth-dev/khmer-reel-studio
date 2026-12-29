@@ -105,11 +105,8 @@ Use this blueprint for **Coding Tutorials, System Design, Bug Fixes, UI/UX, and 
     - _Hook (0–3s) & Outro:_ Show the avatar larger (`~300–400px`) as the friendly host introducing the topic and closing CTA.
     - _Explainer / Diagram / Real UI Scenes:_ Smoothly dock into a compact **bottom-left or top-left PiP bubble** (`~180–220px`, `>= 60px` margin, safely above live karaoke CC and clear of the right 12% Reels/TikTok icon column) — **NEVER cover cards, text, real UI screenshots, or captions**.
     - Optionally include the avatar cutout on `output/thumbnail.png` alongside the Khmer power headline for stronger personal-brand recognition.
-- **Creator Signature Under Live CC (Optional Public-Safe Branding):**
-  - Directly beneath the live word-by-word CC (centered, safely above the Reels/TikTok bottom UI bar — e.g. `y ≈ 1715` on `1080×1920`), support a clean, subtle creator signature in **`@handle · Role`** format (example: `@vannethtak · Full-Stack Developer`) in ~`26–30px` clean sans/mono at subtle contrast (`~60–75%` opacity or muted accent).
-  - **Public-Skill & Profile-Based Recommendation Rule (No Hardcoded Default Name):** Never hardcode another person's name/handle as the default. When creating a video, check `CREATOR_TAG` (env var) and `$STUDIO/.video-template/learnings.json` (`creatorTag`):
-    - **If unset** offer a custom public signature or no signature. Leave it blank unless approved. Save a preference only when confirmed.
-
-    - **If ALREADY set:** display it in the settings summary and still let the user choose to **keep it, edit it, or skip signature** for this video. If skipped/empty, omit the watermark cleanly.
+- **Creator Signature Under Live CC (OFF by Default — Opt-In Only):**
+  - **Default = No Signature:** Keep videos and thumbnails completely clean with **no creator signature or watermark** by default.
+  - Only when the user explicitly requests a signature (or sets `CREATOR_TAG`), render a clean, subtle signature directly beneath the live word-by-word CC (centered, safely above the Reels/TikTok bottom UI bar — e.g. `y ≈ 1715` on `1080×1920`) in ~`26–30px` clean sans/mono at subtle contrast (`~60–75%` opacity). Never hardcode a default name or handle.
 
 ---

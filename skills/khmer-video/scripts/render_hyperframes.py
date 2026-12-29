@@ -792,8 +792,9 @@ def render_native_hyperframes(
         for sid, pal in SCENE_PALETTES.items():
             bg_cache[sid] = make_radial_bg(width, height, pal["bg"], pal["glow"])
 
-        # Pre-render static header brand tag
-        brand_img = txt_cache.render(f"@vannethtak · {badge_brand}", 700, 30, 3, "#CBD5E1", "#020617")
+        # Pre-render optional header brand tag (OFF by default unless storyboard.signature is set)
+        sig_txt = str(storyboard.get("signature") or "").strip()
+        brand_img = txt_cache.render(sig_txt, 700, 30, 3, "#CBD5E1", "#020617") if sig_txt else None
 
         # Stream raw RGBA frames directly into FFmpeg (zero disk bloat!)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -958,8 +959,9 @@ def render_native_hyperframes(
                 bcol = accent2 if bi % 4 == 0 else accent
                 draw.rounded_rectangle([bx - 4, wf_y - bh // 2, bx + 4, wf_y + bh // 2], radius=4, fill=(*bcol, 210))
 
-            # Brand watermark safely inside top zone
-            frame.alpha_composite(brand_img, (cx - brand_img.width // 2, 165))
+            # Optional brand watermark safely inside top zone (OFF by default)
+            if brand_img is not None:
+                frame.alpha_composite(brand_img, (cx - brand_img.width // 2, 165))
 
             # Active Khmer caption with @theromanknox selection-box + 4 corner handles
             active_cue = None

@@ -41,7 +41,7 @@ Build a fast, self-contained Objective-C compositor (`clang -O3 -framework Cocoa
   - **Top Status Pill Badge:** Frosted dark glass pill with colored border & glowing dot at `y = H - 168` showing the current scene status (e.g., `02:00 AM • 1 TINY BUG`, `0 ERRORS! • FIXED`, `CONSOLE RED • 10 NEW BUGS!`).
   - **Lower Scrim Gradient:** Smooth dark bottom-up gradient (`y = 0..740`) so subtitles stay razor-sharp even on bright daytime/morning scenes.
   - **Crisp Khmer Captions:** `KhmerMN-Bold` (62pt) with `NSShadow` (NEVER negative stroke width, which breaks Khmer subscripts/vowels), active spoken word highlighted in glowing warm gold (`#FFE047`) driven directly from `timings.json` `captions[].words[]`, inside a subtle dark pill backdrop centered around `y = 345`.
-  - **Footer Signature:** `@vannethtak · Full-Stack Developer` centered at `y = 148` (safely above TikTok/Reels bottom UI).
+  - **Footer Signature (OFF by Default):** Leave the lower footer clean unless the user explicitly sets `CREATOR_TAG` (centered at `y = 148`, safely above TikTok/Reels bottom UI).
 
 ---
 
