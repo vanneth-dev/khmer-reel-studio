@@ -74,7 +74,7 @@ if (-not $SkipBuild) {
     Write-Host "[3/4] Building Go server & Windows Desktop App..."
     Push-Location $RepoRoot
     try {
-        & go build -o (Join-Path $RepoRoot "gemini-tts-studio.exe") ./cmd/server
+        & go build -o (Join-Path $RepoRoot "khmer-reel-studio.exe") ./cmd/server
     } finally {
         Pop-Location
     }

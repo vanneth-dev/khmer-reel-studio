@@ -47,10 +47,10 @@ fi
 
 if command -v go >/dev/null 2>&1; then
   echo "Building Studio Native Engine..."
-  go build -o gemini-tts-studio ./cmd/server
+  go build -o khmer-reel-studio ./cmd/server
 fi
 
 chmod +x "$DIR/Start Khmer Reel Studio.command" "$DIR/install.sh" 2>/dev/null || true
 
 echo ""
-echo "Setup complete! Run './gemini-tts-studio' to open http://localhost:8787"
+echo "Setup complete! Run './khmer-reel-studio' to open http://localhost:8787"

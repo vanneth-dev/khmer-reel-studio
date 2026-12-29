@@ -100,9 +100,9 @@ func resolveStudioRoot() string {
 	}
 
 	commonDirs := []string{
-		filepath.Join(home, "Development", "gemini-tts-studio"),
 		filepath.Join(home, "Development", "khmer-reel-studio"),
-		filepath.Join(home, "Projects", "gemini-tts-studio"),
+		filepath.Join(home, "Development", "khmer-reel-studio"),
+		filepath.Join(home, "Projects", "khmer-reel-studio"),
 		filepath.Join(home, "Projects", "khmer-reel-studio"),
 		filepath.Join(home, "Documents", "khmer-reel-studio"),
 		filepath.Join(home, "khmer-reel-studio"),

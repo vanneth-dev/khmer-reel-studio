@@ -63,7 +63,7 @@ if [[ "${SKIP_BUILD}" -eq 0 ]]; then
   fi
 
   echo "[3/4] Building Go server & Linux desktop binaries..."
-  go build -o "${ROOT_DIR}/gemini-tts-studio" ./cmd/server
+  go build -o "${ROOT_DIR}/khmer-reel-studio" ./cmd/server
   mkdir -p "${ROOT_DIR}/desktop/build/bin"
   (cd "${ROOT_DIR}/desktop" && go build -tags "desktop,production" -ldflags "-w -s" -o "build/bin/Khmer Reel Studio" .)
 fi

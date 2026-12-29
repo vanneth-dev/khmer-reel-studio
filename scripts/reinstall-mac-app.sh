@@ -83,8 +83,8 @@ if [[ "${SKIP_BUILD}" -eq 0 ]]; then
   fi
 
   if command -v go >/dev/null 2>&1; then
-    echo "[3/5] Building native Go server binary (gemini-tts-studio)..."
-    go build -o "${ROOT_DIR}/gemini-tts-studio" ./cmd/server
+    echo "[3/5] Building native Go server binary (khmer-reel-studio)..."
+    go build -o "${ROOT_DIR}/khmer-reel-studio" ./cmd/server
   else
     echo "Error: go compiler not found in PATH."
     exit 1
@@ -114,7 +114,7 @@ echo "[5/5] Installing ${APP_NAME} to /Applications..."
 osascript -e 'tell application "Khmer Reel Studio" to quit' >/dev/null 2>&1 || true
 pkill -f "Khmer Reel Studio" >/dev/null 2>&1 || true
 pkill -f "khmer-reel-studio" >/dev/null 2>&1 || true
-pkill -f "gemini-tts-studio" >/dev/null 2>&1 || true
+pkill -f "khmer-reel-studio" >/dev/null 2>&1 || true
 if command -v lsof >/dev/null 2>&1; then
   lsof -ti :8787 | xargs kill -9 >/dev/null 2>&1 || true
 fi
