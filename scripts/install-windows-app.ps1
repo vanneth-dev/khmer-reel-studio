@@ -145,7 +145,7 @@ $RegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KhmerReelS
 New-Item -Path $RegPath -Force | Out-Null
 $sizeKB = [int]((Get-Item $InstalledExe).Length / 1KB)
 Set-ItemProperty -Path $RegPath -Name "DisplayName" -Value "Khmer Reel Studio"
-Set-ItemProperty -Path $RegPath -Name "DisplayVersion" -Value "1.0.1"
+Set-ItemProperty -Path $RegPath -Name "DisplayVersion" -Value "1.0.0"
 Set-ItemProperty -Path $RegPath -Name "Publisher" -Value "Khmer Reel Studio"
 Set-ItemProperty -Path $RegPath -Name "DisplayIcon" -Value "$InstalledExe,0"
 Set-ItemProperty -Path $RegPath -Name "InstallLocation" -Value $InstallDir
