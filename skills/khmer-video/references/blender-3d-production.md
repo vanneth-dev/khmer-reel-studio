@@ -1,44 +1,66 @@
-# Blender 3D Cinema & Hybrid 3D Production (`blender-3d-production.md`)
+# Blender MCP 3D & 2.5D Production (`blender-3d-production.md`)
 
-Use Blender **only when true 3D lighting, PBR materials, depth-of-field, or cinematic camera motion genuinely makes the video better** than 2D/Cocoa/ModernGL. For everything else, **keep the existing skill engines** (Cocoa `scene.m` for crisp code tutorials, `render_stickman.py` for 2D stories, Gemini Omni for realistic human acting).
+**PRIMARY 3D / 2.5D ENGINE (Antigravity & macOS):** The user has Blender + the **Blender MCP plugin installed and connected in Antigravity**. Whenever Blender MCP is connected, **prefer Blender MCP first** for true 3D and 2.5D scenes (`R9` Khmer 2.5D Tales `ភូមិសប្បាយ`, `R4` Pixar 3D Twist, `R3` Claymation 3D, `Y7` 3D Isometric Diorama, `Y12` What-If 3D Sim, `T2` Local 3D, 3D hardware metaphors, and cinematic 3D hero hooks).
+
+Keep existing 2D/UI engines for crisp code tutorials (`scene.m` / HyperFrames), 2D Stickman/Sitcom (`render_stickman.py` / 2D rigs), and live camera edits (`camera-production.md`).
 
 ---
 
-## 1. Decision Rule: When to Use Blender vs. Keep Existing Engines
+## 1. Decision Rule: When to Use Blender MCP vs. Other Engines
 
-| Use **Blender 3D** (When It Upgrades Quality) | **Keep Existing Skill Engines** (Faster / Sharper) |
+| Use **Blender MCP** (Primary Default When Connected) | **Keep Existing 2D / UI Engines** (Faster / Sharper) |
 | --- | --- |
-| **3D Hardware / System Metaphors:** RAM sticks, CPU die, GPU, SSD, server racks, database cylinders, network nodes with metallic/glass PBR materials | **Coding Tutorials & Terminal Spotlights:** Keep Cocoa (`scene.m` / `render.py`) for pixel-sharp monospace code, syntax highlighting, and 15s renders |
-| **3D Product / App / Device Showcases:** Phone/laptop hero reveals, floating UI cards in 3D space, studio cyclorama lighting | **2D Stickman / Chibi / Bold Vector / Paper Cutout:** Keep `render_stickman.py` and 2D engines |
-| **Hybrid 3D Hero Hook (0–5s) + 2D Tutorial:** Cinematic 3D intro/metaphor clip spliced seamlessly before crisp Cocoa 2D code scenes | **UI/UX Comparisons & Data Tables:** Keep Bento/Cocoa 2D layouts |
-| **Stylized 3D Shorts & Studio Title Cards:** Smooth camera orbits, soft shadows, rim lighting, depth-of-field without cloud video API credits | **Realistic Human Hands / Fluid Acting / Complex Physics:** Keep Gemini Omni / Veo (`khmer-omni-video.md`) |
+| **Style `R9` (`ភូមិសប្បាយ` Khmer 2.5D Tales):** True 3D Cambodian village / Siem Reap night market sets (red laterite road, golden rice fields, sugar palms, stilt houses, lotus pond, ox-cart, glowing lanterns) with 2D character cutout planes, real EEVEE Next shadows, golden-hour fog, and shallow depth-of-field | **Coding Tutorials & Terminal Spotlights:** Keep Cocoa (`scene.m`) / HyperFrames for pixel-sharp monospace code and syntax highlighting |
+| **Styles `R3` Claymation, `R4` Pixar 3D, `Y7` 3D Isometric Diorama, `Y12` What-If 3D Sim, `T2` Local 3D:** Full 3D characters, miniature rooms, tactile clay/PBR shaders, smooth camera orbits | **2D Sitcom (`R1`/`Y9`), Stickman (`T1`), Whiteboard (`Y3`):** Keep 2D rigs and SVG/HyperFrames engines |
+| **3D Hardware / System Metaphors & Hero Hooks (0–5s):** RAM sticks, CPU die, server racks, database cylinders, glowing network nodes spliced before 2D code scenes | **Live Camera & Raw Footage (`T4`/`T7`/`T8`):** Keep FFmpeg / `pro_auto_edit.py` |
 
-> **Automatic Fallback Rule:** Always check `which blender` (or `/Applications/Blender.app/Contents/MacOS/Blender`). If Blender is not installed, or if a Blender render fails/exceeds time budget, **automatically fall back** to the existing engine (`pixar-keyframes-motion.md`, `moderngl-3d-cartoon.md`, or `scene.m`) without blocking delivery.
-
----
-
-## 2. Two Supported Blender Workflows
-
-1. **Live Blender MCP Session (Preferred inside Gemini macOS Client):**
-   - When Blender is running with Blender MCP connected, inspect the live scene first (`blender_get_scene_info`), prefer structured tools (`blender_create_mesh`, `blender_apply_material`, `blender_setup_lighting`, `blender_frame_camera`, `blender_viewport_snapshot`), and use `blender_execute_python` for procedural 3D rigs, `timings.json`-locked keyframing, and EEVEE Next batch frame rendering. Never create scratch/probe test objects.
-2. **Headless Batch Render (`blender -b --python render_blender.py`):**
-   - When running in an unsandboxed shell with direct `/Applications/Blender.app` execution permission, run `blender -b --python render_blender.py` to render silent frames (`1080×1920 @ 30fps` or `1920×1080 @ 30fps`) with **EEVEE Next** (`BLENDER_EEVEE_NEXT` on Blender 4.2+ / `BLENDER_EEVEE` on 3.x–4.1), Metal GPU, `16–32` samples, studio 3-point lighting, and Principled BSDF materials.
-   - If shell execution of `Blender.app` is blocked by sandbox permissions and Blender MCP is not connected, **automatically fall back** to the existing local engine (`pixar-keyframes-motion.md`, `moderngl-3d-cartoon.md`, or Cocoa `scene.m`).
+> **Automatic Fallback Rule:** Check the live Blender MCP connection first (`get_scene_info` / `blender_get_scene_info`). If Blender MCP is not connected, try headless `blender -b --python render_blender.py` (`/Applications/Blender.app/Contents/MacOS/Blender`). Only if Blender is unavailable or fails/exceeds budget, automatically fall back to `cartoon-3d-world.md` (Three.js/Remotion), `pixar-keyframes-motion.md`, or `moderngl-3d-cartoon.md` without blocking delivery.
 
 ---
 
-## 3. Mandatory Sync, Khmer Typography & Composition Rules
+## 2. Antigravity Blender MCP Execution Protocol (4-Step Loop)
+
+When running inside **Antigravity** (or Gemini macOS client) with Blender MCP connected:
+
+1. **Inspect & Prepare Scene First:**
+   - Call `get_scene_info` / `blender_get_scene_info` to check active objects, camera, lights, and render engine.
+   - Clean up the default startup Cube/Camera/Light if starting a fresh scene (never leave stray test cubes or scratch probes).
+   - Configure render settings immediately:
+     - Engine: **`BLENDER_EEVEE_NEXT`** (Blender 4.2+; fallback `BLENDER_EEVEE` on 3.x–4.1), Metal GPU, `16–32` render samples, Bloom/Glare + Ambient Occlusion + Soft Shadows enabled.
+     - Resolution: `1080×1920` (`9:16` Reels) or `1920×1080` (`16:9` YouTube) at **`30 fps`** (matching `timings.json`).
+2. **Build, Shade & Light via MCP:**
+   - Use structured MCP tools (`create_mesh`, `apply_material`, `setup_lighting`, `frame_camera`) when available, and `execute_blender_code` / `blender_execute_python` for procedural 3D sets, Principled BSDF materials, volumetric/horizon fog, and `timings.json`-locked keyframes.
+   - **Golden-Hour Cambodian Village Preset (`R9` `ភូមិសប្បាយ`):**
+     - Warm low-angle Sun light (`#FFB36B`, elevation ~14°, soft shadow angle) + cool sky fill (`#6E8EC4`) + subtle warm amber world fog/mist (`#F6A45B`) for atmospheric depth.
+     - Ground: red laterite dirt road (`#BA6440`) cutting through golden rice paddies (`#B8A944`) with procedural sugar palms (`ដើមត្នោត`), wooden Khmer stilt houses (`ផ្ទះខ្មែរ`), lotus pond with glossy water (`Roughness 0.08`), and foreground props (`ox_cart`, `remork`).
+     - **2.5D Characters:** Place flat transparent-PNG 2D character cards (e.g., `ពូសុខ` in royal-blue jacket + teal krama, `អាម៉ៅ` in ochre polka shirt + straw hat) as alpha-clipped planes facing the camera with subtle bob/tilt/walk keyframes + real cast shadows onto the 3D laterite road!
+   - **Night Market Preset (`cambodia_night_market`):**
+     - Deep indigo night sky (`#11182E`), reflective riverside water, wooden market stalls with warm emissive bulbs, and overhead catenary glowing lantern strings (`Emission` strength `4–8`).
+3. **Mandatory Viewport Snapshot QA Before Rendering:**
+   - Call `get_viewport_screenshot` / `blender_viewport_snapshot` on key beats (e.g., Hero Hook frame, Mid-scene frame, Twist frame) and inspect visually before committing to a full animation render.
+   - Check framing inside `9:16` (`y: 1320–1480` reserved for Khmer captions; top-left reserved for the deep-teal & gold `ភូមិសប្បាយ` badge) so no character faces or key props are covered.
+4. **Lock to `timings.json` & Batch Render:**
+   - Set `scene.frame_start = 0` and `scene.frame_end = timings["totalFrames"] - 1`.
+   - Drive camera push-ins, character hops/gestures, and focus highlights directly from `timings.json` clause/animation timestamps ("Say A → Animate A").
+   - Render silent H.264 (`MPEG4` / `H264`, `yuv420p`) or PNG sequence into `cache/blender_raw.mp4` (never overwrite `output/` until audio + Khmer captions are composited).
+
+---
+
+## 3. Headless Fallback (`blender -b --python render_blender.py`)
+
+If running outside an active MCP session (e.g., automated CLI batch job):
+- Run `/Applications/Blender.app/Contents/MacOS/Blender -b --python render_blender.py` to execute the exact same `bpy` scene script headlessly and export `cache/blender_raw.mp4`.
+
+---
+
+## 4. Mandatory Sync, Khmer Typography & Final Composite Rules
 
 1. **Same Locked Clock (`timings.json`):**
-   - Lock `assets/audio/voice.wav` → run **Acoustic Clause-Locked** `align_captions.py` (`gemini-acoustic-clauses`) → verify `timings.json` with `verify_sync.py` **before** rendering Blender frames.
-   - Set Blender scene `fps = timings["fps"]` (`30`), `frame_start = 0`, `frame_end = timings["totalFrames"] - 1` (or exact clip frame range for Hybrid hooks), `resolution_x = 1080`, `resolution_y = 1920` (`9:16`) or `1920 × 1080` (`16:9`).
-2. **Voice-to-Object Focus ("Say A → Animate A"):**
-   - Keyframe subtle 3D focus cues directly on `animations[].startSec * fps` in `timings.json`: gentle scale lift (`1.0 → 1.06`), emission rim highlight, or smooth camera push-in (`10–15` frames ease-out) while softly dimming non-focused objects.
-3. **CRITICAL — NEVER Render Khmer Text Inside Blender 3D Text Objects:**
-   - Blender's built-in 3D font engine does **not** perform proper HarfBuzz/CoreText Khmer shaping and will break `្` subscripts and vowels.
-   - Use Blender **only** for 3D visuals, icons, and short ASCII/code props (`C++`, `RAM`, `0x1A`).
-   - Composite **all Khmer titles and Live Active Captions (`Kantumruy Pro`)** in the final pass (Cocoa / CoreText or Pillow+HarfBuzz overlay over the silent Blender MP4) inside the `9:16` / `16:9` safe zones.
-4. **Silent 3D Render + Studio Audio Mix + Mandatory QA:**
-   - Export silent H.264 (`yuv420p`) video from Blender (or PNG sequence → FFmpeg).
-   - Mix `assets/audio/voice.wav` + `mix.go` 12-SFX/BGM + Khmer captions into `output/reel.mp4` (or `output/video.mp4`).
+   - Lock `assets/audio/voice.wav` → run `align_captions.py` → verify with `verify_sync.py` **before** keyframing or rendering Blender frames.
+2. **CRITICAL — NEVER Render Khmer Text Inside Blender 3D Text Objects:**
+   - Blender's built-in 3D font engine does **not** perform HarfBuzz/CoreText Khmer shaping and breaks `្` subscripts and vowels.
+   - Use Blender **only** for 3D worlds, 2.5D character cards, props, lighting, and short ASCII/code labels (`C++`, `RAM`, `0x1A`).
+   - Composite **all Khmer titles, the top-left `ភូមិសប្បាយ` teal/gold badge, and Live Active Captions (`Kantumruy Pro`)** in the final pass via CoreText / HarfBuzz / FFmpeg overlay over `cache/blender_raw.mp4`.
+3. **Final Audio Mix + Mandatory QA:**
+   - Mix `assets/audio/voice.wav` (`-16 LUFS`) + `mix.go` SFX/ambience/BGM (`-22` to `-26 dB`) + Khmer overlays into `output/video.mp4` (or `output/reel.mp4`).
    - Run mandatory post-render `verify_sync.py` and `qa_video.py` — **0 errors, 0 warnings** before delivery.
