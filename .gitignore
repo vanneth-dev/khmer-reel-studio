@@ -95,3 +95,6 @@ node_modules/
 /studio/cartoon-shorts-kit/Microsoft/
 /studio/animation-engine/stories/
 /studio/animation-engine/out/
+
+# Wails generates Windows .syso resources on build
+desktop/*.syso
