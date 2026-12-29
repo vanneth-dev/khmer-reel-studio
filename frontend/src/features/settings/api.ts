@@ -93,8 +93,12 @@ export async function checkAppUpdate(): Promise<CheckUpdateResponse> {
   return data;
 }
 
-export async function applyAppUpdate(): Promise<ApplyUpdateResponse> {
-  const { data } = await publicApi.post<ApplyUpdateResponse>("/settings/update/apply");
+export async function applyAppUpdate(options?: {
+  forceRebuild?: boolean;
+}): Promise<ApplyUpdateResponse> {
+  const { data } = await publicApi.post<ApplyUpdateResponse>("/settings/update/apply", {
+    forceRebuild: Boolean(options?.forceRebuild),
+  });
   return data;
 }
 

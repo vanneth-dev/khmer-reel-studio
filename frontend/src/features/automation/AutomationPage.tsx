@@ -927,202 +927,299 @@ export const AutomationPage: React.FC = () => {
                 </div>
 
                 {/* Voice & Voice Style Picker (shown when Voice News TTS is checked) */}
-                {config.newsVoiceEnabled && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/40">
-                    <div className="space-y-1">
-                      <span className="block font-medium text-[var(--studio-secondary)] khmer-safe">
-                        {t("auto.newsVoiceSelectLabel")}
-                      </span>
-                      {(() => {
-                        const activeVoice =
-                          voiceCatalog.find((v) => v.id === config.newsVoice) ||
-                          voiceCatalog.find((v) => v.isDefault) ||
-                          voiceCatalog[0] ||
-                          null;
-                        return (
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setVoicePickerOpen(true)}
-                              className="flex-1 h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs text-left flex items-center justify-between gap-2"
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                {activeVoice && (
-                                  <span
-                                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: activeVoice.badgeColor }}
-                                  />
-                                )}
-                                <span className="font-medium text-[var(--studio-ink)] truncate khmer-safe">
-                                  {activeVoice
-                                    ? lang === "km" && activeVoice.nameKm
-                                      ? activeVoice.nameKm
-                                      : activeVoice.name
-                                    : t("auto.newsVoiceDefault")}
-                                </span>
-                              </span>
-                              <span className="text-[11px] font-medium text-[var(--studio-primary)] shrink-0 khmer-safe">
-                                {t("voice.allVoicesTitle")} ({voiceCatalog.length}/{voiceCatalog.length})
-                              </span>
-                            </button>
+                {config.newsVoiceEnabled && (() => {
+                  const activeVoice =
+                    voiceCatalog.find((v) => v.id === config.newsVoice) ||
+                    voiceCatalog.find((v) => v.isDefault) ||
+                    voiceCatalog[0] ||
+                    null;
+                  const activeFormat = config.newsVoiceFormat || "ogg";
+                  const activeTone = tonePresets.find(
+                    (tp) => tp.prompt === (config.newsVoiceStyle || ""),
+                  );
+                  const playNewsPreview = async (refresh = false) => {
+                    if (!activeVoice) return;
+                    if (!refresh && previewingNewsVoice && newsPreviewAudio) {
+                      newsPreviewAudio.pause();
+                      setPreviewingNewsVoice(false);
+                      setNewsPreviewAudio(null);
+                      return;
+                    }
+                    if (newsPreviewAudio) {
+                      newsPreviewAudio.pause();
+                      setNewsPreviewAudio(null);
+                    }
+                    try {
+                      setPreviewingNewsVoice(true);
+                      const base = voicePreviewUrl(activeVoice.id, {
+                        refresh,
+                        style: config.newsVoiceStyle || "",
+                      });
+                      const src = refresh ? `${base}&_t=${Date.now()}` : base;
+                      const audio = new Audio(src);
+                      setNewsPreviewAudio(audio);
+                      audio.onended = () => {
+                        setPreviewingNewsVoice(false);
+                        setNewsPreviewAudio(null);
+                      };
+                      audio.onerror = () => {
+                        setPreviewingNewsVoice(false);
+                        setNewsPreviewAudio(null);
+                      };
+                      await audio.play();
+                    } catch {
+                      setPreviewingNewsVoice(false);
+                      setNewsPreviewAudio(null);
+                    }
+                  };
 
-                            {activeVoice && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    if (previewingNewsVoice && newsPreviewAudio) {
-                                      newsPreviewAudio.pause();
-                                      setPreviewingNewsVoice(false);
-                                      setNewsPreviewAudio(null);
-                                      return;
-                                    }
-                                    try {
-                                      setPreviewingNewsVoice(true);
-                                      const audio = new Audio(
-                                        voicePreviewUrl(activeVoice.id, {
-                                          style: config.newsVoiceStyle || "",
-                                        }),
-                                      );
-                                      setNewsPreviewAudio(audio);
-                                      audio.onended = () => {
-                                        setPreviewingNewsVoice(false);
-                                        setNewsPreviewAudio(null);
-                                      };
-                                      audio.onerror = () => {
-                                        setPreviewingNewsVoice(false);
-                                        setNewsPreviewAudio(null);
-                                      };
-                                      await audio.play();
-                                    } catch {
-                                      setPreviewingNewsVoice(false);
-                                      setNewsPreviewAudio(null);
-                                    }
-                                  }}
-                                  className="h-9 px-3 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] inline-flex items-center gap-1.5 shrink-0 khmer-safe"
-                                >
-                                  <Play className="h-3 w-3 fill-current" />
-                                  <span>
-                                    {previewingNewsVoice
-                                      ? t("voice.stopPreview")
-                                      : t("voice.preview")}
-                                  </span>
-                                </button>
-                                <button
-                                  type="button"
-                                  title={t("voice.rebuildPreview")}
-                                  onClick={async () => {
-                                    if (newsPreviewAudio) {
-                                      newsPreviewAudio.pause();
-                                      setNewsPreviewAudio(null);
-                                    }
-                                    try {
-                                      setPreviewingNewsVoice(true);
-                                      const audio = new Audio(
-                                        `${voicePreviewUrl(activeVoice.id, {
-                                          refresh: true,
-                                          style: config.newsVoiceStyle || "",
-                                        })}&_t=${Date.now()}`,
-                                      );
-                                      setNewsPreviewAudio(audio);
-                                      audio.onended = () => {
-                                        setPreviewingNewsVoice(false);
-                                        setNewsPreviewAudio(null);
-                                      };
-                                      audio.onerror = () => {
-                                        setPreviewingNewsVoice(false);
-                                        setNewsPreviewAudio(null);
-                                      };
-                                      await audio.play();
-                                    } catch {
-                                      setPreviewingNewsVoice(false);
-                                      setNewsPreviewAudio(null);
-                                    }
-                                  }}
-                                  className="h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center gap-1.5 shrink-0 khmer-safe"
-                                >
-                                  <RefreshCw className="h-3.5 w-3.5" />
-                                  <span>{t("voice.rebuildPreview")}</span>
-                                </button>
-                              </>
-                            )}
+                  return (
+                    <div className="rounded-[4px] border border-[var(--studio-indigo-border)] bg-white overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                      {/* Header Bar */}
+                      <div className="px-4 py-2.5 bg-[var(--studio-indigo-soft)]/55 border-b border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-primary)] text-white flex items-center justify-center shrink-0">
+                            <Volume2 className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                              {t("auto.newsVoiceSelectLabel")}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-[2px] bg-white border border-[var(--studio-indigo-border)] text-[10px] font-mono font-semibold text-[var(--studio-indigo-ink)] uppercase">
+                              .{activeFormat}
+                            </span>
                           </div>
-                        );
-                      })()}
-                    </div>
+                        </div>
 
-                    <label className="block space-y-1">
-                      <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
-                        {t("auto.newsVoiceStyleLabel")}
-                      </span>
-                      <select
-                        value={config.newsVoiceStyle || ""}
-                        onChange={(e) => {
-                          setConfig({ ...config, newsVoiceStyle: e.target.value });
+                        <button
+                          type="button"
+                          onClick={() => setVoicePickerOpen(true)}
+                          className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[3px] border border-[var(--studio-indigo-border)] bg-white hover:bg-[var(--studio-indigo-soft)] text-[11px] font-semibold text-[var(--studio-primary)] transition-colors khmer-safe"
+                        >
+                          <span>
+                            {t("voice.allVoicesTitle")} ({voiceCatalog.length})
+                          </span>
+                          <ChevronRight className="h-3 w-3" />
+                        </button>
+                      </div>
+
+                      {/* Body */}
+                      <div className="p-4 space-y-4">
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                          {/* Active Speaker Card */}
+                          <div className="lg:col-span-7 flex flex-col justify-between p-3 rounded-[4px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/40 hover:border-[var(--studio-primary)]/40 transition-colors gap-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setVoicePickerOpen(true)}
+                                className="flex items-center gap-3 min-w-0 text-left flex-1 group"
+                              >
+                                <span
+                                  className="h-10 w-10 rounded-full flex items-center justify-center shrink-0 border border-black/10 shadow-xs"
+                                  style={{
+                                    backgroundColor: activeVoice?.badgeColor
+                                      ? `${activeVoice.badgeColor}20`
+                                      : "var(--studio-indigo-soft)",
+                                  }}
+                                >
+                                  <span
+                                    className="h-3.5 w-3.5 rounded-full"
+                                    style={{
+                                      backgroundColor:
+                                        activeVoice?.badgeColor ||
+                                        "var(--studio-primary)",
+                                    }}
+                                  />
+                                </span>
+
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[13px] font-semibold text-[var(--studio-ink)] group-hover:text-[var(--studio-primary)] transition-colors truncate khmer-safe">
+                                      {activeVoice
+                                        ? lang === "km" && activeVoice.nameKm
+                                          ? activeVoice.nameKm
+                                          : activeVoice.name
+                                        : t("auto.newsVoiceDefault")}
+                                    </span>
+                                    {activeVoice && (
+                                      <span className="px-1.5 py-0.5 rounded-[2px] bg-white border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-secondary)] capitalize">
+                                        {activeVoice.gender} · {activeVoice.engine}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--studio-muted)] truncate khmer-safe">
+                                    {activeVoice
+                                      ? (lang === "km" && activeVoice.vibeKm
+                                          ? activeVoice.vibeKm
+                                          : activeVoice.vibeEn) || activeVoice.accentTag
+                                      : "Click to choose a Khmer TTS speaker"}
+                                  </div>
+                                </div>
+                              </button>
+
+                              {activeVoice && (
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => void playNewsPreview(false)}
+                                    className={`h-8 px-3 rounded-[3px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors khmer-safe ${
+                                      previewingNewsVoice
+                                        ? "bg-[var(--studio-primary)] text-white"
+                                        : "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
+                                    }`}
+                                  >
+                                    {previewingNewsVoice ? (
+                                      <Pause className="h-3 w-3 fill-current" />
+                                    ) : (
+                                      <Play className="h-3 w-3 fill-current" />
+                                    )}
+                                    <span>
+                                      {previewingNewsVoice
+                                        ? t("voice.stopPreview")
+                                        : t("voice.preview")}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    title={t("voice.rebuildPreview")}
+                                    aria-label={t("voice.rebuildPreview")}
+                                    onClick={() => void playNewsPreview(true)}
+                                    className="h-8 w-8 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center transition-colors"
+                                  >
+                                    <RefreshCw className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Voice Style / Tone */}
+                          <div className="lg:col-span-5 flex flex-col justify-between p-3 rounded-[4px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/40 gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[var(--studio-secondary)] inline-flex items-center gap-1.5 khmer-safe">
+                                <SlidersHorizontal className="h-3 w-3 text-[var(--studio-primary)]" />
+                                {t("auto.newsVoiceStyleLabel")}
+                              </span>
+                              {activeTone && (
+                                <span className="text-[10px] font-mono text-[var(--studio-muted)]">
+                                  {activeTone.defaultSpeed}x
+                                </span>
+                              )}
+                            </div>
+
+                            <select
+                              value={config.newsVoiceStyle || ""}
+                              onChange={(e) => {
+                                setConfig({ ...config, newsVoiceStyle: e.target.value });
+                                setNewsVoicePath("");
+                              }}
+                              className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
+                            >
+                              <option value="">{t("auto.newsVoiceStyleDefault")}</option>
+                              {tonePresets.map((tp) => (
+                                <option key={tp.id} value={tp.prompt}>
+                                  {lang === "km" && tp.labelKm ? tp.labelKm : tp.labelEn} —{" "}
+                                  {lang === "km" && tp.vibeKm ? tp.vibeKm : tp.vibeEn}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {/* Telegram Audio Format Selector */}
+                        <div className="pt-3.5 border-t border-[var(--studio-border)] space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
+                              {t("auto.newsVoiceFormatLabel")}
+                            </span>
+                            <span className="text-[10px] text-[var(--studio-muted)]">
+                              Telegram Voice / Audio Output
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {([
+                              {
+                                id: "ogg",
+                                label: ".ogg",
+                                title: "Voice Note",
+                                hint: "Default · Telegram waveform",
+                              },
+                              {
+                                id: "mp3",
+                                label: ".mp3",
+                                title: "Audio File",
+                                hint: "Universal playback",
+                              },
+                              {
+                                id: "wav",
+                                label: ".wav",
+                                title: "Lossless",
+                                hint: "Uncompressed studio",
+                              },
+                            ] as const).map((fmt) => {
+                              const active = activeFormat === fmt.id;
+                              return (
+                                <label
+                                  key={fmt.id}
+                                  className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[4px] border cursor-pointer transition-all ${
+                                    active
+                                      ? "bg-[var(--studio-indigo-soft)]/80 border-[var(--studio-primary)] shadow-[0_1px_2px_rgba(79,70,229,0.08)]"
+                                      : "bg-white border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-surface-subtle)]/50"
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={active}
+                                      onChange={() => {
+                                        setConfig({ ...config, newsVoiceFormat: fmt.id });
+                                        setNewsVoicePath("");
+                                      }}
+                                      className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)] shrink-0"
+                                    />
+                                    <span className="min-w-0">
+                                      <span className="flex items-center gap-1.5">
+                                        <span className="font-mono text-xs font-semibold text-[var(--studio-ink)]">
+                                          {fmt.label}
+                                        </span>
+                                        <span
+                                          className={`text-[11px] font-medium ${
+                                            active
+                                              ? "text-[var(--studio-indigo-ink)]"
+                                              : "text-[var(--studio-secondary)]"
+                                          }`}
+                                        >
+                                          {fmt.title}
+                                        </span>
+                                      </span>
+                                      <span className="block text-[10px] text-[var(--studio-muted)] truncate">
+                                        {fmt.hint}
+                                      </span>
+                                    </span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      <VoicePickerModal
+                        open={voicePickerOpen}
+                        voices={voiceCatalog}
+                        selectedVoiceId={config.newsVoice || ""}
+                        voiceStyle={config.newsVoiceStyle || ""}
+                        onSelect={(v) => {
+                          setConfig({ ...config, newsVoice: v.id });
                           setNewsVoicePath("");
                         }}
-                        className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
-                      >
-                        <option value="">{t("auto.newsVoiceStyleDefault")}</option>
-                        {tonePresets.map((tp) => (
-                          <option key={tp.id} value={tp.prompt}>
-                            {lang === "km" && tp.labelKm ? tp.labelKm : tp.labelEn} —{" "}
-                            {lang === "km" && tp.vibeKm ? tp.vibeKm : tp.vibeEn}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
-                        {t("auto.newsVoiceFormatLabel")}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {([
-                          { id: "ogg", label: ".ogg", hint: "Voice Note (Default)" },
-                          { id: "mp3", label: ".mp3", hint: "Audio" },
-                          { id: "wav", label: ".wav", hint: "Lossless" },
-                        ] as const).map((fmt) => {
-                          const active = (config.newsVoiceFormat || "ogg") === fmt.id;
-                          return (
-                            <label
-                              key={fmt.id}
-                              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border text-xs cursor-pointer transition-colors ${
-                                active
-                                  ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-semibold"
-                                  : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={active}
-                                onChange={() => {
-                                  setConfig({ ...config, newsVoiceFormat: fmt.id });
-                                  setNewsVoicePath("");
-                                }}
-                                className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)]"
-                              />
-                              <span className="font-mono">{fmt.label}</span>
-                              <span className="text-[11px] opacity-80">{fmt.hint}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
+                        onClose={() => setVoicePickerOpen(false)}
+                      />
                     </div>
-
-                    <VoicePickerModal
-                      open={voicePickerOpen}
-                      voices={voiceCatalog}
-                      selectedVoiceId={config.newsVoice || ""}
-                      voiceStyle={config.newsVoiceStyle || ""}
-                      onSelect={(v) => {
-                        setConfig({ ...config, newsVoice: v.id });
-                        setNewsVoicePath("");
-                      }}
-                      onClose={() => setVoicePickerOpen(false)}
-                    />
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* News Topics Input + Quick Presets */}
                 <div className="space-y-2">

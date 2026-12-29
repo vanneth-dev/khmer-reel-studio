@@ -92,11 +92,140 @@ func CheckForRoot(ctx context.Context, studioRoot string) UpdateInfo {
 	return checkGitHubRelease(ctx)
 }
 
+func extraToolDirs() []string {
+	home, _ := os.UserHomeDir()
+	var dirs []string
+	switch runtime.GOOS {
+	case "darwin":
+		dirs = append(dirs,
+			"/opt/homebrew/bin",
+			"/usr/local/go/bin",
+			"/usr/local/bin",
+		)
+		if home != "" {
+			dirs = append(dirs,
+				filepath.Join(home, "go", "bin"),
+				filepath.Join(home, ".local", "bin"),
+				filepath.Join(home, ".volta", "bin"),
+				filepath.Join(home, ".asdf", "shims"),
+			)
+			if matches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin")); err == nil && len(matches) > 0 {
+				dirs = append(dirs, matches[len(matches)-1])
+			}
+		}
+	case "linux":
+		dirs = append(dirs, "/usr/local/go/bin", "/usr/local/bin")
+		if home != "" {
+			dirs = append(dirs,
+				filepath.Join(home, "go", "bin"),
+				filepath.Join(home, ".local", "bin"),
+			)
+			if matches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin")); err == nil && len(matches) > 0 {
+				dirs = append(dirs, matches[len(matches)-1])
+			}
+		}
+	case "windows":
+		dirs = append(dirs, `C:\Program Files\Go\bin`, `C:\Program Files\nodejs`)
+		if home != "" {
+			dirs = append(dirs, filepath.Join(home, "go", "bin"))
+		}
+	}
+	return dirs
+}
+
+func augmentedToolEnv() []string {
+	env := os.Environ()
+	sep := string(os.PathListSeparator)
+	curPath := os.Getenv("PATH")
+	seen := make(map[string]bool)
+	for _, p := range filepath.SplitList(curPath) {
+		if p != "" {
+			seen[p] = true
+		}
+	}
+	var prefix []string
+	for _, d := range extraToolDirs() {
+		if d == "" || seen[d] {
+			continue
+		}
+		if st, err := os.Stat(d); err == nil && st.IsDir() {
+			prefix = append(prefix, d)
+			seen[d] = true
+		}
+	}
+	if len(prefix) == 0 {
+		return env
+	}
+	newPath := strings.Join(prefix, sep)
+	if curPath != "" {
+		newPath = newPath + sep + curPath
+	}
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") || (runtime.GOOS == "windows" && strings.HasPrefix(strings.ToUpper(kv), "PATH=")) {
+			out = append(out, "PATH="+newPath)
+			replaced = true
+		} else {
+			out = append(out, kv)
+		}
+	}
+	if !replaced {
+		out = append(out, "PATH="+newPath)
+	}
+	return out
+}
+
+func appendEnvFlag(env []string, key, flag string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	found := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			val := strings.TrimSpace(strings.TrimPrefix(kv, prefix))
+			if !strings.Contains(val, flag) {
+				if val != "" {
+					val = val + " " + flag
+				} else {
+					val = flag
+				}
+			}
+			out = append(out, prefix+val)
+			found = true
+		} else {
+			out = append(out, kv)
+		}
+	}
+	if !found {
+		out = append(out, prefix+flag)
+	}
+	return out
+}
+
+func findToolBinary(name string) (string, error) {
+	if p, err := exec.LookPath(name); err == nil {
+		return p, nil
+	}
+	candidates := []string{name}
+	if runtime.GOOS == "windows" {
+		candidates = append(candidates, name+".exe", name+".cmd")
+	}
+	for _, dir := range extraToolDirs() {
+		for _, c := range candidates {
+			p := filepath.Join(dir, c)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+				return p, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%s not found in PATH or standard install directories", name)
+}
+
 func isGitRepo(root string) bool {
 	if strings.TrimSpace(root) == "" {
 		return false
 	}
-	if _, err := exec.LookPath("git"); err != nil {
+	if _, err := findToolBinary("git"); err != nil {
 		return false
 	}
 	_, err := os.Stat(filepath.Join(root, ".git"))
@@ -104,8 +233,13 @@ func isGitRepo(root string) bool {
 }
 
 func runGitCmd(ctx context.Context, dir string, args ...string) (string, error) {
-	c := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
+	gitBin, err := findToolBinary("git")
+	if err != nil {
+		gitBin = "git"
+	}
+	c := procutil.HideWindow(exec.CommandContext(ctx, gitBin, args...))
 	c.Dir = dir
+	c.Env = augmentedToolEnv()
 	out, err := c.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -272,8 +406,12 @@ func Apply(ctx context.Context) (ApplyResult, error) {
 }
 
 func ApplyWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error) {
+	return ApplyWithOptions(ctx, studioRoot, false)
+}
+
+func ApplyWithOptions(ctx context.Context, studioRoot string, forceRebuild bool) (ApplyResult, error) {
 	if isGitRepo(studioRoot) {
-		return applyGitUpdateWithBackup(ctx, studioRoot)
+		return applyGitUpdateWithBackup(ctx, studioRoot, forceRebuild)
 	}
 	info := Check(ctx)
 	if info.Error != "" {
@@ -359,12 +497,12 @@ func ApplyWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error
 	}, nil
 }
 
-func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error) {
+func applyGitUpdateWithBackup(ctx context.Context, studioRoot string, forceRebuild bool) (ApplyResult, error) {
 	info := checkGitUpdate(ctx, studioRoot)
-	if info.Error != "" {
+	if info.Error != "" && !forceRebuild {
 		return ApplyResult{}, errors.New(info.Error)
 	}
-	if !info.UpdateAvailable {
+	if !info.UpdateAvailable && !forceRebuild {
 		return ApplyResult{
 			Updated:    false,
 			Previous:   info.CurrentVersion,
@@ -378,35 +516,49 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 		backupZip = zp
 	}
 
-	if out, err := runGitCmd(ctx, studioRoot, "pull", "--ff-only"); err != nil {
-		return ApplyResult{}, fmt.Errorf("git pull failed (%s): please commit or stash local changes first", strings.TrimSpace(out))
+	pulled := false
+	if info.UpdateAvailable {
+		if out, err := runGitCmd(ctx, studioRoot, "pull", "--ff-only"); err != nil {
+			return ApplyResult{}, fmt.Errorf("git pull failed (%s): please commit or stash local changes first", strings.TrimSpace(out))
+		}
+		pulled = true
 	}
 
 	newSHA, _ := runGitCmd(ctx, studioRoot, "rev-parse", "--short", "HEAD")
 	if newSHA == "" {
 		newSHA = info.LatestVersion
 	}
+	if newSHA == "" {
+		newSHA = info.CurrentVersion
+	}
+
+	toolEnv := augmentedToolEnv()
 
 	// Rebuild frontend bundle if npm + node_modules exist
 	feDir := filepath.Join(studioRoot, "frontend")
 	if _, err := os.Stat(filepath.Join(feDir, "node_modules")); err == nil {
-		if npmBin, nErr := exec.LookPath("npm"); nErr == nil {
-			feCmd := procutil.HideWindow(exec.CommandContext(ctx, npmBin, "run", "build"))
-			feCmd.Dir = feDir
-			_ = feCmd.Run()
+		npmBin, nErr := findToolBinary("npm")
+		if nErr != nil {
+			return ApplyResult{}, fmt.Errorf("frontend rebuild failed: %w", nErr)
+		}
+		feCmd := procutil.HideWindow(exec.CommandContext(ctx, npmBin, "run", "build"))
+		feCmd.Dir = feDir
+		feCmd.Env = toolEnv
+		if out, fErr := feCmd.CombinedOutput(); fErr != nil {
+			return ApplyResult{}, fmt.Errorf("frontend build failed: %s", strings.TrimSpace(string(out)))
 		}
 	}
 
 	// Rebuild Go binary if go toolchain is available
-	goBin, goErr := exec.LookPath("go")
+	goBin, goErr := findToolBinary("go")
 	if goErr != nil {
 		return ApplyResult{
-			Updated:        true,
+			Updated:        pulled,
 			Previous:       info.CurrentVersion,
 			NewVersion:     newSHA,
 			BackupZip:      backupZip,
 			RestartPending: false,
-			Message:        fmt.Sprintf("Pulled latest code (%s → %s). Go is not in PATH to auto-rebuild.", info.CurrentVersion, newSHA),
+			Message:        fmt.Sprintf("Could not auto-rebuild (%s): %v", newSHA, goErr),
 		}, nil
 	}
 
@@ -432,6 +584,7 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 
 	buildCmd := procutil.HideWindow(exec.CommandContext(ctx, goBin, "build", "-o", builtBin, "./cmd/server"))
 	buildCmd.Dir = studioRoot
+	buildCmd.Env = toolEnv
 	lowerExePath := strings.ToLower(filepath.ToSlash(exePath))
 	isDesktopBin := strings.Contains(lowerExePath, "/desktop/") ||
 		strings.Contains(lowerExePath, "desktop") ||
@@ -446,21 +599,30 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 			buildArgs = append(buildArgs, "-o", builtBin, ".")
 			buildCmd = procutil.HideWindow(exec.CommandContext(ctx, goBin, buildArgs...))
 			buildCmd.Dir = desktopDir
+			desktopEnv := toolEnv
+			if runtime.GOOS == "darwin" {
+				desktopEnv = appendEnvFlag(desktopEnv, "CGO_LDFLAGS", "-framework UniformTypeIdentifiers")
+			}
+			buildCmd.Env = desktopEnv
 		}
 	}
 	if out, bErr := buildCmd.CombinedOutput(); bErr != nil {
-		return ApplyResult{}, fmt.Errorf("pulled %s but rebuild failed: %s", newSHA, strings.TrimSpace(string(out)))
+		return ApplyResult{}, fmt.Errorf("rebuild failed (%s): %s", newSHA, strings.TrimSpace(string(out)))
 	}
 
 	// If running via `go run` (temporary go-build binary), don't replace temp binary
 	if strings.Contains(exePath, "go-build") {
+		msg := fmt.Sprintf("Backed up data and rebuilt (%s). Restart your dev server to use it.", newSHA)
+		if pulled {
+			msg = fmt.Sprintf("Backed up data, pulled %s → %s, and verified rebuild. Restart your dev server to use it.", info.CurrentVersion, newSHA)
+		}
 		return ApplyResult{
 			Updated:        true,
 			Previous:       info.CurrentVersion,
 			NewVersion:     newSHA,
 			BackupZip:      backupZip,
 			RestartPending: false,
-			Message:        fmt.Sprintf("Backed up data, pulled %s → %s, and verified rebuild. Restart your dev server to use it.", info.CurrentVersion, newSHA),
+			Message:        msg,
 		}, nil
 	}
 
@@ -479,17 +641,21 @@ func applyGitUpdateWithBackup(ctx context.Context, studioRoot string) (ApplyResu
 	})
 
 	go func() {
-		time.Sleep(1200 * time.Millisecond)
+		time.Sleep(800 * time.Millisecond)
 		relaunchSelf(exePath)
 	}()
 
+	msg := fmt.Sprintf("Backed up data, rebuilt (%s), and restarting Khmer Reel Studio...", newSHA)
+	if pulled {
+		msg = fmt.Sprintf("Backed up data, pulled %s → %s, rebuilt, and restarting Khmer Reel Studio...", info.CurrentVersion, newSHA)
+	}
 	return ApplyResult{
 		Updated:        true,
 		Previous:       info.CurrentVersion,
 		NewVersion:     newSHA,
 		BackupZip:      backupZip,
 		RestartPending: true,
-		Message:        fmt.Sprintf("Backed up data, pulled %s → %s, rebuilt, and restarting Khmer Reel Studio...", info.CurrentVersion, newSHA),
+		Message:        msg,
 	}, nil
 }
 
@@ -786,16 +952,21 @@ func replaceExecutable(currentPath, newBinPath string) error {
 }
 
 func relaunchSelf(exePath string) {
+	// Delay relaunch in a detached shell so this process exits first and releases
+	// Wails SingleInstanceLock and port 8788 before the new instance starts.
 	if runtime.GOOS == "darwin" && strings.Contains(exePath, ".app/Contents/MacOS/") {
 		idx := strings.Index(exePath, ".app/Contents/MacOS/")
 		appBundle := exePath[:idx+4]
-		_ = exec.Command("open", "-n", appBundle).Start()
+		_ = exec.Command("/bin/sh", "-c", `nohup /bin/sh -c 'sleep 1.8; open -n "$1"' _ "$1" </dev/null >/dev/null 2>&1 &`, "_", appBundle).Run()
 		os.Exit(0)
 	}
-	cmd := procutil.HideWindow(exec.Command(exePath, os.Args[1:]...))
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	_ = cmd.Start()
+	if runtime.GOOS == "windows" {
+		cmd := procutil.HideWindow(exec.Command("cmd", "/C", fmt.Sprintf(`timeout /T 2 /NOBREAK > NUL && start "" %q`, exePath)))
+		_ = cmd.Start()
+		os.Exit(0)
+	}
+	args := append([]string{"-c", `nohup /bin/sh -c 'sleep 1.8; exec "$@"' _ "$@" </dev/null >/dev/null 2>&1 &`, "_", exePath}, os.Args[1:]...)
+	_ = exec.Command("/bin/sh", args...).Run()
 	os.Exit(0)
 }
 

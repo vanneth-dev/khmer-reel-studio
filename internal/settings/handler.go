@@ -292,7 +292,13 @@ func (h *Handler) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
-	res, err := updater.ApplyWithBackup(r.Context(), h.cfg.StudioRoot)
+	var body struct {
+		ForceRebuild bool `json:"forceRebuild"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	res, err := updater.ApplyWithOptions(r.Context(), h.cfg.StudioRoot, body.ForceRebuild)
 	if err != nil {
 		httpjson.Write(w, http.StatusInternalServerError, map[string]any{
 			"ok":    false,

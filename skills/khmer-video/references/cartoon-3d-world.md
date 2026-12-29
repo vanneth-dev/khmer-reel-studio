@@ -2,6 +2,8 @@
 
 Build vertical `9:16` (`1080×1920`) or horizontal `16:9` (`1920×1080`) `30 fps` story videos with **flat 2D card characters** (3D IK skeleton, planted feet, cylinder-wrapped clothes, light-following face shade, Khmer vowel lip-sync) inside a **painted 3D world** (Three.js + Remotion), controlled from a single clean **`storyboard.json`** inside `$STUDIO/studio/projects/<topic-slug>/`.
 
+Supports both **tech/office skits** and the **Cambodian Folktale 2.5D ("Cardboard-in-3D")** style (`រឿងនិទាន`): red laterite dirt road, golden-hour rice fields, sugar palms (`ដើមត្នោត`), wooden stilt houses (`ផ្ទះខ្មែរ`), lotus pond, ox-cart, Siem Reap riverside night market (`ផ្សាររាត្រី`), polka-dot shirts, krama headscarves, and the top-left rounded orange series pill badge.
+
 > **Engine:** `skills/khmer-video/scripts/render_cartoon3d.py` → `$STUDIO/studio/cartoon-shorts-kit/engine/` (built on MIT-licensed `WinkLore/cartoon-shorts-kit`).
 
 ---
@@ -26,6 +28,7 @@ studio/projects/<topic-slug>/
 
 ## 2. `storyboard.json` Schema (Easy Control)
 
+### A. Tech / Office Skit Example
 ```json
 {
   "title": "Fix 1 Line",
@@ -58,14 +61,74 @@ studio/projects/<topic-slug>/
 }
 ```
 
+### B. Cambodian Folktale 2.5D (`រឿងនិទាន`) Preset — Copy-Ready Recipe
+```json
+{
+  "title": "អ្នកណាក៏ថា ជិតហ្នឹង",
+  "badge": "រឿងនិទាន",
+  "badgeColor": "#F97316",
+  "aspect": "9:16",
+  "fps": 30,
+  "world": "cambodia_village",
+  "timeOfDay": "golden_hour",
+  "cast": [
+    {
+      "id": "po_hong",
+      "shirt": "#2E7D32",
+      "shirtStyle": "polka",
+      "accent": "#FFF6E2",
+      "hat": "krama",
+      "hatColor": "#C62828",
+      "mustache": true
+    },
+    {
+      "id": "villager",
+      "shirt": "#1E88E5",
+      "shirtStyle": "plain",
+      "hat": "straw",
+      "hatColor": "#E8C674",
+      "hairColor": "#241E1C"
+    }
+  ],
+  "props": [
+    { "type": "ox_cart", "pos": [3.2, -3.8], "rotY": -0.55, "scale": 0.9 },
+    { "type": "remork", "pos": [-3.1, -6.4], "rotY": 0.45, "color": "#1F6FEB" }
+  ],
+  "scenes": [
+    {
+      "id": "village_ask",
+      "startSec": 0.0,
+      "endSec": 4.2,
+      "camera": { "preset": "push_in", "focus": [0, 0] },
+      "characters": [
+        { "id": "po_hong", "pos": [-0.7, 0.4], "endPos": [-0.25, 0.2], "pose": "talk", "expression": "worried", "talking": true },
+        { "id": "villager", "pos": [0.75, 0.2], "pose": "point", "expression": "smug" }
+      ]
+    },
+    {
+      "id": "night_market_arrive",
+      "startSec": 4.2,
+      "endSec": 8.0,
+      "timeOfDay": "night",
+      "camera": { "preset": "wide", "focus": [0, -1] },
+      "characters": [
+        { "id": "po_hong", "pos": [0, 0.3], "pose": "panic", "expression": "shocked", "talking": true }
+      ]
+    }
+  ]
+}
+```
+> **Note:** Both `cambodia_village` and `cambodia_night_market` automatically include framing backdrop props (sugar palms, stilt houses, lotus pond / riverside stalls, glowing overhead lantern strings). Use `props` only for extra foreground storytelling props like `ox_cart` or `remork`.
+
 ### Supported Controls
 | Field | Options |
 | --- | --- |
-| `world` | `"office"`, `"cafe"`, `"park"`, `"deck"`, `"stage"` |
-| `timeOfDay` | `"afternoon"`, `"dawn"`, `"night"` (can also override per scene) |
-| `cast[].shirtStyle` | `"plain"`, `"striped"`, `"jacket"` |
-| `cast[].hat` | `"none"`, `"bandana"`, `"straw"`, `"tricorn"` |
-| `props[].type` | `"desk"`, `"laptop"`, `"coffee"`, `"server"`, `"barrel"`, `"crate"`, `"table"`, `"chair"`, `"tree"`, `"lamp"` |
+| `badge` / `badgeColor` | Optional top-left pill label rendered in `Kantumruy Pro` (e.g., `"រឿងនិទាន"`, default `"#F97316"`) |
+| `world` | `"office"`, `"cafe"`, `"park"`, `"deck"`, `"stage"`, `"cambodia_village"`, `"cambodia_night_market"` |
+| `timeOfDay` | `"afternoon"`, `"dawn"`, `"golden_hour"`, `"night"` (can also override per scene) |
+| `cast[].shirtStyle` | `"plain"`, `"striped"`, `"polka"`, `"jacket"` (`accent` sets polka dot color) |
+| `cast[].hat` | `"none"`, `"bandana"`, `"krama"`, `"straw"`, `"tricorn"` |
+| `props[].type` | `"desk"`, `"laptop"`, `"coffee"`, `"server"`, `"barrel"`, `"crate"`, `"table"`, `"chair"`, `"tree"`, `"lamp"`, `"stilt_house"`, `"sugar_palm"`, `"ox_cart"`, `"lotus_pond"`, `"market_stall"`, `"lantern_string"`, `"remork"` |
 | `camera.preset` | `"wide"`, `"medium"`, `"closeup"`, `"low"`, `"high"`, `"push_in"` (or custom `pos`, `endPos`, `target`, `endTarget`, `fov`, `roll`) |
 | `characters[].pose` | `"idle"`, `"talk"`, `"point"`, `"wave"`, `"panic"`, `"shrug"`, `"think"`, `"celebrate"`, `"salute"`, `"sit"` |
 | `characters[].expression` | `"neutral"`, `"happy"`, `"smile"`, `"laugh"`, `"surprised"`, `"shocked"`, `"angry"`, `"sad"`, `"smug"`, `"worried"` |
@@ -74,7 +137,15 @@ studio/projects/<topic-slug>/
 
 ---
 
-## 3. Commands (AUTO-RUN: Fast Preview → Full Render → QA)
+## 3. Multi-Voice Khmer Comedy Dialogue & SFX Workflow
+To match the pacing of viral Cambodian folktale shorts:
+1. **Dialogue split:** Write short, punchy back-and-forth lines (`1–2` sentences per beat) with distinct speaker roles (e.g., narrator, Po Hong, villager). Keep comedic pauses (`0.25–0.45 s`) between setup and punchline.
+2. **TTS synthesis:** Generate each role separately with distinct pitch/voice settings via the studio TTS pipeline (`voice.wav`), concatenate with subtle room-tone gaps, and align to `timings.json` so `talking: true` snaps accurately to each speaker's active lines.
+3. **SFX & Ambience layering:** Mix light rural ambience (crickets/birds at dusk for `cambodia_village`, soft crowd hum for `cambodia_night_market`) at `-26 dB` to `-22 dB`, and punctuate reactions (`panic`, `shocked`, `smug`) with crisp pop/whoosh/boing cues aligned to scene cuts.
+
+---
+
+## 4. Commands (AUTO-RUN: Fast Preview → Full Render → QA)
 
 > **MANDATORY AUTO-RUN:** When local shell tools are available, **run these commands yourself end-to-end** (`render_cartoon3d.py` → `qa_video.py` → inspect frames). NEVER stop after writing `storyboard.json` and ask the user to run the render command in their terminal.
 
@@ -107,5 +178,5 @@ studio/projects/<topic-slug>/
 
 ---
 
-## 4. Advanced Custom 3D Sets (Optional)
-If a story needs a custom Three.js set beyond the 5 built-in worlds, add a new branch in `$STUDIO/studio/cartoon-shorts-kit/engine/worlds.ts` or copy `$STUDIO/studio/cartoon-shorts-kit/examples/pirate_ship/` and consult `$STUDIO/studio/cartoon-shorts-kit/references/` (read only the reference for the step you are in).
+## 5. Advanced Custom 3D Sets (Optional)
+If a story needs a custom Three.js set beyond the 7 built-in worlds, add a new branch in `$STUDIO/studio/cartoon-shorts-kit/engine/worlds.ts` or copy `$STUDIO/studio/cartoon-shorts-kit/examples/pirate_ship/` and consult `$STUDIO/studio/cartoon-shorts-kit/references/` (read only the reference for the step you are in).

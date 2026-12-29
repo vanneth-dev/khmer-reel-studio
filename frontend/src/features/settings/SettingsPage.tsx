@@ -189,16 +189,33 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
     void handleCheckUpdate(true);
   }, [handleCheckUpdate]);
 
-  const handleApplyUpdate = async () => {
+  const handleApplyUpdate = async (forceRebuild = false) => {
     setApplyingUpdate(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await applyAppUpdate();
+      const res = await applyAppUpdate({ forceRebuild });
       if (!res.ok) {
         setError(res.error || "Update failed.");
       } else if (res.result) {
         setNotice(res.result.message);
+        if (res.result.restartPending) {
+          window.setTimeout(() => {
+            let attempts = 0;
+            const poll = window.setInterval(async () => {
+              attempts += 1;
+              try {
+                await getAppSettings();
+                window.clearInterval(poll);
+                window.location.reload();
+              } catch {
+                if (attempts >= 20) {
+                  window.clearInterval(poll);
+                }
+              }
+            }, 1200);
+          }, 2200);
+        }
       }
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -401,7 +418,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={checkingUpdate || applyingUpdate}
@@ -411,21 +428,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
               <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
               {checkingUpdate ? "Checking..." : "Check Updates"}
             </button>
-            {updateInfo?.updateAvailable && (
+            {(updateInfo?.updateAvailable || updateInfo?.mode === "git") && (
               <button
                 type="button"
                 disabled={applyingUpdate}
-                onClick={() => void handleApplyUpdate()}
+                onClick={() => void handleApplyUpdate(!updateInfo?.updateAvailable)}
                 className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" />
                 {applyingUpdate
-                  ? updateInfo.mode === "git"
-                    ? "Pulling & Rebuilding..."
-                    : "Updating..."
-                  : updateInfo.mode === "git"
-                    ? `Pull & Rebuild (${updateInfo.latestVersion})`
-                    : `Install ${updateInfo.latestVersion}`}
+                  ? updateInfo?.updateAvailable
+                    ? updateInfo.mode === "git"
+                      ? "Pulling & Rebuilding..."
+                      : "Updating..."
+                    : "Rebuilding & Restarting..."
+                  : updateInfo?.updateAvailable
+                    ? updateInfo.mode === "git"
+                      ? `Pull & Rebuild (${updateInfo.latestVersion})`
+                      : `Install ${updateInfo.latestVersion}`
+                    : "Rebuild & Restart"}
               </button>
             )}
           </div>

@@ -241,6 +241,28 @@ export const CartoonScene: React.FC<CartoonShortProps> = ({
           pointerEvents: "none",
         }}
       />
+      {storyboard.badge && (
+        <div
+          style={{
+            position: "absolute",
+            top: isWide ? 40 : 64,
+            left: isWide ? 44 : 40,
+            padding: isWide ? "10px 24px" : "12px 26px",
+            borderRadius: 999,
+            backgroundColor: storyboard.badgeColor ?? "#F97316",
+            color: "#FFFFFF",
+            fontFamily: "'Kantumruy Pro', 'Noto Sans Khmer', sans-serif",
+            fontWeight: 700,
+            fontSize: isWide ? 28 : 32,
+            lineHeight: 1.25,
+            letterSpacing: "0.01em",
+            boxShadow: "0 8px 20px rgba(0,0,0,0.28)",
+            pointerEvents: "none",
+          }}
+        >
+          {storyboard.badge}
+        </div>
+      )}
       {captions && timings && <KhmerCaptions timings={timings} />}
     </AbsoluteFill>
   );

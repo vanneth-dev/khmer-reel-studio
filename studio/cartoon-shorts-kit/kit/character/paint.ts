@@ -141,6 +141,7 @@ export function bandanaTex(color: string, dotColor: string, radius: number, thet
 /** Clothes in layers over the torso of revolution (sheet §7: 2-4 big shapes): ang = around in rad (0 = front, + = the character's left), s = height in D from the hem. */
 export type Layer =
   | { t: "plain"; color: string }
+  | { t: "polka"; color: string; dotColor: string }
   | { t: "stripes"; a: string; b: string }
   | { t: "band"; s0: number; s1: number; color: string }
   | { t: "open"; s0: number; s1: number; a0: number; a1: number; inner: string }   // garment open at the front: gap of half-width a0 at the bottom and a1 at the top
@@ -154,6 +155,24 @@ export function clothesTex(layers: Layer[], len: number): THREE.Texture {
   x.lineJoin = "round"; x.lineCap = "round"; x.strokeStyle = INK; x.lineWidth = T;
   for (const k of layers) {
     if (k.t === "plain") { x.fillStyle = k.color; x.fillRect(0, 0, W, H); }
+    else if (k.t === "polka") {
+      x.fillStyle = k.color; x.fillRect(0, 0, W, H);
+      x.fillStyle = k.dotColor;
+      const cols = 10, rows = 6;
+      for (let r = 0; r < rows; r++) {
+        const y = ((r + 0.5) / rows) * H;
+        const off = (r % 2) * 0.5;
+        for (let cIdx = 0; cIdx < cols; cIdx++) {
+          const cx = ((cIdx + off + 0.25) / cols) * W;
+          const rad = 18 + ((r * 7 + cIdx * 3) % 5);
+          for (const wrap of [-W, 0, W]) {
+            x.beginPath();
+            x.ellipse(cx + wrap, y, rad, rad * 0.92, 0, 0, Math.PI * 2);
+            x.fill();
+          }
+        }
+      }
+    }
     else if (k.t === "stripes") {
       x.fillStyle = k.b; x.fillRect(0, 0, W, H); x.fillStyle = k.a;
       for (let s = -0.045; s < len; s += 0.215) x.fillRect(0, Y(s + 0.116), W, Y(s) - Y(s + 0.116));

@@ -19,11 +19,12 @@ const FREE_TOE_LIFT = DIM.foot * Math.sin(FREE_TOE);
 export function castToStyle(c: CastSpec): Style3 {
   const skin = c.skin ?? "#FFF3E3";
   const accent = c.accent ?? "#F2B92E";
+  const isKrama = c.hat === "krama";
   const style: Style3 = {
     stripeA: c.shirt,
     stripeB: "#F7F0E8",
-    bandana: c.hatColor ?? "#F5B72A",
-    dots: "#FFF6E2",
+    bandana: c.hatColor ?? (isKrama ? "#C62828" : "#F5B72A"),
+    dots: isKrama ? c.accent ?? "#F8F3E8" : "#FFF6E2",
     skin,
     skinShade: [0.86, 0.83, 0.94],
     width: c.width ?? 1.0,
@@ -33,13 +34,15 @@ export function castToStyle(c: CastSpec): Style3 {
         ? { t: "straw", color: c.hatColor ?? "#E8C674", band: accent }
         : c.hat === "tricorn"
         ? { t: "tricorn", color: c.hatColor ?? "#22306B", trim: accent }
-        : c.hat === "bandana"
+        : c.hat === "bandana" || isKrama
         ? undefined
         : null,
   };
 
   if (c.shirtStyle === "plain") {
     style.clothes = [{ t: "plain", color: c.shirt }];
+  } else if (c.shirtStyle === "polka") {
+    style.clothes = [{ t: "polka", color: c.shirt, dotColor: c.accent ?? "#FFF6E2" }];
   } else if (c.shirtStyle === "jacket") {
     style.clothes = [
       { t: "plain", color: c.shirt },

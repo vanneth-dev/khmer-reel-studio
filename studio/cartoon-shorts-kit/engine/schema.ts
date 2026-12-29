@@ -1,9 +1,16 @@
 import type { StudioTimings } from "../kit/khmer_captions";
 
-export type WorldKind = "office" | "cafe" | "park" | "deck" | "stage";
-export type TimeOfDay = "afternoon" | "dawn" | "night";
-export type HatKind = "none" | "bandana" | "straw" | "tricorn";
-export type ShirtStyle = "plain" | "striped" | "jacket";
+export type WorldKind =
+  | "office"
+  | "cafe"
+  | "park"
+  | "deck"
+  | "stage"
+  | "cambodia_village"
+  | "cambodia_night_market";
+export type TimeOfDay = "afternoon" | "dawn" | "golden_hour" | "night";
+export type HatKind = "none" | "bandana" | "krama" | "straw" | "tricorn";
+export type ShirtStyle = "plain" | "striped" | "polka" | "jacket";
 export type PoseKind =
   | "idle"
   | "talk"
@@ -43,7 +50,14 @@ export type PropKind =
   | "table"
   | "chair"
   | "tree"
-  | "lamp";
+  | "lamp"
+  | "stilt_house"
+  | "sugar_palm"
+  | "ox_cart"
+  | "lotus_pond"
+  | "market_stall"
+  | "lantern_string"
+  | "remork";
 
 export interface CastSpec {
   id: string;
@@ -101,6 +115,8 @@ export interface SceneSpec {
 
 export interface CartoonStoryboard {
   title?: string;
+  badge?: string;
+  badgeColor?: string;
   aspect?: "9:16" | "16:9";
   fps?: number;
   world?: WorldKind;
