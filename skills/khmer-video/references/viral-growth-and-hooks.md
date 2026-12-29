@@ -66,7 +66,7 @@ Run this final pass on every **hook, spoken script, and `output/post.txt` captio
 - **Cut AI Clichés & Sales Fluff:** Strip robotic English/translated patterns (`"game-changer"`, `"unlock"`, `"delve"`, `"in today's fast-paced world"`, `"empowers you to"`, `"thrilled to unveil"`, `"Not X, but Y"` framing). Say what it actually does, not how "exciting" or "revolutionary" it is.
 - **Cut Stiff Textbook Khmer:** Replace `ដូច្នេះ`, `ប៉ុន្តែ`, `ពីព្រោះ`, `មិនមាន`, `យ៉ាងម៉េច` with natural Phnom Penh spoken Khmer (`អ៊ីចឹង`, `តែ`, `ព្រោះ`, `អត់មាន`, `ម៉េច`, `ហ្មង`, `តើ`, `ណា`) per [khmer-voice-and-script.md](khmer-voice-and-script.md).
 - **Lead With the Real Story/Result:** Cut throat-clearing intros (`"សួស្តីបងៗ ថ្ងៃនេះខ្ញុំចង់មកចែករំលែក..."`) and start directly on Beat 1 (the Hook).
-- **One Clear Voice:** Every line should sound like Vanneth (`បង`, warm Phnom Penh senior developer chatting over coffee), never like a corporate press release or AI narrator.
+- **One Clear Voice:** Every line should sound like a warm older-brother (`បង`) Phnom Penh creator chatting over coffee, never like a corporate press release or AI narrator.
 
 ---
 
