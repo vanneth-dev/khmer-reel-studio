@@ -27,12 +27,24 @@ HyperFrames captures a **paused, seekable timeline frame by frame** in headless 
    - Respect reconciled safe zones: `9:16` (`x: 72..930`, `y: 220..1560`), `16:9` (`60px` outer margin, bottom overlays clear of `y = H - 72`), `1:1` (`72px` margin).
 5. **Output Formats:** Render `1920×1080` (`16:9`) or `1080×1920` (`9:16`) at `30 fps` H.264 MP4 (`+faststart`), or export **transparent alpha WebM/MOV** overlays to composite over AI/camera footage in FFmpeg.
 
-### Quick HyperFrames Workflow
+### Quick HyperFrames Workflow (Free 4-Step Motion Graphics Pipeline)
 
-1. Lock narration (`assets/audio/voice.wav`) and `timings.json` via `align_captions.py` + `verify_sync.py`.
-2. Reuse an existing registry block (`npx hyperframes` catalog: kinetic titles, stat counters, code diffs, charts, callout cards) before hand-coding from scratch.
-3. Wire scene/callout triggers directly to `timings.json` timestamps (`Say A → Animate A`).
-4. Preview locally, render MP4/overlay, mux mastered audio (`-16 LUFS`, `<= -1.0 dBTP`), and run `qa_video.py`.
+1. **Lock Audio & Captions (`FFmpeg` + `align_captions.py` / Whisper):** Generate native Phnom Penh `Charon` `km-KH` voiceover (`assets/audio/voice.wav`, `-16 LUFS`) and lock exact timestamps in `timings.json` via `align_captions.py` + `verify_sync.py` (never use HyperFrames' generic free voices for Khmer narration).
+2. **Optional Reference-Reel Style Cloning (`assets/style_dna.json`):** Drop 1–3 viral reference reels into `assets/refs/`, inspect their frames, and extract a `style_dna.json` locking:
+   - **Pacing:** average beat/cut interval (`1.5–2.0s` for `9:16` Shorts).
+   - **Captions:** style (`highlight-box`, `karaoke-pill`, or `kinetic-pop`), box/accent color, and vertical safe zone (`y: 1320–1480`).
+   - **Palette & Motion Vocabulary:** dark radial stage, glow ring colors, 3D-tilt UI cards, icon pop/burst transitions, and SFX cues.
+3. **Scaffold & Customize (`scripts/render_hyperframes.py`):**
+   ```sh
+   python3 "$SKILL/scripts/render_hyperframes.py" --project . --aspect 9:16 --scaffold
+   ```
+   Reuse `npx hyperframes` registry blocks (kinetic titles, stat counters, code diffs, glossy UI cards, glowing rings, step stairs) inside `hyperframes/index.html` and lock every beat to `timings.json` (`Say A → Animate A`).
+4. **Render, Mux & QA:**
+   ```sh
+   python3 "$SKILL/scripts/render_hyperframes.py" --project . --aspect 9:16 --audio assets/audio/voice.wav --out output/video.mp4
+   python3 "$SKILL/scripts/qa_video.py" --video output/video.mp4 --audio assets/audio/voice.wav --timings timings.json --srt output/captions.srt
+   ```
+   > **macOS Sandbox Note:** Because headless Chromium is blocked by macOS Seatbelt inside agent sandboxes (`MachPortRendezvousServer`), run `render_hyperframes.py` in the **Cloud VM** or directly in your local Mac terminal.
 
 ---
 

@@ -46,7 +46,7 @@ Keep context lean by loading only the reference modules needed for the current t
 ## 2. Smart Model Routing & Hard Guardrails
 
 1. **Choose the Right Tier:**
-   - **Tier 0 (Zero-Video-API Local, `~$0.00–$0.05`):** Coding tutorials, UI/UX comparisons, 2D Stickman/Vector comedy, Pixar keyframes (`render_pixar.m`), **HyperFrames** (default for fast HTML/CSS/SVG motion graphics, charts, code diffs, transparent overlays), **Remotion** (React cartoon rigs & animated 3D maps), or Cocoa renders.
+   - **Tier 0 (Zero-Video-API Local, `~$0.00–$0.05`):** Coding tutorials, UI/UX comparisons, 2D Stickman/Vector comedy, Pixar keyframes (`render_pixar.m`), **HyperFrames** (`scripts/render_hyperframes.py` + optional Reference-Reel Style Cloning `assets/style_dna.json` — default for fast HTML/CSS/SVG/GSAP motion graphics, glossy dark-glow UI cards, charts, code diffs, transparent overlays), **Remotion** (React cartoon rigs & animated 3D maps), or Cocoa renders.
    - **Tier 1 (Budget Hybrid, `~$0.40–$1.50`):** 4–6s AI hook (**Veo 3.1 Lite**, **Gemini Omni 1.2 Flash**, **LTX-2.5 hosted**, or **Pika 2.5**) spliced into local 2D/UI scenes.
    - **Tier 2 (Pro Multi-Shot, `~$3.50–$8.00`):** FLUX.2 `[pro]` 8-ref lock → **MiniMax H3 (2K)**, **Wan 2.7/3.0**, or **Veo 3.1 Fast** + **Hedra Character-3** / **Kling LipSync** + **Lyria 3** / **Stable Audio 3**.
    - **Tier 3 (Flagship 4K, `~$12–$35+`):** **Kling 4.0 (4K HDR)**, **Seedance 2.6 (4K, 50 refs)**, **Runway Gen-4.5 + Aleph 2.0**, or **Luma Ray 3.2**.
