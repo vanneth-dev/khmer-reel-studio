@@ -80,6 +80,7 @@ Keep context lean by loading only the reference modules needed for the current t
 
 ### Step 1 — Spoken Khmer Script, 8-Beat Retention & Humanizer Pass
 - Check `$STUDIO/studio/analytics/my-winning-hooks.md` (if present), structure scripts with the **8-Beat Viral Formula** (`Hook → Promise → Value 1 → Open Loop 1 → Value 2 → Open Loop 2 → Value 3 → Single CTA`; never ask before giving), and draft 3-part hooks (**What to say**, **What to show**, **Text on screen**) per [viral-growth-and-hooks.md](references/viral-growth-and-hooks.md).
+- **Optional TranslateKH Base Translation:** When starting from English research/scripts or generating bilingual `.srt` files and `TRANSLATEKH_USER`/`TRANSLATEKH_PASS` are configured in `.env`, run `python3 "$SKILL/scripts/translate_kh.py" --file <in.txt> --out <out.txt>` (or `--srt <in.srt> --out <out.srt>`) first, then run the Humanizer Pass below.
 - Run the **Humanizer Pass** before TTS: strip AI clichés and stiff textbook Khmer (`ដូច្នេះ`/`ប៉ុន្តែ`/`ពីព្រោះ`) into natural Phnom Penh spoken Khmer (`អ៊ីចឹង`, `តែ`, `ព្រោះ`, `អត់`, `ម៉េច`, `ហ្មង`).
 - Normalize spoken TTS text in `assets/script.txt` (expanded acronyms, spelled-out numbers) while keeping clean display text for captions. Lock Character Bible + Hero Keyframe (`assets/thumb_bg.jpg`).
 
