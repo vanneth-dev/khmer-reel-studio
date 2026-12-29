@@ -123,7 +123,7 @@ jobs:
         working-directory: desktop
         shell: bash
         run: |
-          export PATH="$HOME/go/bin:$PATH"
+          export PATH="$(go env GOPATH)/bin:$HOME/go/bin:$PATH"
           wails build -skipbindings -clean -s -platform "${{ matrix.platform }}" -ldflags "-s -w -X khmer-reel-studio/go/internal/updater.Version=${{ steps.ver.outputs.TAG }}"
 
       - name: Package macOS Bundle
@@ -161,12 +161,15 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: khmer-reel-studio-*
           path: dist
           merge-multiple: true
 
       - name: Generate SHA-256 Checksums
         working-directory: dist
-        run: sha256sum * > checksums.txt
+        run: |
+          ls -la
+          sha256sum khmer-reel-studio-* > checksums.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
