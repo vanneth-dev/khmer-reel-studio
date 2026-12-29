@@ -33,7 +33,7 @@ def run_cmd(cmd: list[str], cwd: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Render 2D-Card-in-3D-World short via Remotion + Three.js engine."
+        description="Render 2D-Card-in-3D-World short via Remotion + Three.js engine (with native25d articulated fallback)."
     )
     parser.add_argument("--storyboard", required=True, help="Path to storyboard.json")
     parser.add_argument("--timings", help="Path to timings.json (captions + lip-sync)")
@@ -46,7 +46,43 @@ def main() -> None:
     parser.add_argument("--gl", default="angle", choices=["angle", "swangle"], help="WebGL backend")
     parser.add_argument("--concurrency", type=int, default=2, help="Remotion render concurrency")
     parser.add_argument("--crf", type=int, default=16, help="H.264 CRF quality")
+    parser.add_argument(
+        "--engine",
+        default="auto",
+        choices=["auto", "remotion", "native25d"],
+        help="Animation backend: auto (Remotion 3D -> native25d articulated fallback if Chromium is sandbox-blocked), remotion, or native25d.",
+    )
     args = parser.parse_args()
+
+    def run_native_25d() -> None:
+        native_script = Path(__file__).resolve().parent / "render_folktale_25d.py"
+        if not native_script.exists():
+            raise FileNotFoundError(f"Native 2.5D animator not found: {native_script}")
+        ncmd = [
+            sys.executable,
+            str(native_script),
+            "--storyboard",
+            str(Path(args.storyboard).resolve()),
+            "--out",
+            str(Path(args.out).resolve()),
+            "--crf",
+            str(args.crf),
+        ]
+        if args.timings:
+            ncmd.extend(["--timings", str(Path(args.timings).resolve())])
+        if args.audio:
+            ncmd.extend(["--audio", str(Path(args.audio).resolve())])
+        if args.still is not None:
+            ncmd.extend(["--still", str(args.still)])
+        if args.draft:
+            ncmd.append("--draft")
+        if args.no_captions:
+            ncmd.append("--no-captions")
+        run_cmd(ncmd, Path(__file__).resolve().parent)
+
+    if args.engine == "native25d":
+        run_native_25d()
+        return
 
     kit_dir = find_kit_dir()
     sb_path = Path(args.storyboard).resolve()
@@ -64,6 +100,20 @@ def main() -> None:
         "captions": not args.no_captions,
         "skeleton": args.skeleton,
     }
+
+    def run_remotion_or_fallback(cmd: list[str]) -> bool:
+        proc = subprocess.run(cmd, cwd=str(kit_dir))
+        if proc.returncode == 0:
+            return True
+        if args.engine == "auto":
+            print(
+                "[render_cartoon3d] Remotion Chromium exited non-zero (likely sandboxed). "
+                "Switching automatically to native25d articulated 2.5D character animator (real walk, lip-sync, gestures)...",
+                file=sys.stderr,
+            )
+            run_native_25d()
+            return False
+        sys.exit(proc.returncode)
 
     with tempfile.TemporaryDirectory(prefix="cartoon3d_") as tmp:
         tmp_dir = Path(tmp)
@@ -85,8 +135,8 @@ def main() -> None:
             ]
             if args.draft:
                 cmd.append("--scale=0.5")
-            run_cmd(cmd, kit_dir)
-            print(f"Rendered still: {out_path}")
+            if run_remotion_or_fallback(cmd):
+                print(f"Rendered still: {out_path}")
             return
 
         raw_mp4 = tmp_dir / "video_silent.mp4" if args.audio else out_path
@@ -106,7 +156,8 @@ def main() -> None:
         ]
         if args.draft:
             cmd.append("--scale=0.5")
-        run_cmd(cmd, kit_dir)
+        if not run_remotion_or_fallback(cmd):
+            return
 
         if args.audio:
             audio_path = Path(args.audio).resolve()

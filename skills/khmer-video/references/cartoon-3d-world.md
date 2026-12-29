@@ -148,7 +148,10 @@ To give your village shorts crisp comedic pacing:
 
 ## 4. Commands (AUTO-RUN: Fast Preview → Full Render → QA)
 
-> **MANDATORY AUTO-RUN:** When local shell tools are available, **run these commands yourself end-to-end** (`render_cartoon3d.py` → `qa_video.py` → inspect frames). NEVER stop after writing `storyboard.json` and ask the user to run the render command in their terminal.
+> **MANDATORY REAL-ANIMATION & AUTO-RUN GATE:**
+> - **NEVER** fall back to static Ken Burns pan/zoom on still images for `Style R9` / `2D Card-in-3D World`! Characters MUST visibly animate at 30 fps (walking stride legs, articulated gesturing arms, eye blinking, expression swaps, audio-driven Khmer lip-sync, swaying sugar palms, moving remork, fireflies).
+> - `render_cartoon3d.py --engine auto` runs **Remotion + Three.js** first and automatically falls back to **`render_folktale_25d.py` (`--engine native25d`)** — a zero-Chromium articulated 2.5D puppet animator using the exact same `storyboard.json` + `timings.json` + `voice.wav` — whenever Chromium is blocked by a macOS/Linux sandbox.
+> - When local shell tools are available, **run these commands yourself end-to-end** (`render_cartoon3d.py` → `qa_video.py` → inspect frames). NEVER stop after writing `storyboard.json` and ask the user to run the render command in their terminal.
 
 1. **Pre-render Khmer voice + alignment** (Steps 1–3 in `SKILL.md` → `assets/audio/voice.wav` + `timings.json`).
 2. **Fast single-frame preview (`--still` + `--draft`):**
