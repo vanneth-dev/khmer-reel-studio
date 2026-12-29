@@ -150,7 +150,7 @@ const AUTO_GEN_STYLES = [
   { id: "coding-tutorial", label: "#4 Coding / UI-UX / AI News" },
   { id: "chibi-story", label: "#7 Chibi Story 2D" },
   { id: "cartoon-3d-world", label: "#9 2D Card-in-3D World" },
-  { id: "cambodia-folktale-25d", label: "#9b Cambodian Folktale 2.5D (រឿងនិទាន)" },
+  { id: "cambodia-folktale-25d", label: "#9b Khmer 2.5D Tales (ភូមិសប្បាយ)" },
 ];
 
 function formatICT(iso?: string): string {

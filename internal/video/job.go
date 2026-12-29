@@ -751,7 +751,7 @@ func buildFullVideoPrompt(req VideoGenRequest, projectDir string, hasVoiceover b
 	}
 	b.WriteString(fmt.Sprintf("Video Format: %s @ 30fps (Fast Reels Mode, --concurrency=6) | Target Length: %s | Visual Style: %s | Visual Kit: %s\n", format, dur, style, theme))
 	if strings.EqualFold(strings.TrimSpace(style), "cambodia-folktale-25d") {
-		b.WriteString("Use skills/khmer-video/references/cartoon-3d-world.md with the Cambodian Folktale 2.5D preset: world=\"cambodia_village\" (or \"cambodia_night_market\"), timeOfDay=\"golden_hour\", badge=\"រឿងនិទាន\", badgeColor=\"#F97316\", polka/krama cast styling, and Cambodian 3D props (stilt_house, sugar_palm, ox_cart, lotus_pond, remork, market_stall, lantern_string).\n")
+		b.WriteString("Use skills/khmer-video/references/cartoon-3d-world.md with the original Khmer 2.5D Tales preset: world=\"cambodia_village\" (or \"cambodia_night_market\"), timeOfDay=\"golden_hour\", badge=\"ភូមិសប្បាយ\", badgeColor=\"#0F766E\", original cast (e.g. po_sok in royal-blue jacket + teal krama, a_mao in ochre polka shirt + straw hat — never copy other channels' names or orange badge), and Cambodian 3D props (stilt_house, sugar_palm, ox_cart, lotus_pond, remork, market_stall, lantern_string).\n")
 	}
 	b.WriteString("Keep folder structure spotless: final deliverables ONLY inside output/ (.mp4, thumbnail.png, captions.srt, post.txt), source code in src/ (components/ + scenes/), static media in public/, Go helpers in scripts/, delete temp previews after verifying.\n")
 	return b.String()

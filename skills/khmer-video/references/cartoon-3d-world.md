@@ -2,7 +2,7 @@
 
 Build vertical `9:16` (`1080×1920`) or horizontal `16:9` (`1920×1080`) `30 fps` story videos with **flat 2D card characters** (3D IK skeleton, planted feet, cylinder-wrapped clothes, light-following face shade, Khmer vowel lip-sync) inside a **painted 3D world** (Three.js + Remotion), controlled from a single clean **`storyboard.json`** inside `$STUDIO/studio/projects/<topic-slug>/`.
 
-Supports both **tech/office skits** and the **Cambodian Folktale 2.5D ("Cardboard-in-3D")** style (`រឿងនិទាន`): red laterite dirt road, golden-hour rice fields, sugar palms (`ដើមត្នោត`), wooden stilt houses (`ផ្ទះខ្មែរ`), lotus pond, ox-cart, Siem Reap riverside night market (`ផ្សាររាត្រី`), polka-dot shirts, krama headscarves, and the top-left rounded orange series pill badge.
+Supports both **tech/office skits** and the original **Khmer 2.5D Tales (`ភូមិសប្បាយ`)** style: red laterite dirt road, golden-hour rice fields, sugar palms (`ដើមត្នោត`), wooden stilt houses (`ផ្ទះខ្មែរ`), lotus pond, ox-cart, Siem Reap riverside night market (`ផ្សាររាត្រី`), original character outfits (royal-blue jacket, polka-dot shirts, teal/gold krama), and the signature deep-teal & gold top-left series badge.
 
 > **Engine:** `skills/khmer-video/scripts/render_cartoon3d.py` → `$STUDIO/studio/cartoon-shorts-kit/engine/` (built on MIT-licensed `WinkLore/cartoon-shorts-kit`).
 
@@ -61,30 +61,31 @@ studio/projects/<topic-slug>/
 }
 ```
 
-### B. Cambodian Folktale 2.5D (`រឿងនិទាន`) Preset — Copy-Ready Recipe
+### B. Khmer 2.5D Tales (`ភូមិសប្បាយ`) Preset — Original Signature Recipe
 ```json
 {
-  "title": "អ្នកណាក៏ថា ជិតហ្នឹង",
-  "badge": "រឿងនិទាន",
-  "badgeColor": "#F97316",
+  "title": "អាម៉ៅជិះរ៉ឺម៉ក់ទៅផ្សាររាត្រី ភ្លេចកាបូបលុយនៅផ្ទះ",
+  "badge": "ភូមិសប្បាយ",
+  "badgeColor": "#0F766E",
   "aspect": "9:16",
   "fps": 30,
   "world": "cambodia_village",
   "timeOfDay": "golden_hour",
   "cast": [
     {
-      "id": "po_hong",
-      "shirt": "#2E7D32",
-      "shirtStyle": "polka",
-      "accent": "#FFF6E2",
+      "id": "po_sok",
+      "shirt": "#1D4ED8",
+      "shirtStyle": "jacket",
+      "accent": "#F59E0B",
       "hat": "krama",
-      "hatColor": "#C62828",
+      "hatColor": "#0F766E",
       "mustache": true
     },
     {
-      "id": "villager",
-      "shirt": "#1E88E5",
-      "shirtStyle": "plain",
+      "id": "a_mao",
+      "shirt": "#D97706",
+      "shirtStyle": "polka",
+      "accent": "#FEF3C7",
       "hat": "straw",
       "hatColor": "#E8C674",
       "hairColor": "#241E1C"
@@ -92,38 +93,38 @@ studio/projects/<topic-slug>/
   ],
   "props": [
     { "type": "ox_cart", "pos": [3.2, -3.8], "rotY": -0.55, "scale": 0.9 },
-    { "type": "remork", "pos": [-3.1, -6.4], "rotY": 0.45, "color": "#1F6FEB" }
+    { "type": "remork", "pos": [-3.1, -6.4], "rotY": 0.45, "color": "#0F766E" }
   ],
   "scenes": [
     {
-      "id": "village_ask",
+      "id": "village_chat",
       "startSec": 0.0,
       "endSec": 4.2,
       "camera": { "preset": "push_in", "focus": [0, 0] },
       "characters": [
-        { "id": "po_hong", "pos": [-0.7, 0.4], "endPos": [-0.25, 0.2], "pose": "talk", "expression": "worried", "talking": true },
-        { "id": "villager", "pos": [0.75, 0.2], "pose": "point", "expression": "smug" }
+        { "id": "po_sok", "pos": [-0.7, 0.4], "endPos": [-0.25, 0.2], "pose": "talk", "expression": "smug", "talking": true },
+        { "id": "a_mao", "pos": [0.75, 0.2], "pose": "point", "expression": "smile" }
       ]
     },
     {
-      "id": "night_market_arrive",
+      "id": "night_market_twist",
       "startSec": 4.2,
       "endSec": 8.0,
       "timeOfDay": "night",
       "camera": { "preset": "wide", "focus": [0, -1] },
       "characters": [
-        { "id": "po_hong", "pos": [0, 0.3], "pose": "panic", "expression": "shocked", "talking": true }
+        { "id": "a_mao", "pos": [0, 0.3], "pose": "panic", "expression": "shocked", "talking": true }
       ]
     }
   ]
 }
 ```
-> **Note:** Both `cambodia_village` and `cambodia_night_market` automatically include framing backdrop props (sugar palms, stilt houses, lotus pond / riverside stalls, glowing overhead lantern strings). Use `props` only for extra foreground storytelling props like `ox_cart` or `remork`.
+> **Note:** Both `cambodia_village` and `cambodia_night_market` automatically include framing backdrop props (sugar palms, stilt houses, lotus pond / riverside stalls, glowing overhead lantern strings). Use `props` only for extra foreground storytelling props like `ox_cart` or `remork`. Keep your channel identity original with your own recurring cast (`po_sok`, `a_mao`) and deep-teal/gold `"ភូមិសប្បាយ"` badge.
 
 ### Supported Controls
 | Field | Options |
 | --- | --- |
-| `badge` / `badgeColor` | Optional top-left pill label rendered in `Kantumruy Pro` (e.g., `"រឿងនិទាន"`, default `"#F97316"`) |
+| `badge` / `badgeColor` | Optional top-left rounded-card badge rendered in `Kantumruy Pro` with a gold border (e.g., `"ភូមិសប្បាយ"`, default `"#0F766E"`) |
 | `world` | `"office"`, `"cafe"`, `"park"`, `"deck"`, `"stage"`, `"cambodia_village"`, `"cambodia_night_market"` |
 | `timeOfDay` | `"afternoon"`, `"dawn"`, `"golden_hour"`, `"night"` (can also override per scene) |
 | `cast[].shirtStyle` | `"plain"`, `"striped"`, `"polka"`, `"jacket"` (`accent` sets polka dot color) |
@@ -138,8 +139,8 @@ studio/projects/<topic-slug>/
 ---
 
 ## 3. Multi-Voice Khmer Comedy Dialogue & SFX Workflow
-To match the pacing of viral Cambodian folktale shorts:
-1. **Dialogue split:** Write short, punchy back-and-forth lines (`1–2` sentences per beat) with distinct speaker roles (e.g., narrator, Po Hong, villager). Keep comedic pauses (`0.25–0.45 s`) between setup and punchline.
+To give your village shorts crisp comedic pacing:
+1. **Dialogue split:** Write short, punchy back-and-forth lines (`1–2` sentences per beat) with distinct speaker roles (e.g., narrator, Po Som, Bong Dara, Ming Nary). Keep comedic pauses (`0.25–0.45 s`) between setup and punchline.
 2. **TTS synthesis:** Generate each role separately with distinct pitch/voice settings via the studio TTS pipeline (`voice.wav`), concatenate with subtle room-tone gaps, and align to `timings.json` so `talking: true` snaps accurately to each speaker's active lines.
 3. **SFX & Ambience layering:** Mix light rural ambience (crickets/birds at dusk for `cambodia_village`, soft crowd hum for `cambodia_night_market`) at `-26 dB` to `-22 dB`, and punctuate reactions (`panic`, `shocked`, `smug`) with crisp pop/whoosh/boing cues aligned to scene cuts.
 
