@@ -20,10 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             platform: darwin/arm64
             artifact: khmer-reel-studio-darwin-arm64.zip
-          - os: macos-14
+          - os: macos-15
             platform: darwin/amd64
             artifact: khmer-reel-studio-darwin-amd64.zip
           - os: windows-latest
