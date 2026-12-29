@@ -113,6 +113,7 @@ type AutomationConfig struct {
 	NewsVoiceEnabled      bool     `json:"newsVoiceEnabled"`
 	NewsVoice             string   `json:"newsVoice"`
 	NewsVoiceStyle        string   `json:"newsVoiceStyle"`
+	NewsVoiceFormat       string   `json:"newsVoiceFormat"`
 	UpdatedAt             string   `json:"updatedAt"`
 }
 
@@ -297,6 +298,7 @@ VALUES (1, 'one_per_day', 0, 1, 'Asia/Phnom_Penh', '["19:30"]', '', '[]', %s);
 		"ALTER TABLE automation_config ADD COLUMN news_voice_enabled INTEGER NOT NULL DEFAULT 0;",
 		"ALTER TABLE automation_config ADD COLUMN news_voice TEXT NOT NULL DEFAULT '';",
 		"ALTER TABLE automation_config ADD COLUMN news_voice_style TEXT NOT NULL DEFAULT '';",
+		"ALTER TABLE automation_config ADD COLUMN news_voice_format TEXT NOT NULL DEFAULT 'ogg';",
 	}
 	for _, m := range migrations {
 		_ = db.execSQL(m)
@@ -794,6 +796,7 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		NewsActiveStartHour:   7,
 		NewsActiveEndHour:     22,
 		NewsMaxPerDay:         4,
+		NewsVoiceFormat:       "ogg",
 	}
 	if db == nil || !db.ready {
 		return def, nil
@@ -819,6 +822,7 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		       news_voice_enabled AS newsVoiceEnabledInt,
 		       news_voice AS newsVoice,
 		       news_voice_style AS newsVoiceStyle,
+		       news_voice_format AS newsVoiceFormat,
 		       updated_at AS updatedAt
 		FROM automation_config WHERE id = 1 LIMIT 1;
 	`)
@@ -850,6 +854,7 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		NewsVoiceEnabledInt     int    `json:"newsVoiceEnabledInt"`
 		NewsVoice               string `json:"newsVoice"`
 		NewsVoiceStyle          string `json:"newsVoiceStyle"`
+		NewsVoiceFormat         string `json:"newsVoiceFormat"`
 		UpdatedAt               string `json:"updatedAt"`
 	}
 	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) == 0 {
@@ -896,6 +901,11 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 	if r.NewsMaxPerDay <= 0 {
 		r.NewsMaxPerDay = 4
 	}
+	if f := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.NewsVoiceFormat), ".")); f != "ogg" && f != "mp3" && f != "wav" {
+		r.NewsVoiceFormat = "ogg"
+	} else {
+		r.NewsVoiceFormat = f
+	}
 	return AutomationConfig{
 		Preset:                r.Preset,
 		Enabled:               r.EnabledInt != 0,
@@ -921,6 +931,7 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		NewsVoiceEnabled:      r.NewsVoiceEnabledInt != 0,
 		NewsVoice:             r.NewsVoice,
 		NewsVoiceStyle:        r.NewsVoiceStyle,
+		NewsVoiceFormat:       r.NewsVoiceFormat,
 		UpdatedAt:             r.UpdatedAt,
 	}, nil
 }
@@ -969,6 +980,12 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 	if cfg.NewsMaxPerDay <= 0 {
 		cfg.NewsMaxPerDay = 4
 	}
+	switch strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cfg.NewsVoiceFormat), ".")) {
+	case "mp3", "wav":
+		cfg.NewsVoiceFormat = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cfg.NewsVoiceFormat), "."))
+	default:
+		cfg.NewsVoiceFormat = "ogg"
+	}
 	timesJSON, _ := json.Marshal(cfg.Times)
 	destJSON, _ := json.Marshal(cfg.DefaultDestinationIDs)
 	enInt, reqInt, autoGenInt, schedAfterInt, newsEnInt, newsWebInt, newsVoiceInt := 0, 0, 0, 0, 0, 0, 0
@@ -997,12 +1014,12 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 INSERT OR REPLACE INTO automation_config
 (id, preset, enabled, require_approval, timezone, times_json, default_group_id, default_destination_ids_json,
  auto_gen_enabled, auto_gen_niche, auto_gen_style, auto_gen_format, auto_gen_duration, auto_gen_daily_target, auto_gen_schedule_after,
- news_research_enabled, news_research_topics, news_use_gemini_web, news_interval_minutes, news_active_start_hour, news_active_end_hour, news_max_per_day, news_voice_enabled, news_voice, news_voice_style, updated_at)
-VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %d, %d, %d, %d, %d, %s, %s, %s);
+ news_research_enabled, news_research_topics, news_use_gemini_web, news_interval_minutes, news_active_start_hour, news_active_end_hour, news_max_per_day, news_voice_enabled, news_voice, news_voice_style, news_voice_format, updated_at)
+VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %d, %d, %d, %d, %d, %s, %s, %s, %s);
 `,
 		sqlQuote(cfg.Preset), enInt, reqInt, sqlQuote(cfg.Timezone), sqlQuote(string(timesJSON)), sqlQuote(cfg.DefaultGroupID), sqlQuote(string(destJSON)),
 		autoGenInt, sqlQuote(cfg.AutoGenNiche), sqlQuote(cfg.AutoGenStyle), sqlQuote(cfg.AutoGenFormat), sqlQuote(cfg.AutoGenDuration), cfg.AutoGenDailyTarget, schedAfterInt,
-		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, cfg.NewsIntervalMinutes, cfg.NewsActiveStartHour, cfg.NewsActiveEndHour, cfg.NewsMaxPerDay, newsVoiceInt, sqlQuote(cfg.NewsVoice), sqlQuote(cfg.NewsVoiceStyle), sqlQuote(now),
+		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, cfg.NewsIntervalMinutes, cfg.NewsActiveStartHour, cfg.NewsActiveEndHour, cfg.NewsMaxPerDay, newsVoiceInt, sqlQuote(cfg.NewsVoice), sqlQuote(cfg.NewsVoiceStyle), sqlQuote(cfg.NewsVoiceFormat), sqlQuote(now),
 	)
 	return db.execSQL(q)
 }

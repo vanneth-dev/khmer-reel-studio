@@ -291,6 +291,7 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		VoiceAudioPath string   `json:"voiceAudioPath,omitempty"`
 		Voice          string   `json:"voice,omitempty"`
 		VoiceStyle     string   `json:"voiceStyle,omitempty"`
+		VoiceFormat    string   `json:"voiceFormat,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
@@ -347,7 +348,7 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 	voiceAudioPath := strings.TrimSpace(req.VoiceAudioPath)
 	voiceAudioURL := ""
 	if req.IncludeVoice && voiceAudioPath == "" && h.tts != nil {
-		if aPath, aURL, _, vErr := h.tts.SynthesizeNewsAudio(r.Context(), postText, req.Voice, req.VoiceStyle); vErr == nil {
+		if aPath, aURL, _, vErr := h.tts.SynthesizeNewsAudio(r.Context(), postText, req.Voice, req.VoiceStyle, req.VoiceFormat); vErr == nil {
 			voiceAudioPath = aPath
 			voiceAudioURL = aURL
 		} else {
@@ -511,7 +512,20 @@ func (h *Handler) publishFacebookTextFeed(ctx context.Context, d db.SocialDestin
 		}
 	}
 
-	// Pro News Post: attach a crisp 1200x630 fitted cover image from the article's og:image / twitter:image
+	// Always generate a fresh editorial cover image via Gemini Web Auth first so Facebook posts always have a crisp 1200x630 cover photo.
+	if h.geminiAuth != nil {
+		if aiCover, genErr := h.generateFacebookNewsCoverWithGemini(ctx, message); genErr == nil && len(aiCover) > 0 {
+			if res, photoErr := h.publishFacebookPhotoBytes(ctx, graphVer, pageID, token, message, aiCover); photoErr == nil {
+				return res, nil
+			} else {
+				log.Printf("[Facebook News] Gemini Auth cover upload failed (%v), falling back to article og:image...", photoErr)
+			}
+		} else if genErr != nil {
+			log.Printf("[Facebook News] Gemini Auth image generation skipped/failed (%v), falling back to article og:image...", genErr)
+		}
+	}
+
+	// Fallback 1: attach a crisp 1200x630 fitted cover image from the article's og:image / twitter:image
 	if strings.HasPrefix(cleanLink, "http") {
 		meta := fetchNewsLinkMeta(ctx, cleanLink)
 		if meta.Image != "" {
@@ -897,7 +911,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 
 	autoVoicePath := ""
 	if cfg.NewsVoiceEnabled && h.tts != nil {
-		if aPath, _, _, vErr := h.tts.SynthesizeNewsAudio(ctx, postText, cfg.NewsVoice, cfg.NewsVoiceStyle); vErr == nil {
+		if aPath, _, _, vErr := h.tts.SynthesizeNewsAudio(ctx, postText, cfg.NewsVoice, cfg.NewsVoiceStyle, cfg.NewsVoiceFormat); vErr == nil {
 			autoVoicePath = aPath
 		} else {
 			log.Printf("[Auto-News Worker] Voice TTS skipped: %v", vErr)

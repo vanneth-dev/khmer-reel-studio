@@ -176,6 +176,58 @@ func fitImageCoverJPEG(rawBytes []byte, dstW, dstH int) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+func buildFacebookNewsCoverPrompt(message string) string {
+	cleaned := strings.TrimSpace(message)
+	lines := strings.Split(cleaned, "\n")
+	var summaryLines []string
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		if strings.HasPrefix(ln, "🔗") || strings.HasPrefix(ln, "🗓") || strings.HasPrefix(ln, "#") || strings.HasPrefix(ln, "http") {
+			continue
+		}
+		summaryLines = append(summaryLines, ln)
+		if len(summaryLines) >= 3 {
+			break
+		}
+	}
+	summary := strings.Join(summaryLines, " ")
+	if runes := []rune(summary); len(runes) > 360 {
+		summary = string(runes[:360])
+	}
+	if summary == "" {
+		summary = "Breaking technology, AI, software engineering, and cybersecurity update"
+	}
+	return fmt.Sprintf(`Generate a single clean, high-resolution 16:9 editorial tech-news cover illustration for this story:
+%s
+
+Visual style: Modern tech newsroom / sleek futuristic editorial illustration, rich deep-navy and electric-indigo/cyan lighting, crisp focal subject clearly representing the story, cinematic depth of field, high contrast suitable for a 1200x630 Facebook news post cover.
+STRICT RULES: NO text, NO words, NO letters, NO Khmer characters, NO numbers, NO watermarks, NO UI screenshots or logos anywhere in the image.`, summary)
+}
+
+func (h *Handler) generateFacebookNewsCoverWithGemini(ctx context.Context, message string) ([]byte, error) {
+	if h.geminiAuth == nil {
+		return nil, fmt.Errorf("Gemini Web Auth not initialized")
+	}
+	genCtx, cancel := context.WithTimeout(ctx, 95*time.Second)
+	defer cancel()
+
+	prompt := buildFacebookNewsCoverPrompt(message)
+	rawImg, _, _, err := h.geminiAuth.GenerateImageGeminiWeb(genCtx, "", prompt)
+	if err != nil {
+		return nil, err
+	}
+	if len(rawImg) == 0 {
+		return nil, fmt.Errorf("empty image from Gemini Web Auth")
+	}
+	if fitted, fitErr := fitImageCoverJPEG(rawImg, 1200, 630); fitErr == nil && len(fitted) > 0 {
+		return fitted, nil
+	}
+	return rawImg, nil
+}
+
 func downloadFittedNewsCover(ctx context.Context, imageURL string) ([]byte, error) {
 	imageURL = strings.TrimSpace(imageURL)
 	if !strings.HasPrefix(imageURL, "http://") && !strings.HasPrefix(imageURL, "https://") {

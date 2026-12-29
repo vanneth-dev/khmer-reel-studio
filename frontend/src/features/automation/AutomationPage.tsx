@@ -310,20 +310,20 @@ export const AutomationPage: React.FC = () => {
     [destinations],
   );
 
-  const youtubeDestinations = useMemo(
-    () => connectedDestinations.filter((d) => d.platform === "youtube"),
-    [connectedDestinations],
-  );
-
   const facebookDestinations = useMemo(
     () => connectedDestinations.filter((d) => d.platform === "facebook"),
     [connectedDestinations],
   );
 
-  const otherDestinations = useMemo(
+  const telegramDestinations = useMemo(
+    () => connectedDestinations.filter((d) => d.platform === "telegram"),
+    [connectedDestinations],
+  );
+
+  const newsDestinations = useMemo(
     () =>
       connectedDestinations.filter(
-        (d) => d.platform !== "youtube" && d.platform !== "facebook",
+        (d) => d.platform === "facebook" || d.platform === "telegram",
       ),
     [connectedDestinations],
   );
@@ -331,6 +331,14 @@ export const AutomationPage: React.FC = () => {
   const selectedDestSet = useMemo(
     () => new Set(config?.defaultDestinationIds ?? []),
     [config?.defaultDestinationIds],
+  );
+
+  const selectedNewsDestIds = useMemo(
+    () =>
+      newsDestinations
+        .filter((d) => selectedDestSet.has(d.id))
+        .map((d) => d.id),
+    [newsDestinations, selectedDestSet],
   );
 
   const activeGeminiAccount = useMemo(
@@ -436,6 +444,7 @@ export const AutomationPage: React.FC = () => {
       const res = await generateNewsVoice(text, {
         voice: config?.newsVoice || undefined,
         voiceStyle: config?.newsVoiceStyle || undefined,
+        voiceFormat: config?.newsVoiceFormat || "ogg",
       });
       setNewsVoiceUrl(res.audioUrl);
       setNewsVoicePath(res.audioPath);
@@ -484,11 +493,12 @@ export const AutomationPage: React.FC = () => {
         source: activeSource || undefined,
         postText: textToPost,
         sourceUrl: urlToPost,
-        destinationIds: config.defaultDestinationIds ?? [],
+        destinationIds: selectedNewsDestIds,
         includeVoice: Boolean(config.newsVoiceEnabled),
         voiceAudioPath: newsVoicePath || undefined,
         voice: config.newsVoice || undefined,
         voiceStyle: config.newsVoiceStyle || undefined,
+        voiceFormat: config.newsVoiceFormat || "ogg",
       });
       if (res.logId) {
         setNewsDraftLogId(res.logId);
@@ -1063,6 +1073,43 @@ export const AutomationPage: React.FC = () => {
                       </select>
                     </label>
 
+                    <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="font-medium text-[var(--studio-secondary)] khmer-safe">
+                        {t("auto.newsVoiceFormatLabel")}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {([
+                          { id: "ogg", label: ".ogg", hint: "Voice Note (Default)" },
+                          { id: "mp3", label: ".mp3", hint: "Audio" },
+                          { id: "wav", label: ".wav", hint: "Lossless" },
+                        ] as const).map((fmt) => {
+                          const active = (config.newsVoiceFormat || "ogg") === fmt.id;
+                          return (
+                            <label
+                              key={fmt.id}
+                              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] border text-xs cursor-pointer transition-colors ${
+                                active
+                                  ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-semibold"
+                                  : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={active}
+                                onChange={() => {
+                                  setConfig({ ...config, newsVoiceFormat: fmt.id });
+                                  setNewsVoicePath("");
+                                }}
+                                className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)]"
+                              />
+                              <span className="font-mono">{fmt.label}</span>
+                              <span className="text-[11px] opacity-80">{fmt.hint}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <VoicePickerModal
                       open={voicePickerOpen}
                       voices={voiceCatalog}
@@ -1117,19 +1164,19 @@ export const AutomationPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Checkboxes: Post to YouTube Channels & Facebook Pages */}
+                {/* Checkboxes: Post to Facebook Pages & Telegram Channels only */}
                 <div className="space-y-3 pt-4 border-t border-[var(--studio-border)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
                         {t("auto.channelsLabel")} (
-                        {selectedDestSet.size > 0
-                          ? `${selectedDestSet.size} ${t("auto.selectedCount")}`
+                        {selectedNewsDestIds.length > 0
+                          ? `${selectedNewsDestIds.length} ${t("auto.selectedCount")}`
                           : t("auto.allEnabledFallback")}
                         )
                       </div>
                       <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
-                        {t("auto.destCheckHint")}
+                        {t("auto.newsDestCheckHint")}
                       </p>
                     </div>
                     <button
@@ -1141,14 +1188,14 @@ export const AutomationPage: React.FC = () => {
                     </button>
                   </div>
 
-                  {connectedDestinations.length === 0 ? (
+                  {newsDestinations.length === 0 ? (
                     <div className="p-4 rounded-[3px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-surface-subtle)] flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
                           {t("auto.noChannelsTitle")}
                         </div>
                         <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
-                          {t("auto.noChannelsDesc")}
+                          {t("auto.newsLogNoTextDest")}
                         </p>
                       </div>
                       <button
@@ -1162,76 +1209,6 @@ export const AutomationPage: React.FC = () => {
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {/* YouTube Channels Checkboxes */}
-                      <div className="p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
-                            <PlatformIcon platform="youtube" size={14} />
-                            {t("auto.youtubeChannels")} ({youtubeDestinations.length})
-                          </span>
-                          {youtubeDestinations.length > 0 && (
-                            <div className="flex items-center gap-2 text-[11px]">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  togglePlatformDestinations(youtubeDestinations, true)
-                                }
-                                className="text-[var(--studio-primary)] hover:underline"
-                              >
-                                {t("auto.selectAll")}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  togglePlatformDestinations(youtubeDestinations, false)
-                                }
-                                className="text-[var(--studio-muted)] hover:underline"
-                              >
-                                {t("auto.clearAll")}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        {youtubeDestinations.length === 0 ? (
-                          <div className="text-[11px] text-[var(--studio-muted)]">
-                            No YouTube channel connected yet.
-                          </div>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {youtubeDestinations.map((dest) => {
-                              const checked = selectedDestSet.has(dest.id);
-                              return (
-                                <label
-                                  key={dest.id}
-                                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[3px] border cursor-pointer transition-colors ${
-                                    checked
-                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
-                                      : "bg-[var(--studio-surface-subtle)]/40 border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
-                                  }`}
-                                >
-                                  <span className="flex items-center gap-2 min-w-0">
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={() => toggleDestinationId(dest.id)}
-                                      className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)] shrink-0"
-                                    />
-                                    <span className="font-medium text-[var(--studio-ink)] truncate">
-                                      {dest.name}
-                                    </span>
-                                  </span>
-                                  {dest.handle && (
-                                    <span className="text-[11px] text-[var(--studio-muted)] truncate">
-                                      {dest.handle}
-                                    </span>
-                                  )}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
                       {/* Facebook Pages Checkboxes */}
                       <div className="p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -1302,37 +1279,75 @@ export const AutomationPage: React.FC = () => {
                         )}
                       </div>
 
-                      {otherDestinations.length > 0 && (
-                        <div className="md:col-span-2 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2">
-                          <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
-                            {t("auto.otherChannels")} ({otherDestinations.length})
+                      {/* Telegram Channels Checkboxes */}
+                      <div className="p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
+                            <PlatformIcon platform="telegram" size={14} />
+                            {t("auto.telegramChannels")} ({telegramDestinations.length})
+                          </span>
+                          {telegramDestinations.length > 0 && (
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  togglePlatformDestinations(telegramDestinations, true)
+                                }
+                                className="text-[var(--studio-primary)] hover:underline"
+                              >
+                                {t("auto.selectAll")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  togglePlatformDestinations(telegramDestinations, false)
+                                }
+                                className="text-[var(--studio-muted)] hover:underline"
+                              >
+                                {t("auto.clearAll")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {telegramDestinations.length === 0 ? (
+                          <div className="text-[11px] text-[var(--studio-muted)]">
+                            No Telegram channel connected yet.
                           </div>
-                          <div className="flex flex-wrap gap-2">
-                            {otherDestinations.map((dest) => {
+                        ) : (
+                          <div className="space-y-1.5">
+                            {telegramDestinations.map((dest) => {
                               const checked = selectedDestSet.has(dest.id);
                               return (
                                 <label
                                   key={dest.id}
-                                  className={`h-8 inline-flex items-center gap-2 px-3 rounded-[3px] border text-xs cursor-pointer ${
+                                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[3px] border cursor-pointer transition-colors ${
                                     checked
-                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-medium"
-                                      : "bg-[var(--studio-surface-subtle)]/40 border-[var(--studio-border)] text-[var(--studio-ink)]"
+                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)]"
+                                      : "bg-[var(--studio-surface-subtle)]/40 border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
                                   }`}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => toggleDestinationId(dest.id)}
-                                    className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)]"
-                                  />
-                                  <PlatformIcon platform={dest.platform} size={13} />
-                                  <span>{dest.name}</span>
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleDestinationId(dest.id)}
+                                      className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)] shrink-0"
+                                    />
+                                    <span className="font-medium text-[var(--studio-ink)] truncate">
+                                      {dest.name}
+                                    </span>
+                                  </span>
+                                  {dest.handle && (
+                                    <span className="text-[11px] text-[var(--studio-muted)] truncate">
+                                      {dest.handle}
+                                    </span>
+                                  )}
                                 </label>
                               );
                             })}
                           </div>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

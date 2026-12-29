@@ -8,6 +8,7 @@ import (
 	"io"
 	"khmer-reel-studio/go/internal/db"
 	"khmer-reel-studio/go/internal/httpjson"
+	"khmer-reel-studio/go/internal/tts"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -17,9 +18,10 @@ import (
 
 func (h *Handler) handleGenerateNewsVoice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PostText   string `json:"postText"`
-		Voice      string `json:"voice,omitempty"`
-		VoiceStyle string `json:"voiceStyle,omitempty"`
+		PostText    string `json:"postText"`
+		Voice       string `json:"voice,omitempty"`
+		VoiceStyle  string `json:"voiceStyle,omitempty"`
+		VoiceFormat string `json:"voiceFormat,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
@@ -34,17 +36,20 @@ func (h *Handler) handleGenerateNewsVoice(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	audioPath, audioURL, engine, err := h.tts.SynthesizeNewsAudio(r.Context(), req.PostText, req.Voice, req.VoiceStyle)
+	format := tts.NormalizeNewsAudioFormat(req.VoiceFormat)
+	audioPath, audioURL, engine, err := h.tts.SynthesizeNewsAudio(r.Context(), req.PostText, req.Voice, req.VoiceStyle, format)
 	if err != nil {
 		httpjson.Error(w, http.StatusBadGateway, "Could not generate Khmer voice news: "+err.Error())
 		return
 	}
 
+	actualFormat := strings.TrimPrefix(strings.ToLower(filepath.Ext(audioPath)), ".")
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"audioPath": audioPath,
 		"audioUrl":  audioURL,
 		"engine":    engine,
+		"format":    firstNonEmpty(actualFormat, format),
 	})
 }
 
@@ -59,14 +64,34 @@ func (h *Handler) publishTelegramAudioMessage(ctx context.Context, d db.SocialDe
 		return err
 	}
 
+	ext := strings.ToLower(filepath.Ext(audioPath))
+	isVoiceNote := ext == ".ogg" || ext == ".oga" || ext == ".opus"
+	apiMethod := "sendAudio"
+	fileField := "audio"
+	if isVoiceNote {
+		apiMethod = "sendVoice"
+		fileField = "voice"
+	}
+
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	_ = mw.WriteField("chat_id", chatID)
-	_ = mw.WriteField("performer", "@devnewskh")
-	if strings.TrimSpace(title) != "" {
-		_ = mw.WriteField("title", strings.TrimSpace(title))
+	if isVoiceNote {
+		if t := strings.TrimSpace(title); t != "" {
+			// Telegram sendVoice caption limit is 1024 chars
+			runes := []rune(t)
+			if len(runes) > 900 {
+				t = string(runes[:900]) + "…"
+			}
+			_ = mw.WriteField("caption", t)
+		}
+	} else {
+		_ = mw.WriteField("performer", "@devnewskh")
+		if strings.TrimSpace(title) != "" {
+			_ = mw.WriteField("title", strings.TrimSpace(title))
+		}
 	}
-	part, err := mw.CreateFormFile("audio", filepath.Base(audioPath))
+	part, err := mw.CreateFormFile(fileField, filepath.Base(audioPath))
 	if err != nil {
 		return err
 	}
@@ -75,7 +100,7 @@ func (h *Handler) publishTelegramAudioMessage(ctx context.Context, d db.SocialDe
 	}
 	_ = mw.Close()
 
-	endpoint := fmt.Sprintf("https://api.telegram.org/bot%s/sendAudio", botToken)
+	endpoint := fmt.Sprintf("https://api.telegram.org/bot%s/%s", botToken, apiMethod)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
 	if err != nil {
 		return err
@@ -90,14 +115,14 @@ func (h *Handler) publishTelegramAudioMessage(ctx context.Context, d db.SocialDe
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("Telegram sendAudio HTTP %d: %s", resp.StatusCode, redactBotToken(truncateErr(raw), botToken))
+		return fmt.Errorf("Telegram %s HTTP %d: %s", apiMethod, resp.StatusCode, redactBotToken(truncateErr(raw), botToken))
 	}
 	var out struct {
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
 	}
 	if json.Unmarshal(raw, &out) == nil && !out.OK {
-		return fmt.Errorf("Telegram sendAudio error: %s", out.Description)
+		return fmt.Errorf("Telegram %s error: %s", apiMethod, out.Description)
 	}
 	return nil
 }

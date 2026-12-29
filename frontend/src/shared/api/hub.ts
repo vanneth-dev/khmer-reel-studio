@@ -140,6 +140,7 @@ export interface AutomationConfig {
   newsVoiceEnabled?: boolean;
   newsVoice?: string;
   newsVoiceStyle?: string;
+  newsVoiceFormat?: "ogg" | "mp3" | "wav" | string;
   updatedAt?: string;
 }
 
@@ -619,24 +620,27 @@ export async function previewNewsUrl(url: string): Promise<NewsLinkPreview> {
 
 export async function generateNewsVoice(
   postText: string,
-  options?: { voice?: string; voiceStyle?: string },
+  options?: { voice?: string; voiceStyle?: string; voiceFormat?: string },
 ): Promise<{
   ok: boolean;
   audioUrl: string;
   audioPath: string;
   engine: string;
+  format?: string;
 }> {
   const { data } = await publicApi.post<{
     ok: boolean;
     audioUrl: string;
     audioPath: string;
     engine: string;
+    format?: string;
   }>(
     "/news/generate-voice",
     {
       postText,
       voice: options?.voice || undefined,
       voiceStyle: options?.voiceStyle || undefined,
+      voiceFormat: options?.voiceFormat || "ogg",
     },
     { timeout: 180000 },
   );
@@ -653,6 +657,7 @@ export async function publishDevNewsPost(payload: {
   voiceAudioPath?: string;
   voice?: string;
   voiceStyle?: string;
+  voiceFormat?: string;
 }): Promise<{
   ok: boolean;
   publishedCount: number;

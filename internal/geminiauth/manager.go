@@ -586,10 +586,14 @@ func (m *Manager) ensureProfileDir(acc *db.GeminiAuthAccount) string {
 }
 
 func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	return m.openBrowserEngine(ctx, useObscura, true, profileDir, cookiesFile)
+	return m.openBrowserEngineWithImages(ctx, useObscura, true, false, profileDir, cookiesFile)
 }
 
 func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	return m.openBrowserEngineWithImages(ctx, useObscura, headless, false, profileDir, cookiesFile)
+}
+
+func (m *Manager) openBrowserEngineWithImages(ctx context.Context, useObscura, headless, enableImages bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
 	// Tier 1: Attach to user's live Chrome if CDP is directly reachable (zero extra process).
 	m.mu.Lock()
 	preferredID := m.studioGeminiTargetID
@@ -618,10 +622,14 @@ func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bo
 studioFallback:
 	// Tier 2: Zero-TCC automatic Studio Chrome using the saved account profile & cookies.json.
 	// Never requires macOS Full Disk Access and never breaks after app rebuilds/updates.
-	return m.openStudioChromeEngine(ctx, headless, profileDir, cookiesFile)
+	return m.openStudioChromeEngineWithImages(ctx, headless, enableImages, profileDir, cookiesFile)
 }
 
 func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	return m.openStudioChromeEngineWithImages(ctx, headless, false, profileDir, cookiesFile)
+}
+
+func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless, enableImages bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
 	browserPath := ""
 	usingHeadlessShell := false
 	if headless {
@@ -665,9 +673,11 @@ func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, pro
 			args = append(args,
 				"--disable-gpu",
 				"--disable-extensions",
-				"--blink-settings=imagesEnabled=false",
 				"--autoplay-policy=no-user-gesture-required",
 			)
+			if !enableImages {
+				args = append(args, "--blink-settings=imagesEnabled=false")
+			}
 		} else {
 			args = append(args, "--window-position=-2400,-2400")
 		}
