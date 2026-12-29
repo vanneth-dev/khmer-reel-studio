@@ -158,38 +158,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
     }
   };
 
-  const handleCheckUpdate = useCallback(async (silent = false) => {
-    setCheckingUpdate(true);
-    if (!silent) {
-      setError(null);
-      setNotice(null);
-    }
-    try {
-      const res = await checkAppUpdate();
-      setUpdateInfo(res.update);
-      if (res.error) {
-        if (!silent) setError(res.error);
-      } else if (res.update.updateAvailable) {
-        const label =
-          res.update.mode === "git"
-            ? `${res.update.behindCount || 1} new update(s) (${res.update.latestVersion}) ready to pull & rebuild!`
-            : `Update ${res.update.latestVersion} is ready to install!`;
-        setNotice(label);
-      } else if (!silent) {
-        setNotice(`You are up to date (${res.update.currentVersion}).`);
-      }
-    } catch (err) {
-      if (!silent) setError(extractErrorMessage(err));
-    } finally {
-      setCheckingUpdate(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void handleCheckUpdate(true);
-  }, [handleCheckUpdate]);
-
-  const handleApplyUpdate = async (forceRebuild = false) => {
+  const handleApplyUpdate = useCallback(async (forceRebuild = false) => {
     setApplyingUpdate(true);
     setError(null);
     setNotice(null);
@@ -222,7 +191,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
     } finally {
       setApplyingUpdate(false);
     }
-  };
+  }, []);
+
+  const handleCheckUpdate = useCallback(
+    async (silent = false) => {
+      setCheckingUpdate(true);
+      if (!silent) {
+        setError(null);
+        setNotice(null);
+      }
+      try {
+        const res = await checkAppUpdate();
+        setUpdateInfo(res.update);
+        if (res.error) {
+          if (!silent) setError(res.error);
+        } else if (res.update.updateAvailable) {
+          const label =
+            res.update.mode === "git"
+              ? `${res.update.behindCount || 1} new update(s) (${res.update.latestVersion}) found — auto-updating & restarting...`
+              : `Update ${res.update.latestVersion} found — auto-installing & restarting...`;
+          setNotice(label);
+          void handleApplyUpdate(false);
+        } else if (!silent) {
+          setNotice(`You are up to date (${res.update.currentVersion}).`);
+        }
+      } catch (err) {
+        if (!silent) setError(extractErrorMessage(err));
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [handleApplyUpdate],
+  );
+
+  useEffect(() => {
+    void handleCheckUpdate(true);
+  }, [handleCheckUpdate]);
 
   const handleInstallFfmpeg = async () => {
     setInstallingFfmpeg(true);
@@ -406,15 +410,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
               <span className="text-[11px] font-mono font-normal text-[var(--studio-muted)]">
                 ({data?.appVersion || "v1.0.0"})
               </span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#DCFCE7] text-[#15803D] text-[10px] font-semibold">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A]" />
+                Auto ON
+              </span>
             </div>
             <p className="text-[11px] text-[var(--studio-secondary)]">
-              {updateInfo?.updateAvailable
-                ? updateInfo.mode === "git"
-                  ? `${updateInfo.behindCount || 1} new commit(s) (${updateInfo.latestVersion}) — pull, rebuild, and restart in 1 click.`
-                  : `New version ${updateInfo.latestVersion} available — install and restart in 1 click.`
-                : updateInfo?.mode === "git"
-                  ? `Up to date with Git (${updateInfo.currentVersion}) — auto-checks and rebuilds in 1 click.`
-                  : "Auto-checks for updates and backs up your data before updating."}
+              {applyingUpdate
+                ? "New update detected — automatically backing up, rebuilding, and restarting..."
+                : updateInfo?.updateAvailable
+                  ? updateInfo.mode === "git"
+                    ? `${updateInfo.behindCount || 1} new commit(s) (${updateInfo.latestVersion}) — auto-updating now.`
+                    : `New version ${updateInfo.latestVersion} — auto-installing now.`
+                  : updateInfo?.mode === "git"
+                    ? `Up to date with Git (${updateInfo.currentVersion}) — automatically pulls, rebuilds, and restarts when new updates arrive.`
+                    : "Automatically checks, backs up your data, updates, and restarts in the background."}
             </p>
           </div>
 
@@ -425,30 +435,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
               onClick={() => void handleCheckUpdate(false)}
               className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
-              {checkingUpdate ? "Checking..." : "Check Updates"}
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${checkingUpdate || applyingUpdate ? "animate-spin" : ""}`}
+              />
+              {applyingUpdate
+                ? "Auto-Updating..."
+                : checkingUpdate
+                  ? "Checking..."
+                  : "Check Updates"}
             </button>
-            {(updateInfo?.updateAvailable || updateInfo?.mode === "git") && (
-              <button
-                type="button"
-                disabled={applyingUpdate}
-                onClick={() => void handleApplyUpdate(!updateInfo?.updateAvailable)}
-                className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {applyingUpdate
-                  ? updateInfo?.updateAvailable
-                    ? updateInfo.mode === "git"
-                      ? "Pulling & Rebuilding..."
-                      : "Updating..."
-                    : "Rebuilding & Restarting..."
-                  : updateInfo?.updateAvailable
-                    ? updateInfo.mode === "git"
-                      ? `Pull & Rebuild (${updateInfo.latestVersion})`
-                      : `Install ${updateInfo.latestVersion}`
-                    : "Rebuild & Restart"}
-              </button>
-            )}
           </div>
         </div>
       </div>

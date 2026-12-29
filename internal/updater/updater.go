@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,6 +27,9 @@ var (
 	Version   = "v1.0.0"
 	RepoOwner = "vanneth-dev"
 	RepoName  = "khmer-reel-studio"
+
+	autoWorkerOnce sync.Once
+	applyMu        sync.Mutex
 )
 
 type ReleaseAsset struct {
@@ -410,6 +414,11 @@ func ApplyWithBackup(ctx context.Context, studioRoot string) (ApplyResult, error
 }
 
 func ApplyWithOptions(ctx context.Context, studioRoot string, forceRebuild bool) (ApplyResult, error) {
+	if !applyMu.TryLock() {
+		return ApplyResult{}, errors.New("an update is already in progress")
+	}
+	defer applyMu.Unlock()
+
 	if isGitRepo(studioRoot) {
 		return applyGitUpdateWithBackup(ctx, studioRoot, forceRebuild)
 	}
@@ -1089,4 +1098,38 @@ func parseSemver(raw string) [3]int {
 		out[i] = v
 	}
 	return out
+}
+
+// StartAutoUpdateWorker checks for updates in the background and automatically
+// pulls/downloads, rebuilds, and restarts the app whenever a new version is found.
+func StartAutoUpdateWorker(studioRoot string) {
+	if strings.TrimSpace(os.Getenv("KHMER_REEL_DISABLE_AUTO_UPDATE")) == "1" {
+		return
+	}
+	exePath, err := os.Executable()
+	if err == nil && strings.Contains(exePath, "go-build") {
+		return
+	}
+	autoWorkerOnce.Do(func() {
+		go func() {
+			runCheckAndApply := func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				defer cancel()
+				info := CheckForRoot(ctx, studioRoot)
+				if info.Error != "" || !info.UpdateAvailable {
+					return
+				}
+				_, _ = ApplyWithOptions(ctx, studioRoot, false)
+			}
+
+			time.Sleep(25 * time.Second)
+			runCheckAndApply()
+
+			ticker := time.NewTicker(15 * time.Minute)
+			defer ticker.Stop()
+			for range ticker.C {
+				runCheckAndApply()
+			}
+		}()
+	})
 }

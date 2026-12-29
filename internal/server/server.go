@@ -134,6 +134,7 @@ func New(cfg config.AppConfig) *Server {
 	hubHandler.SeedEnvDestinations()
 	hubHandler.ReencryptLegacyDestinations()
 	hubHandler.StartWorker()
+	updater.StartAutoUpdateWorker(cfg.StudioRoot)
 
 	return &Server{
 		cfg:        cfg,
