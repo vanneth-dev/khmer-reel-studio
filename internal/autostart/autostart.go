@@ -7,9 +7,26 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 )
 
 const appLabel = "com.khmerreelstudio.app"
+
+var backgroundRunningEnabled atomic.Bool
+
+func init() {
+	backgroundRunningEnabled.Store(true)
+}
+
+// SetBackgroundRunning updates the in-memory flag controlling whether closing the window hides to tray.
+func SetBackgroundRunning(enabled bool) {
+	backgroundRunningEnabled.Store(enabled)
+}
+
+// IsBackgroundRunning reports whether closing the desktop window should hide to tray instead of quitting.
+func IsBackgroundRunning() bool {
+	return backgroundRunningEnabled.Load()
+}
 
 type StatusInfo struct {
 	Enabled    bool   `json:"enabled"`
@@ -113,6 +130,11 @@ func Enable(studioRoot string) (StatusInfo, error) {
 	<string>%s</string>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 	<key>StandardOutPath</key>
 	<string>%s</string>
 	<key>StandardErrorPath</key>

@@ -136,7 +136,8 @@ func hasStudioMarkers(dir string) bool {
 func (a *DesktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
 	applyWindowsTaskbarIcon("Khmer Reel Studio")
-	a.startTray(a.showWindow, a.checkAndNotifyUpdate, a.forceQuit)
+	studioapp.RegisterBeforeRestart(a.prepareShutdown)
+	a.startTray(a.showWindow, a.checkAndNotifyUpdate, a.restartApp, a.forceQuit)
 
 	go func() {
 		time.Sleep(6 * time.Second)
@@ -207,12 +208,22 @@ func (a *DesktopApp) checkAndNotifyUpdate() {
 	openExternalURL(a.studioURL + "/settings")
 }
 
-func (a *DesktopApp) forceQuit() {
+func (a *DesktopApp) prepareShutdown() {
 	a.quitOnce.Do(func() {
 		stopTray()
 		if a.httpSrv != nil {
 			_ = a.httpSrv.Close()
 		}
-		os.Exit(0)
 	})
+}
+
+func (a *DesktopApp) restartApp() {
+	if err := studioapp.RestartSelf(150 * time.Millisecond); err != nil {
+		log.Printf("Restart skipped: %v", err)
+	}
+}
+
+func (a *DesktopApp) forceQuit() {
+	a.prepareShutdown()
+	os.Exit(0)
 }

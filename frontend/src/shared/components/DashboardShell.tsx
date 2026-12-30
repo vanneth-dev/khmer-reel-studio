@@ -30,6 +30,7 @@ import { trackActivity } from "../api/hub";
 import {
   applyAppUpdate,
   checkAppUpdate,
+  waitForServerAndReload,
   type UpdateInfo,
 } from "../../features/settings/api";
 import { useI18n } from "../i18n/I18nContext";
@@ -193,6 +194,9 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
       const res = await applyAppUpdate();
       if (res.ok && res.result) {
         setUpdateMsg(res.result.message);
+        if (res.result.restartPending) {
+          waitForServerAndReload();
+        }
       } else {
         setUpdateMsg(res.error || "Update failed.");
       }

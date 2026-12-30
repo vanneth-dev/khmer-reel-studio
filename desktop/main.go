@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend/src
@@ -43,7 +44,14 @@ func main() {
 		MinHeight:         640,
 		DisableResize:     false,
 		WindowStartState:  options.Maximised,
-		HideWindowOnClose: true,
+		HideWindowOnClose: false,
+		OnBeforeClose: func(ctx context.Context) (prevent bool) {
+			if studioapp.BackgroundRunningEnabled() {
+				wailsRuntime.WindowHide(ctx)
+				return true
+			}
+			return false
+		},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "khmer-reel-studio-desktop-v1",
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {

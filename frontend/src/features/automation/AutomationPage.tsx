@@ -56,6 +56,12 @@ import {
 } from "../../shared/api/hub";
 import { NewsPostLogPanel } from "./NewsPostLogPanel";
 import {
+  formatNewsStyleBadge,
+  getNewsVideoStyleOption,
+  openNewsStylePickerSwal,
+} from "./NewsStylePickerSwal";
+import { showErrorAlert, showSuccessToast } from "../../shared/utils/swal";
+import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
 } from "../gemini-auth/api";
@@ -142,15 +148,6 @@ const NEWS_INTERVAL_OPTIONS = [
   { minutes: 120, labelEn: "Every 2 hours", labelKm: "រៀងរាល់ ២ ម៉ោង" },
   { minutes: 180, labelEn: "Every 3 hours", labelKm: "រៀងរាល់ ៣ ម៉ោង" },
 ];
-
-const NEWS_VIDEO_STYLES = [
-  { id: "N1", labelEn: "N1 · 3D Broadcast News Desk", labelKm: "N1 · ស្ទូឌីយោព័ត៌មាន 3D" },
-  { id: "N2", labelEn: "N2 · Breaking Flash Kinetic (Default)", labelKm: "N2 · ព័ត៌មានទាន់ហេតុការណ៍ 9:16 (លំនាំដើម)" },
-  { id: "N3", labelEn: "N3 · Tech & AI News Digest", labelKm: "N3 · ព័ត៌មានបច្ចេកវិទ្យា & AI" },
-  { id: "N4", labelEn: "N4 · Newspaper Highlighter", labelKm: "N4 · ព័ត៌មានកាសែត & ហាយឡាយ" },
-  { id: "N5", labelEn: "N5 · Geo-Map / ASEAN News", labelKm: "N5 · ព័ត៌មានផែនទី កម្ពុជា-អាស៊ាន" },
-  { id: "N6", labelEn: "N6 · Economy & Market Data", labelKm: "N6 · ព័ត៌មានសេដ្ឋកិច្ច & ទីផ្សារ" },
-] as const;
 
 const AUTO_GEN_STYLES = [
   { id: "AI recommendation", label: "AI Recommendation (Best for Topic)" },
@@ -478,30 +475,59 @@ export const AutomationPage: React.FC = () => {
     }
   };
 
+  const handlePickNewsVideoStyle = async () => {
+    if (!config) {
+      return;
+    }
+    const picked = await openNewsStylePickerSwal(
+      config.newsVideoStyle || "AUTO",
+      lang,
+    );
+    if (!picked) {
+      return;
+    }
+    setConfig({ ...config, newsVideoStyle: picked });
+    const pickedOption = getNewsVideoStyleOption(picked);
+    const pickedLabel =
+      lang === "km" ? pickedOption.labelKm : pickedOption.labelEn;
+    void showSuccessToast(`${t("auto.newsVideoStyleSelected")}: ${pickedLabel}`);
+  };
+
   const handleGenerateNewsVideoNow = async () => {
     const text = newsDraftText.trim();
     if (!text || !config || generatingNewsVideo || live?.running) return;
     setGeneratingNewsVideo(true);
     setError(null);
     try {
+      const requestedStyle = config.newsVideoStyle || "AUTO";
+      const requestedFormat = config.newsVideoFormat || "9:16";
       const firstLine = text.split("\n").find((l) => l.trim().length > 0)?.trim() || "Khmer News Video";
       const res = await generateNewsVideo({
         title: firstLine.slice(0, 120),
         postText: text,
         sourceUrl: newsDraftUrl.trim() || undefined,
-        style: config.newsVideoStyle || "N2",
-        format: config.newsVideoFormat || "9:16",
+        style: requestedStyle,
+        format: requestedFormat,
         duration: config.newsVideoDuration || "45-60s",
         scheduleAfter: config.newsVideoScheduleAfter ?? true,
       });
       setLive(res.live);
-      showNotice(
+      let styleSummary = formatNewsStyleBadge(requestedStyle);
+      if (requestedStyle.toUpperCase() === "AUTO" && res.resolvedStyle) {
+        styleSummary = `Auto -> ${res.resolvedStyle}`;
+      } else if (res.resolvedStyle) {
+        styleSummary = res.resolvedStyle;
+      }
+      const successMsg =
         lang === "km"
-          ? `បានចាប់ផ្តើមបង្កើតវីដេអូព័ត៌មាន (${config.newsVideoStyle || "N2"} · ${config.newsVideoFormat || "9:16"}) រួចរាល់!`
-          : `Started rendering Khmer News Video (${config.newsVideoStyle || "N2"} · ${config.newsVideoFormat || "9:16"})!`,
-      );
+          ? `បានចាប់ផ្តើមបង្កើតវីដេអូព័ត៌មាន (${styleSummary} · ${requestedFormat}) រួចរាល់!`
+          : `Started rendering Khmer News Video (${styleSummary} · ${requestedFormat})!`;
+      showNotice(successMsg);
+      void showSuccessToast(successMsg);
     } catch (err) {
-      setError(extractErrorMessage(err, "Could not start News Video render."));
+      const msg = extractErrorMessage(err, "Could not start News Video render.");
+      setError(msg);
+      void showErrorAlert(t("auto.newsVideoErrorTitle"), msg);
     } finally {
       setGeneratingNewsVideo(false);
     }
@@ -1009,7 +1035,7 @@ export const AutomationPage: React.FC = () => {
                             {t("auto.newsVideoConfigTitle")}
                           </span>
                           <span className="px-1.5 py-0.5 rounded-[2px] bg-white border border-[var(--studio-indigo-border)] text-[10px] font-mono font-semibold text-[var(--studio-indigo-ink)]">
-                            {config.newsVideoStyle || "N2"} · {config.newsVideoFormat || "9:16"} · $0 Local
+                            {formatNewsStyleBadge(config.newsVideoStyle || "AUTO")} · {config.newsVideoFormat || "9:16"} · $0 Local
                           </span>
                         </div>
                       </div>
@@ -1020,24 +1046,49 @@ export const AutomationPage: React.FC = () => {
 
                     <div className="p-4 space-y-3.5">
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        <label className="block space-y-1">
-                          <span className="text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
                             {t("auto.newsVideoStyleLabel")}
                           </span>
-                          <select
-                            value={config.newsVideoStyle || "N2"}
-                            onChange={(e) =>
-                              setConfig({ ...config, newsVideoStyle: e.target.value })
-                            }
-                            className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
-                          >
-                            {NEWS_VIDEO_STYLES.map((st) => (
-                              <option key={st.id} value={st.id}>
-                                {lang === "km" ? st.labelKm : st.labelEn}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                          {(() => {
+                            const activeNewsStyle = getNewsVideoStyleOption(
+                              config.newsVideoStyle || "AUTO",
+                            );
+                            const activeStyleLabel =
+                              lang === "km"
+                                ? activeNewsStyle.labelKm
+                                : activeNewsStyle.labelEn;
+                            const activeStyleDesc =
+                              lang === "km"
+                                ? activeNewsStyle.descKm
+                                : activeNewsStyle.descEn;
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void handlePickNewsVideoStyle()}
+                                  className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] hover:border-[var(--studio-primary)] text-xs text-[var(--studio-ink)] flex items-center justify-between gap-2 transition-colors text-left"
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] font-mono text-[10px] font-bold text-[var(--studio-indigo-ink)] shrink-0">
+                                      {activeNewsStyle.code}
+                                    </span>
+                                    <span className="truncate font-medium khmer-safe">
+                                      {activeStyleLabel}
+                                    </span>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-primary)] shrink-0 khmer-safe">
+                                    {t("auto.newsVideoStylePick")}
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                  </span>
+                                </button>
+                                <p className="text-[11px] text-[var(--studio-muted)] leading-snug khmer-safe">
+                                  {activeStyleDesc}
+                                </p>
+                              </>
+                            );
+                          })()}
+                        </div>
 
                         <div className="space-y-1">
                           <span className="block text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
@@ -2003,7 +2054,7 @@ export const AutomationPage: React.FC = () => {
                           </span>
                         </button>
                         <span className="px-2 py-0.5 rounded-[2px] bg-white border border-[var(--studio-border)] text-[11px] font-mono text-[var(--studio-secondary)]">
-                          {config.newsVideoStyle || "N2"} · {config.newsVideoFormat || "9:16"} · {config.newsVideoDuration || "45-60s"}
+                          {formatNewsStyleBadge(config.newsVideoStyle || "AUTO")} · {config.newsVideoFormat || "9:16"} · {config.newsVideoDuration || "45-60s"}
                         </span>
                       </div>
 

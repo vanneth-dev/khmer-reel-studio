@@ -9,6 +9,14 @@ export interface AutoStartStatus {
   supported: boolean;
 }
 
+export interface BackgroundRunningStatus {
+  enabled: boolean;
+  autoStartEnabled: boolean;
+  autopilotEnabled: boolean;
+  platform: string;
+  supported: boolean;
+}
+
 export interface SkillDependencyStatus {
   id: string;
   name: string;
@@ -61,6 +69,7 @@ export interface AppSettingsResponse {
   secretsSet: Record<string, boolean>;
   maskedSecrets: Record<string, string>;
   autostart?: AutoStartStatus;
+  backgroundRunning?: BackgroundRunningStatus;
   readiness: AppSettingsReadiness;
 }
 
@@ -116,6 +125,17 @@ export async function saveAppSettings(payload: {
 export async function setAppAutoStart(enabled: boolean): Promise<AppSettingsResponse> {
   const { data } = await publicApi.post<AppSettingsResponse>("/settings/autostart", {
     enabled,
+  });
+  return data;
+}
+
+export async function setBackgroundRunning(
+  enabled: boolean,
+  syncAutoStart = true,
+): Promise<AppSettingsResponse> {
+  const { data } = await publicApi.post<AppSettingsResponse>("/settings/background", {
+    enabled,
+    syncAutoStart,
   });
   return data;
 }
@@ -280,4 +300,34 @@ export interface LocalAgentsScanResponse {
 export async function scanLocalAgents(): Promise<LocalAgentsScanResponse> {
   const { data } = await publicApi.get<LocalAgentsScanResponse>("/settings/local-agents");
   return data;
+}
+
+export interface RestartAppResponse {
+  ok: boolean;
+  restarting: boolean;
+  message?: string;
+  error?: string;
+}
+
+export async function restartApp(): Promise<RestartAppResponse> {
+  const { data } = await publicApi.post<RestartAppResponse>("/settings/restart");
+  return data;
+}
+
+export function waitForServerAndReload(): void {
+  window.setTimeout(() => {
+    let attempts = 0;
+    const poll = window.setInterval(async () => {
+      attempts += 1;
+      try {
+        await getAppSettings();
+        window.clearInterval(poll);
+        window.location.reload();
+      } catch {
+        if (attempts >= 25) {
+          window.clearInterval(poll);
+        }
+      }
+    }, 1000);
+  }, 1800);
 }

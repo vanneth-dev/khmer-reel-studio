@@ -13,7 +13,7 @@ import (
 
 var windowsTrayRunning atomic.Bool
 
-func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {
+func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onRestart func(), onQuit func()) {
 	if !windowsTrayRunning.CompareAndSwap(false, true) {
 		return
 	}
@@ -35,6 +35,7 @@ func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func(
 			studioapp.AutoStartEnabled(a.studioRoot),
 		)
 		mUpdate := systray.AddMenuItem("Check for Updates ("+studioapp.AppVersion()+")", "Check for a newer version")
+		mRestart := systray.AddMenuItem("Restart Khmer Reel Studio", "Restart Khmer Reel Studio")
 		systray.AddSeparator()
 		mQuit := systray.AddMenuItem("Quit Khmer Reel Studio", "Close Khmer Reel Studio")
 
@@ -57,6 +58,10 @@ func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func(
 					}
 				case <-mUpdate.ClickedCh:
 					go onCheckUpdate()
+				case <-mRestart.ClickedCh:
+					if onRestart != nil {
+						go onRestart()
+					}
 				case <-mQuit.ClickedCh:
 					onQuit()
 					return

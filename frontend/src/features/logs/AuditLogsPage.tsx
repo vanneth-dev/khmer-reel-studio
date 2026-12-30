@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from "react";
+import axios from "axios";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -17,6 +18,7 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -27,6 +29,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../../shared/i18n/I18nContext";
+import { extractErrorMessage } from "../../shared/types/studio";
+import { showErrorAlert, showSuccessToast } from "../../shared/utils/swal";
+import { restartApp, waitForServerAndReload } from "../settings";
 import { DiagnosticsHotspotsPanel } from "./components/DiagnosticsHotspotsPanel";
 import { LogsChartsGrid } from "./components/LogsChartsGrid";
 import { LogsReportPanel } from "./components/LogsReportPanel";
@@ -167,9 +172,39 @@ function parseTimeframeValue(raw: string): LogsTimeframeDays {
 export const AuditLogsPage: React.FC = () => {
   const { t } = useI18n();
   const state = useLogsDashboard();
+  const [restartingApp, setRestartingApp] = useState(false);
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const cancelResetBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleRestartNow = async () => {
+    setRestartingApp(true);
+    try {
+      const res = await restartApp();
+      if (res.ok && res.restarting) {
+        void showSuccessToast(t("settings.restarting"));
+        waitForServerAndReload();
+      } else {
+        const msg = res.error || t("settings.restartManualHint");
+        void showErrorAlert(t("settings.restartApp"), msg);
+      }
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 404 || status === 405) {
+        void showErrorAlert(
+          t("settings.restartApp"),
+          t("settings.restartManualHint"),
+        );
+      } else {
+        void showErrorAlert(
+          t("settings.restartApp"),
+          extractErrorMessage(err),
+        );
+      }
+    } finally {
+      setRestartingApp(false);
+    }
+  };
 
   useEffect(() => {
     if (!state.confirmResetOpen) {
@@ -711,14 +746,27 @@ export const AuditLogsPage: React.FC = () => {
             <AlertTriangle className="h-4 w-4 shrink-0" />
             {t("logs.msg.staleServerRestart")}
           </span>
-          <button
-            type="button"
-            onClick={() => void state.refreshCurrent()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-white border border-[var(--studio-warning-border)] text-[var(--studio-warning-ink)] hover:bg-[#FEF3C7] font-medium transition-colors"
-          >
-            <RefreshCw className="h-3 w-3" />
-            {t("common.refresh")}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={restartingApp}
+              onClick={() => void handleRestartNow()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white font-medium disabled:opacity-50 transition-colors khmer-safe"
+            >
+              <RotateCw
+                className={`h-3 w-3 ${restartingApp ? "animate-spin" : ""}`}
+              />
+              {restartingApp ? t("settings.restarting") : t("settings.restartNow")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void state.refreshCurrent()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-white border border-[var(--studio-warning-border)] text-[var(--studio-warning-ink)] hover:bg-[#FEF3C7] font-medium transition-colors"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {t("common.refresh")}
+            </button>
+          </div>
         </div>
       )}
 

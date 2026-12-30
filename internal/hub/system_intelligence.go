@@ -124,15 +124,16 @@ type SkillDepItem struct {
 }
 
 type MemoryHealthStat struct {
-	AutoApply          bool    `json:"autoApply"`
-	PreferredVoice     string  `json:"preferredVoice"`
-	EnabledRules       int     `json:"enabledRules"`
-	TotalRules         int     `json:"totalRules"`
-	PronunciationFixes int     `json:"pronunciationFixes"`
-	TotalRuns          int     `json:"totalRuns"`
-	GoodRuns           int     `json:"goodRuns"`
-	BadRuns            int     `json:"badRuns"`
-	GoodRate           float64 `json:"goodRate"`
+	AutoApply               bool    `json:"autoApply"`
+	PreferredVoice          string  `json:"preferredVoice"`
+	EnabledRules            int     `json:"enabledRules"`
+	TotalRules              int     `json:"totalRules"`
+	PronunciationFixes      int     `json:"pronunciationFixes"`
+	TotalRuns               int     `json:"totalRuns"`
+	GoodRuns                int     `json:"goodRuns"`
+	BadRuns                 int     `json:"badRuns"`
+	GoodRate                float64 `json:"goodRate"`
+	rulesAddressedRecentBad bool
 }
 
 type RecentErrorItem struct {
@@ -774,6 +775,92 @@ func (h *Handler) countProjects() (total int, rendered int) {
 	return total, rendered
 }
 
+func parseMemoryTimestamp(raw string) time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}
+	}
+	for _, layout := range []string{
+		time.RFC3339,
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
+	} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+func computeMemoryHealth(data memory.AgentMemoryData) MemoryHealthStat {
+	stat := MemoryHealthStat{}
+
+	enabledRules := 0
+	var latestEnabledRuleAt time.Time
+	for _, r := range data.LearnedRules {
+		if !r.Enabled {
+			continue
+		}
+		enabledRules++
+		if ts := parseMemoryTimestamp(r.CreatedAt); ts.After(latestEnabledRuleAt) {
+			latestEnabledRuleAt = ts
+		}
+	}
+
+	goodRuns := 0
+	badRuns := 0
+	var latestBadRunAt time.Time
+	for _, run := range data.Runs {
+		switch strings.ToLower(strings.TrimSpace(run.Rating)) {
+		case "good":
+			goodRuns++
+		case "bad":
+			badRuns++
+			if ts := parseMemoryTimestamp(run.CreatedAt); ts.After(latestBadRunAt) {
+				latestBadRunAt = ts
+			}
+		}
+	}
+
+	goodRate := 0.0
+	if rated := goodRuns + badRuns; rated > 0 {
+		goodRate = round1(float64(goodRuns) * 100 / float64(rated))
+	}
+
+	stat.AutoApply = data.AutoApply
+	stat.PreferredVoice = data.PreferredVoice
+	stat.EnabledRules = enabledRules
+	stat.TotalRules = len(data.LearnedRules)
+	stat.PronunciationFixes = len(data.PronunciationFix)
+	stat.TotalRuns = len(data.Runs)
+	stat.GoodRuns = goodRuns
+	stat.BadRuns = badRuns
+	stat.GoodRate = goodRate
+	stat.rulesAddressedRecentBad = stat.AutoApply &&
+		stat.EnabledRules >= 3 &&
+		!latestBadRunAt.IsZero() &&
+		latestEnabledRuleAt.After(latestBadRunAt)
+	return stat
+}
+
+func needsVoiceMemoryAttention(m MemoryHealthStat) bool {
+	if m.rulesAddressedRecentBad {
+		return false
+	}
+	rated := m.GoodRuns + m.BadRuns
+	if rated == 0 {
+		return false
+	}
+	if m.BadRuns >= 2 && (!m.AutoApply || m.EnabledRules == 0) {
+		return true
+	}
+	if rated >= 3 && m.GoodRate < 70 {
+		return true
+	}
+	return false
+}
+
 func (h *Handler) loadMemoryHealth() MemoryHealthStat {
 	stat := MemoryHealthStat{}
 	candidates := make([]string, 0, 2)
@@ -800,40 +887,7 @@ func (h *Handler) loadMemoryHealth() MemoryHealthStat {
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return stat
 	}
-
-	enabledRules := 0
-	for _, r := range data.LearnedRules {
-		if r.Enabled {
-			enabledRules++
-		}
-	}
-
-	goodRuns := 0
-	badRuns := 0
-	for _, run := range data.Runs {
-		switch strings.ToLower(strings.TrimSpace(run.Rating)) {
-		case "good":
-			goodRuns++
-		case "bad":
-			badRuns++
-		}
-	}
-
-	goodRate := 0.0
-	if rated := goodRuns + badRuns; rated > 0 {
-		goodRate = round1(float64(goodRuns) * 100 / float64(rated))
-	}
-
-	stat.AutoApply = data.AutoApply
-	stat.PreferredVoice = data.PreferredVoice
-	stat.EnabledRules = enabledRules
-	stat.TotalRules = len(data.LearnedRules)
-	stat.PronunciationFixes = len(data.PronunciationFix)
-	stat.TotalRuns = len(data.Runs)
-	stat.GoodRuns = goodRuns
-	stat.BadRuns = badRuns
-	stat.GoodRate = goodRate
-	return stat
+	return computeMemoryHealth(data)
 }
 
 func parseSkillFrontmatter(content string) (name, description string) {
@@ -988,7 +1042,7 @@ func (h *Handler) scanSkills(
 			}
 
 			signals = append(signals, fmt.Sprintf("%d active voice rules", memHealth.EnabledRules))
-			if memHealth.TotalRuns >= 3 && memHealth.GoodRate < 70 {
+			if needsVoiceMemoryAttention(memHealth) {
 				score -= 10
 				improvements = append(improvements, fmt.Sprintf("Voice good rate is %.1f%%. Add Khmer word fixes and pacing rules in Memory.", memHealth.GoodRate))
 			}
@@ -1112,7 +1166,7 @@ func buildPipelineNodes(
 				studioScore -= 15
 			}
 		}
-		if memHealth.TotalRuns >= 3 && memHealth.GoodRate < 70 {
+		if needsVoiceMemoryAttention(memHealth) {
 			studioScore -= 15
 		}
 		studioScore = clampScore(studioScore)
@@ -1502,7 +1556,7 @@ func buildSmartInsights(
 		})
 	}
 
-	if memHealth.TotalRuns >= 3 && memHealth.GoodRate < 70 {
+	if needsVoiceMemoryAttention(memHealth) {
 		insights = append(insights, SmartInsight{
 			ID:       "low_memory_voice_rating",
 			Severity: "medium",

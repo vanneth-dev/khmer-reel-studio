@@ -34,6 +34,156 @@ func newsVideoStyleLabel(code string) string {
 	}
 }
 
+type newsStyleRouteRule struct {
+	code     string
+	label    string
+	keywords []string
+}
+
+var newsStyleRouteRules = []newsStyleRouteRule{
+	{
+		code:  "N6",
+		label: "Economy, Gold & Market Data",
+		keywords: []string{
+			"gold", "មាស", "usd", "khr", "រៀល", "ប្រាក់ដុល្លារ",
+			"gdp", "stock", "stocks", "bitcoin", "crypto", "bank", "banks", "ធនាគារ",
+			"khqr", "economy", "សេដ្ឋកិច្ច", "inflation", "oil", "ប្រេង",
+			"tariff", "tariffs", "market", "markets", "ទីផ្សារ", "price", "prices", "តម្លៃ",
+		},
+	},
+	{
+		code:  "N5",
+		label: "Geo-Map / World & ASEAN News",
+		keywords: []string{
+			"asean", "អាស៊ាន", "border", "borders", "ព្រំដែន", "map", "maps", "ផែនទី",
+			"thailand", "vietnam", "china", "usa", "ukraine", "middle east",
+			"storm", "storms", "ព្យុះ", "earthquake", "រញ្ជួយដី",
+			"province", "provinces", "ខេត្ត", "world", "global", "អន្តរជាតិ",
+		},
+	},
+	{
+		code:  "N3",
+		label: "Tech & AI Daily Digest",
+		keywords: []string{
+			"ai", "openai", "claude", "gemini", "gpt", "github", "apple", "google",
+			"nvidia", "microsoft", "chip", "chips", "cpu", "gpu", "software",
+			"cyber", "hack", "security", "app", "apps", "tech", "បច្ចេកវិទ្យា",
+			"linux", "docker", "python", "developer", "developers", "coding", "startup", "startups",
+		},
+	},
+	{
+		code:  "N4",
+		label: "Newspaper & Article Highlighter",
+		keywords: []string{
+			"report", "reports", "study", "studies", "survey", "របាយការណ៍",
+			"ប្រកាស", "សេចក្ដីប្រកាស", "អនុក្រឹត្យ", "ច្បាប់",
+			"policy", "official", "ministry", "ក្រសួង", "article", "articles", "paper",
+		},
+	},
+	{
+		code:  "N2",
+		label: "Breaking News Flash",
+		keywords: []string{
+			"breaking", "urgent", "alert", "ទាន់ហេតុការណ៍", "បន្ទាន់", "ក្ដៅៗ", "ភ្លាមៗ", "just in",
+		},
+	},
+	{
+		code:  "N1",
+		label: "3D Broadcast News Desk",
+		keywords: []string{
+			"summary", "digest", "daily", "ប្រចាំថ្ងៃ", "សង្ខេប", "ព័ត៌មានថ្ងៃនេះ", "evening news", "roundup",
+		},
+	},
+}
+
+func isASCIIOnly(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 128 {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+func matchNewsKeyword(text, kw string) bool {
+	if kw == "" || text == "" {
+		return false
+	}
+	if !isASCIIOnly(kw) {
+		return strings.Contains(text, kw)
+	}
+	offset := 0
+	for {
+		idx := strings.Index(text[offset:], kw)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(kw)
+		leftOK := start == 0 || !isASCIIWordByte(text[start-1])
+		rightOK := end == len(text) || !isASCIIWordByte(text[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+		if offset >= len(text) {
+			return false
+		}
+	}
+}
+
+// ResolveNewsVideoStyle deterministically maps AUTO/SMART requests to N1-N6 locally (0 API calls),
+// while preserving explicit manual N1-N6 selections.
+func ResolveNewsVideoStyle(requested, title, postText, sourceURL string) (resolvedCode string, routeReason string) {
+	req := strings.ToUpper(strings.TrimSpace(requested))
+	switch req {
+	case "N1", "N2", "N3", "N4", "N5", "N6":
+		return req, "Manual selection"
+	case "", "AUTO", "SMART", "AUTO_ROUTER":
+		// Continue to local keyword router.
+	default:
+		return "N2", "Default breaking news format"
+	}
+
+	text := strings.ToLower(strings.TrimSpace(title + " " + postText + " " + sourceURL))
+	if text == "" {
+		return "N2", "Default breaking news format"
+	}
+
+	bestCode := ""
+	bestLabel := ""
+	bestHits := 0
+	var bestMatched []string
+
+	for _, rule := range newsStyleRouteRules {
+		hits := 0
+		var matched []string
+		for _, kw := range rule.keywords {
+			if matchNewsKeyword(text, kw) {
+				hits++
+				if len(matched) < 3 {
+					matched = append(matched, kw)
+				}
+			}
+		}
+		if hits > bestHits {
+			bestHits = hits
+			bestCode = rule.code
+			bestLabel = rule.label
+			bestMatched = matched
+		}
+	}
+
+	if bestHits > 0 {
+		return bestCode, fmt.Sprintf("Auto-routed to %s (%s: %s)", bestCode, bestLabel, strings.Join(bestMatched, ", "))
+	}
+	return "N2", "Default breaking news format"
+}
+
 func (h *Handler) handleGenerateNewsVideo(w http.ResponseWriter, r *http.Request) {
 	if h.video == nil {
 		httpjson.Error(w, http.StatusServiceUnavailable, "Video engine is not available.")
@@ -86,7 +236,9 @@ func (h *Handler) handleGenerateNewsVideo(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	style := firstNonEmpty(req.Style, cfg.NewsVideoStyle, "N2")
+	style := firstNonEmpty(req.Style, cfg.NewsVideoStyle)
+	sourceURL := strings.TrimSpace(req.SourceURL)
+	resolvedStyle, routeReason := ResolveNewsVideoStyle(style, title, postText, sourceURL)
 	format := firstNonEmpty(req.Format, cfg.NewsVideoFormat, "9:16")
 	duration := firstNonEmpty(req.Duration, cfg.NewsVideoDuration, "45-60s")
 	scheduleAfter := cfg.NewsVideoScheduleAfter
@@ -94,12 +246,14 @@ func (h *Handler) handleGenerateNewsVideo(w http.ResponseWriter, r *http.Request
 		scheduleAfter = *req.ScheduleAfter
 	}
 
-	go h.runNewsVideoPipeline(cfg, title, postText, strings.TrimSpace(req.SourceURL), style, format, duration, scheduleAfter, "manual")
+	go h.runNewsVideoPipeline(cfg, title, postText, sourceURL, resolvedStyle, format, duration, scheduleAfter, "manual")
 	time.Sleep(60 * time.Millisecond)
 
 	httpjson.Write(w, http.StatusOK, map[string]any{
-		"ok":   true,
-		"live": h.getAutoGenLiveState(),
+		"ok":            true,
+		"live":          h.getAutoGenLiveState(),
+		"resolvedStyle": resolvedStyle,
+		"routeReason":   routeReason,
 	})
 }
 
@@ -136,7 +290,10 @@ func (h *Handler) runNewsVideoPipeline(
 		})
 	}()
 
-	style = firstNonEmpty(style, cfg.NewsVideoStyle, "N2")
+	requestedStyle := firstNonEmpty(style, cfg.NewsVideoStyle)
+	resolvedStyle, routeReason := ResolveNewsVideoStyle(requestedStyle, title, postText, sourceURL)
+	style = resolvedStyle
+	log.Printf("[Auto-News Video] Style resolved (%s): %s — %s", trigger, style, routeReason)
 	format = firstNonEmpty(format, cfg.NewsVideoFormat, "9:16")
 	duration = firstNonEmpty(duration, cfg.NewsVideoDuration, "45-60s")
 	styleDesc := newsVideoStyleLabel(style)

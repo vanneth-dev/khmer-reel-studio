@@ -13,6 +13,7 @@ import (
 
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/db"
+	"khmer-reel-studio/go/internal/memory"
 	"khmer-reel-studio/go/internal/projects"
 )
 
@@ -451,5 +452,66 @@ func TestProjectsStageErrorRateScoring(t *testing.T) {
 				t.Fatalf("expected critical (<55) for 30%% error rate, got status=%q score=%d", n.Status, n.HealthScore)
 			}
 		}
+	}
+}
+
+func TestNeedsVoiceMemoryAttention(t *testing.T) {
+	// 1. 27 total runs (2 old bad, 0 good, 25 unrated) + 10 newer enabled rules + autoApply: true -> false
+	runs1 := make([]memory.GenerationRun, 0, 27)
+	runs1 = append(runs1,
+		memory.GenerationRun{ID: "bad1", Rating: "bad", CreatedAt: "2026-03-01 10:00"},
+		memory.GenerationRun{ID: "bad2", Rating: "bad", CreatedAt: "2026-03-02 14:30:00"},
+	)
+	for i := 0; i < 25; i++ {
+		runs1 = append(runs1, memory.GenerationRun{ID: "unrated", Rating: "", CreatedAt: "2026-03-10 09:00"})
+	}
+	rules1 := make([]memory.LearnedRule, 0, 10)
+	for i := 0; i < 10; i++ {
+		rules1 = append(rules1, memory.LearnedRule{ID: "r", Enabled: true, CreatedAt: "2026-03-12T08:00:00Z"})
+	}
+	stat1 := computeMemoryHealth(memory.AgentMemoryData{
+		AutoApply:    true,
+		LearnedRules: rules1,
+		Runs:         runs1,
+	})
+	if !stat1.rulesAddressedRecentBad {
+		t.Fatalf("expected rulesAddressedRecentBad=true when newer enabled rules exist after old bad runs")
+	}
+	if needsVoiceMemoryAttention(stat1) {
+		t.Fatalf("expected needsVoiceMemoryAttention=false when old bad runs were addressed by newer enabled rules")
+	}
+
+	// 2. 3+ rated runs with <70% good and a newer bad run after rules -> true
+	stat2 := computeMemoryHealth(memory.AgentMemoryData{
+		AutoApply: true,
+		LearnedRules: []memory.LearnedRule{
+			{ID: "r1", Enabled: true, CreatedAt: "2026-03-01 10:00"},
+			{ID: "r2", Enabled: true, CreatedAt: "2026-03-01 10:05"},
+			{ID: "r3", Enabled: true, CreatedAt: "2026-03-01 10:10"},
+		},
+		Runs: []memory.GenerationRun{
+			{ID: "g1", Rating: "good", CreatedAt: "2026-03-02 10:00"},
+			{ID: "b1", Rating: "bad", CreatedAt: "2026-03-03 10:00"},
+			{ID: "b2", Rating: "bad", CreatedAt: "2026-03-05 15:00"},
+		},
+	})
+	if stat2.rulesAddressedRecentBad {
+		t.Fatalf("expected rulesAddressedRecentBad=false when bad run is newer than enabled rules")
+	}
+	if !needsVoiceMemoryAttention(stat2) {
+		t.Fatalf("expected needsVoiceMemoryAttention=true for 33.3%% good rate with newer bad run")
+	}
+
+	// 3. 2 bad runs with 0 enabled rules -> true
+	stat3 := computeMemoryHealth(memory.AgentMemoryData{
+		AutoApply:    true,
+		LearnedRules: []memory.LearnedRule{},
+		Runs: []memory.GenerationRun{
+			{ID: "b1", Rating: "bad", CreatedAt: "2026-03-01 10:00"},
+			{ID: "b2", Rating: "bad", CreatedAt: "2026-03-02 10:00"},
+		},
+	})
+	if !needsVoiceMemoryAttention(stat3) {
+		t.Fatalf("expected needsVoiceMemoryAttention=true for 2 bad runs with 0 enabled rules")
 	}
 }

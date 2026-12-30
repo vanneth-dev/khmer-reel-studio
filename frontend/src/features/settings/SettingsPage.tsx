@@ -1,6 +1,8 @@
+import axios from "axios";
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  ArrowRight,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -13,6 +15,7 @@ import {
   Plus,
   Power,
   RefreshCw,
+  RotateCw,
   Save,
   Settings,
   ShieldCheck,
@@ -30,14 +33,22 @@ import {
   getAppSettings,
   getRawEnvFile,
   installFfmpegAuto,
+  restartApp,
   saveAppSettings,
   saveRawEnvFile,
   scanLocalAgents,
   setAppAutoStart,
+  setBackgroundRunning,
   testSettingsConnection,
+  waitForServerAndReload,
   type AppSettingsResponse,
   type UpdateInfo,
 } from "./api";
+import {
+  showErrorAlert,
+  showSuccessToast,
+  studioSwal,
+} from "../../shared/utils/swal";
 import type { LocalAgentOption } from "../../shared/types/studio";
 
 const VOICE_OPTIONS = [
@@ -72,8 +83,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [togglingAutoStart, setTogglingAutoStart] = useState(false);
+  const [togglingBackground, setTogglingBackground] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [restartingApp, setRestartingApp] = useState(false);
   const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
   const [testingTarget, setTestingTarget] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ target: string; ok: boolean; message: string; detail?: string } | null>(null);
@@ -215,6 +228,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
     }
   };
 
+  const handleToggleBackgroundRunning = async () => {
+    const currentEnabled =
+      data?.backgroundRunning?.enabled ?? Boolean(data?.autostart?.enabled);
+    const nextEnabled = !currentEnabled;
+    setTogglingBackground(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await setBackgroundRunning(nextEnabled, true);
+      setData(res);
+      const msg = nextEnabled
+        ? t("settings.bgTurnedOn")
+        : t("settings.bgTurnedOff");
+      setNotice(msg);
+      void showSuccessToast(msg);
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 404 || status === 405) {
+        const hint = t("settings.restartManualHint");
+        setNotice(hint);
+        void showErrorAlert(t("settings.bgTitle"), hint);
+      } else {
+        const msg = extractErrorMessage(err);
+        setError(msg);
+        void showErrorAlert(t("settings.bgTitle"), msg);
+      }
+    } finally {
+      setTogglingBackground(false);
+    }
+  };
+
   const handleToggleAutoStart = async () => {
     const nextEnabled = !data?.autostart?.enabled;
     setTogglingAutoStart(true);
@@ -246,21 +290,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
       } else if (res.result) {
         setNotice(res.result.message);
         if (res.result.restartPending) {
-          window.setTimeout(() => {
-            let attempts = 0;
-            const poll = window.setInterval(async () => {
-              attempts += 1;
-              try {
-                await getAppSettings();
-                window.clearInterval(poll);
-                window.location.reload();
-              } catch {
-                if (attempts >= 20) {
-                  window.clearInterval(poll);
-                }
-              }
-            }, 1200);
-          }, 2200);
+          waitForServerAndReload();
         }
       }
     } catch (err) {
@@ -269,6 +299,49 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
       setApplyingUpdate(false);
     }
   }, []);
+
+  const handleRestartApp = useCallback(async () => {
+    const confirm = await studioSwal.fire({
+      icon: "question",
+      title: t("settings.restartConfirmTitle"),
+      text: t("settings.restartConfirmText"),
+      showCancelButton: true,
+      confirmButtonText: t("settings.restartApp"),
+      cancelButtonText: t("common.cancel"),
+      reverseButtons: true,
+    });
+    if (!confirm.isConfirmed) {
+      return;
+    }
+    setRestartingApp(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await restartApp();
+      if (res.ok && res.restarting) {
+        setNotice(t("settings.restarting"));
+        void showSuccessToast(t("settings.restarting"));
+        waitForServerAndReload();
+      } else {
+        const msg = res.error || t("settings.restartManualHint");
+        setError(msg);
+        void showErrorAlert(t("settings.restartApp"), msg);
+      }
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 404 || status === 405) {
+        const hint = t("settings.restartManualHint");
+        setNotice(hint);
+        void showErrorAlert(t("settings.restartApp"), hint);
+      } else {
+        const msg = extractErrorMessage(err);
+        setError(msg);
+        void showErrorAlert(t("settings.restartApp"), msg);
+      }
+    } finally {
+      setRestartingApp(false);
+    }
+  }, [t]);
 
   const handleCheckUpdate = useCallback(
     async (silent = false) => {
@@ -389,6 +462,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
           ? "Linux"
           : "Desktop";
 
+  const backgroundStatus = data?.backgroundRunning;
+  const bgEnabled = backgroundStatus?.enabled ?? Boolean(autostart?.enabled);
+  const autoStartEnabled =
+    backgroundStatus?.autoStartEnabled ?? Boolean(autostart?.enabled);
+  const autopilotEnabled = Boolean(backgroundStatus?.autopilotEnabled);
+
+  const getBackgroundButtonLabel = (): string => {
+    if (togglingBackground) {
+      return t("settings.bgUpdating");
+    }
+    if (bgEnabled) {
+      return t("settings.bgTurnOff");
+    }
+    return t("settings.bgTurnOn");
+  };
+
+  const getAutoStartInlineLabel = (): string => {
+    if (togglingAutoStart) {
+      return t("settings.bgUpdating");
+    }
+    if (autoStartEnabled) {
+      return t("settings.bgToggleAutoStartOff");
+    }
+    return t("settings.bgToggleAutoStartOn");
+  };
+
   return (
     <div
       className="space-y-4"
@@ -439,43 +538,112 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="studio-card p-3.5 border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)]/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-[var(--studio-indigo-ink)] flex items-center gap-1.5">
-              <Power className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-              1-Click Auto-Start on Login ({platformName})
+        <div className="studio-card p-3.5 border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)]/50 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-semibold text-[var(--studio-indigo-ink)] flex flex-wrap items-center gap-1.5 khmer-safe">
+                <Power className="h-3.5 w-3.5 text-[var(--studio-primary)] shrink-0" />
+                <span>{t("settings.bgTitle")}</span>
+                <span className="font-normal text-[11px] text-[var(--studio-muted)]">
+                  ({platformName})
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--studio-secondary)] leading-relaxed khmer-safe">
+                {t("settings.bgSubtitle")}
+              </p>
             </div>
-            <p className="text-[11px] text-[var(--studio-secondary)]">
-              Starts Khmer Reel Studio automatically when you turn on your computer — macOS, Windows, and Linux.
-            </p>
-          </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)]">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  autostart?.enabled ? "bg-[#16A34A]" : "bg-[#64748B]"
-                }`}
-              />
-              {autostart?.enabled ? "Enabled" : "Off"}
-            </span>
             <button
               type="button"
-              disabled={togglingAutoStart || !autostart?.supported}
-              onClick={() => void handleToggleAutoStart()}
-              className={`h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] transition-colors disabled:opacity-50 ${
-                autostart?.enabled
-                  ? "border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)]"
-                  : "bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white"
-              }`}
+              disabled={togglingBackground}
+              onClick={() => void handleToggleBackgroundRunning()}
+              className={
+                bgEnabled
+                  ? "h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50 transition-colors khmer-safe shrink-0"
+                  : "h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50 transition-colors khmer-safe shrink-0"
+              }
             >
-              <Power className="h-3.5 w-3.5" />
-              {togglingAutoStart
-                ? "Updating..."
-                : autostart?.enabled
-                  ? "Turn Off Auto-Start"
-                  : "Enable Auto-Start"}
+              <Power className="h-3.5 w-3.5 shrink-0" />
+              {getBackgroundButtonLabel()}
             </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="rounded-[3px] border border-[var(--studio-border)] bg-white px-2.5 py-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                {t("settings.bgModeLabel")}
+              </span>
+              <span
+                className={
+                  bgEnabled
+                    ? "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-success-bg)] border border-[var(--studio-success-border)] text-[var(--studio-success-ink)] text-[10px] font-semibold"
+                    : "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] text-[var(--studio-secondary)] text-[10px] font-semibold"
+                }
+              >
+                <span
+                  className={
+                    bgEnabled
+                      ? "h-1.5 w-1.5 rounded-full bg-[#16A34A]"
+                      : "h-1.5 w-1.5 rounded-full bg-[#64748B]"
+                  }
+                />
+                {bgEnabled ? t("settings.bgOn") : t("settings.bgOff")}
+              </span>
+            </div>
+
+            <div className="rounded-[3px] border border-[var(--studio-border)] bg-white px-2.5 py-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="block text-[11px] text-[var(--studio-muted)] truncate khmer-safe">
+                  {t("settings.bgAutoStartLabel")}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--studio-ink)]">
+                  <span
+                    className={
+                      autoStartEnabled
+                        ? "h-1.5 w-1.5 rounded-full bg-[#16A34A]"
+                        : "h-1.5 w-1.5 rounded-full bg-[#64748B]"
+                    }
+                  />
+                  {autoStartEnabled ? t("settings.bgOn") : t("settings.bgOff")}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={togglingAutoStart || !autostart?.supported}
+                onClick={() => void handleToggleAutoStart()}
+                className="h-6 px-2 rounded-[2px] border border-[var(--studio-border-strong)] bg-[var(--studio-surface-subtle)] hover:bg-white text-[10px] font-medium text-[var(--studio-ink)] disabled:opacity-50 shrink-0 khmer-safe"
+              >
+                {getAutoStartInlineLabel()}
+              </button>
+            </div>
+
+            <div className="rounded-[3px] border border-[var(--studio-border)] bg-white px-2.5 py-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="block text-[11px] text-[var(--studio-muted)] truncate khmer-safe">
+                  {t("settings.bgAutopilotLabel")}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--studio-ink)]">
+                  <span
+                    className={
+                      autopilotEnabled
+                        ? "h-1.5 w-1.5 rounded-full bg-[#16A34A]"
+                        : "h-1.5 w-1.5 rounded-full bg-[#64748B]"
+                    }
+                  />
+                  {autopilotEnabled
+                    ? t("settings.bgAutopilotRunning")
+                    : t("settings.bgAutopilotPaused")}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/automation")}
+                className="h-6 inline-flex items-center gap-1 px-2 rounded-[2px] border border-[var(--studio-indigo-border)] bg-[var(--studio-indigo-soft)] hover:bg-white text-[10px] font-medium text-[var(--studio-indigo-ink)] shrink-0 khmer-safe"
+              >
+                <span>{t("settings.bgOpenAutopilot")}</span>
+                <ArrowRight className="h-2.5 w-2.5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -508,7 +676,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={checkingUpdate || applyingUpdate}
+              disabled={checkingUpdate || applyingUpdate || restartingApp}
               onClick={() => void handleCheckUpdate(false)}
               className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
             >
@@ -520,6 +688,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
                 : checkingUpdate
                   ? "Checking..."
                   : "Check Updates"}
+            </button>
+
+            <button
+              type="button"
+              disabled={restartingApp || applyingUpdate}
+              onClick={() => void handleRestartApp()}
+              className="h-8 inline-flex items-center gap-1.5 px-3 text-xs font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50 khmer-safe"
+            >
+              <RotateCw
+                className={`h-3.5 w-3.5 ${restartingApp ? "animate-spin" : ""}`}
+              />
+              {restartingApp ? t("settings.restarting") : t("settings.restartApp")}
             </button>
           </div>
         </div>

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,14 +59,34 @@ type Handler struct {
 	installMgr *deps.InstallManager
 }
 
+const backgroundRunningSettingKey = "BACKGROUND_RUNNING"
+
 func NewHandler(cfg config.AppConfig, socialDB *db.SocialDB, cipher *crypto.TokenCipher, geminiAuth *geminiauth.Manager) *Handler {
-	return &Handler{
+	h := &Handler{
 		cfg:        cfg,
 		db:         socialDB,
 		cipher:     cipher,
 		geminiAuth: geminiAuth,
 		installMgr: deps.NewInstallManager(),
 	}
+	h.readBackgroundRunning()
+	return h
+}
+
+func (h *Handler) readBackgroundRunning() bool {
+	val := true
+	if h.db != nil {
+		if rows, err := h.db.ListAppSettings(); err == nil {
+			for _, r := range rows {
+				if r.Key == backgroundRunningSettingKey {
+					val = strings.EqualFold(strings.TrimSpace(r.Value), "true")
+					break
+				}
+			}
+		}
+	}
+	autostart.SetBackgroundRunning(val)
+	return val
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -75,8 +96,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings/env", h.handleGetEnv)
 	mux.HandleFunc("PUT /api/settings/env", h.handleSaveEnv)
 	mux.HandleFunc("POST /api/settings/autostart", h.handleAutoStart)
+	mux.HandleFunc("POST /api/settings/background", h.handleBackgroundRunning)
 	mux.HandleFunc("GET /api/settings/update", h.handleCheckUpdate)
 	mux.HandleFunc("POST /api/settings/update/apply", h.handleApplyUpdate)
+	mux.HandleFunc("POST /api/settings/restart", h.handleRestartApp)
 	mux.HandleFunc("POST /api/settings/test-connection", h.handleTestConnection)
 	mux.HandleFunc("POST /api/settings/install-ffmpeg", h.handleInstallFFmpeg)
 	mux.HandleFunc("POST /api/settings/install-dep", h.handleInstallDep)
@@ -216,13 +239,27 @@ func (h *Handler) buildSnapshot() map[string]any {
 		}
 	}
 
+	var autoCfg db.AutomationConfig
+	if h.db != nil {
+		autoCfg, _ = h.db.GetAutomationConfig()
+	}
+	as := autostart.Status(h.cfg.StudioRoot)
+	bgEnabled := h.readBackgroundRunning()
+
 	return map[string]any{
 		"ok":            true,
 		"appVersion":    updater.Version,
 		"values":        values,
 		"secretsSet":    secretsSet,
 		"maskedSecrets": maskedSecrets,
-		"autostart":     autostart.Status(h.cfg.StudioRoot),
+		"autostart":     as,
+		"backgroundRunning": map[string]any{
+			"enabled":          bgEnabled,
+			"autoStartEnabled": as.Enabled,
+			"autopilotEnabled": autoCfg.Enabled || autoCfg.AutoGenEnabled || autoCfg.NewsResearchEnabled,
+			"platform":         as.Platform,
+			"supported":        as.Supported,
+		},
 		"readiness": map[string]any{
 			"browserReady":                 browserPath != "",
 			"browserPath":                  browserPath,
@@ -345,6 +382,47 @@ func (h *Handler) handleAutoStart(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, h.buildSnapshot())
 }
 
+func (h *Handler) handleBackgroundRunning(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled       bool  `json:"enabled"`
+		SyncAutoStart *bool `json:"syncAutoStart"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&body); err != nil {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON body"})
+		return
+	}
+
+	valStr := "false"
+	if body.Enabled {
+		valStr = "true"
+	}
+	if h.db != nil {
+		if err := h.db.SetAppSetting(backgroundRunningSettingKey, valStr, false); err != nil {
+			httpjson.Write(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Failed to save background running setting"})
+			return
+		}
+	}
+	autostart.SetBackgroundRunning(body.Enabled)
+
+	syncAutoStart := true
+	if body.SyncAutoStart != nil {
+		syncAutoStart = *body.SyncAutoStart
+	}
+	if syncAutoStart && autostart.Status(h.cfg.StudioRoot).Supported {
+		if body.Enabled {
+			if _, err := autostart.Enable(h.cfg.StudioRoot); err != nil {
+				log.Printf("WARN: failed to enable OS auto-start while enabling background running")
+			}
+		} else {
+			if _, err := autostart.Disable(h.cfg.StudioRoot); err != nil {
+				log.Printf("WARN: failed to disable OS auto-start while disabling background running")
+			}
+		}
+	}
+
+	h.handleGet(w, r)
+}
+
 func (h *Handler) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	info := updater.CheckForRoot(r.Context(), h.cfg.StudioRoot)
 	httpjson.Write(w, http.StatusOK, map[string]any{
@@ -372,6 +450,31 @@ func (h *Handler) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"result": res,
+	})
+}
+
+func (h *Handler) handleRestartApp(w http.ResponseWriter, r *http.Request) {
+	_, ok, reason := updater.CanSelfRestart()
+	if !ok {
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":         false,
+			"restarting": false,
+			"error":      reason,
+		})
+		return
+	}
+	if err := updater.RestartSelf(450 * time.Millisecond); err != nil {
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":         false,
+			"restarting": false,
+			"error":      err.Error(),
+		})
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"restarting": true,
+		"message":    "Restarting Khmer Reel Studio...",
 	})
 }
 

@@ -63,6 +63,9 @@ func (a *DesktopApp) buildAppMenu() *menu.Menu {
 	studioMenu.AddText("Check for Updates", nil, func(_ *menu.CallbackData) {
 		a.navigateTo("/settings")
 	})
+	studioMenu.AddText("Restart Khmer Reel Studio", nil, func(_ *menu.CallbackData) {
+		a.restartApp()
+	})
 	if runtime.GOOS != "darwin" {
 		studioMenu.AddSeparator()
 		studioMenu.AddText("Quit Khmer Reel Studio", keys.CmdOrCtrl("q"), func(_ *menu.CallbackData) {

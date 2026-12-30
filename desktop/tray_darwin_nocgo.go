@@ -2,6 +2,7 @@
 
 package main
 
-func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {}
+func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onRestart func(), onQuit func()) {
+}
 
 func stopTray() {}

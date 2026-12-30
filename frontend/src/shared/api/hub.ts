@@ -660,11 +660,18 @@ export async function generateNewsVideo(payload: {
   format?: string;
   duration?: string;
   scheduleAfter?: boolean;
-}): Promise<{ ok: boolean; live: AutoGenLiveState }> {
-  const { data } = await publicApi.post<{ ok: boolean; live: AutoGenLiveState }>(
-    "/news/generate-video",
-    payload,
-  );
+}): Promise<{
+  ok: boolean;
+  live: AutoGenLiveState;
+  resolvedStyle?: string;
+  routeReason?: string;
+}> {
+  const { data } = await publicApi.post<{
+    ok: boolean;
+    live: AutoGenLiveState;
+    resolvedStyle?: string;
+    routeReason?: string;
+  }>("/news/generate-video", payload);
   return data;
 }
 

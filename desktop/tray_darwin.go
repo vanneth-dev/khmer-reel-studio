@@ -21,6 +21,7 @@ var (
 	darwinTrayApp       *DesktopApp
 	darwinOnShow        func()
 	darwinOnCheckUpdate func()
+	darwinOnRestart     func()
 	darwinOnQuit        func()
 )
 
@@ -30,6 +31,7 @@ func krsTrayAction(actionID C.int) {
 	app := darwinTrayApp
 	onShow := darwinOnShow
 	onCheck := darwinOnCheckUpdate
+	onRestart := darwinOnRestart
 	onQuit := darwinOnQuit
 	darwinTrayMu.Unlock()
 
@@ -62,14 +64,19 @@ func krsTrayAction(actionID C.int) {
 		if onQuit != nil {
 			go onQuit()
 		}
+	case 7:
+		if onRestart != nil {
+			go onRestart()
+		}
 	}
 }
 
-func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onQuit func()) {
+func (a *DesktopApp) startTray(onShow func(), onCheckUpdate func(), onRestart func(), onQuit func()) {
 	darwinTrayMu.Lock()
 	darwinTrayApp = a
 	darwinOnShow = onShow
 	darwinOnCheckUpdate = onCheckUpdate
+	darwinOnRestart = onRestart
 	darwinOnQuit = onQuit
 	darwinTrayMu.Unlock()
 

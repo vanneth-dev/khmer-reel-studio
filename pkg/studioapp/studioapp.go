@@ -3,6 +3,7 @@ package studioapp
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"khmer-reel-studio/go/frontend"
 	"khmer-reel-studio/go/internal/autostart"
@@ -28,6 +29,10 @@ func DisableAutoStart(studioRoot string) error {
 	return err
 }
 
+func BackgroundRunningEnabled() bool {
+	return autostart.IsBackgroundRunning()
+}
+
 func AppVersion() string {
 	return updater.Version
 }
@@ -40,4 +45,12 @@ func CheckUpdate(ctx context.Context) (current string, latest string, available 
 func ApplyUpdate(ctx context.Context) error {
 	_, err := updater.Apply(ctx)
 	return err
+}
+
+func RegisterBeforeRestart(fn func()) {
+	updater.RegisterBeforeRestart(fn)
+}
+
+func RestartSelf(delay time.Duration) error {
+	return updater.RestartSelf(delay)
 }

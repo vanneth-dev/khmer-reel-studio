@@ -57,6 +57,11 @@ extern void krsTrayAction(int actionID);
     updateItem.target = self;
     [menu addItem:updateItem];
 
+    NSMenuItem *restartItem = [[NSMenuItem alloc] initWithTitle:@"Restart Khmer Reel Studio" action:@selector(menuClicked:) keyEquivalent:@""];
+    restartItem.tag = 7;
+    restartItem.target = self;
+    [menu addItem:restartItem];
+
     [menu addItem:[NSMenuItem separatorItem]];
 
     NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"Quit Khmer Reel Studio" action:@selector(menuClicked:) keyEquivalent:@""];

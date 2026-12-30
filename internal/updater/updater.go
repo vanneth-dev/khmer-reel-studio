@@ -28,8 +28,10 @@ var (
 	RepoOwner = "vanneth-dev"
 	RepoName  = "khmer-reel-studio"
 
-	autoWorkerOnce sync.Once
-	applyMu        sync.Mutex
+	autoWorkerOnce  sync.Once
+	applyMu         sync.Mutex
+	beforeRestartMu sync.Mutex
+	beforeRestartFn func()
 )
 
 type ReleaseAsset struct {
@@ -960,22 +962,79 @@ func replaceExecutable(currentPath, newBinPath string) error {
 	return nil
 }
 
+// RegisterBeforeRestart registers a cleanup hook invoked right before the app exits to relaunch.
+func RegisterBeforeRestart(fn func()) {
+	beforeRestartMu.Lock()
+	beforeRestartFn = fn
+	beforeRestartMu.Unlock()
+}
+
+func runBeforeRestart() {
+	beforeRestartMu.Lock()
+	fn := beforeRestartFn
+	beforeRestartMu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// CanSelfRestart checks whether the current executable can safely relaunch itself.
+func CanSelfRestart() (exePath string, ok bool, reason string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", false, fmt.Sprintf("Cannot locate current executable: %v", err)
+	}
+	if resolved, rErr := filepath.EvalSymlinks(exe); rErr == nil {
+		exe = resolved
+	}
+	if strings.Contains(exe, "go-build") {
+		return exe, false, "Running in dev mode (go run) — restart your terminal process manually."
+	}
+	return exe, true, ""
+}
+
+// RestartSelf schedules a clean self-relaunch after delay using the same path as post-update restarts.
+func RestartSelf(delay time.Duration) error {
+	exePath, ok, reason := CanSelfRestart()
+	if !ok {
+		return errors.New(reason)
+	}
+	go func() {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		relaunchSelf(exePath)
+	}()
+	return nil
+}
+
+func resolveRelaunchTarget(goos, exePath string) (kind string, target string) {
+	if goos == "darwin" {
+		if idx := strings.Index(exePath, ".app/Contents/MacOS/"); idx >= 0 {
+			return "darwin_app", exePath[:idx+4]
+		}
+	}
+	if goos == "windows" {
+		return "windows_exe", exePath
+	}
+	return "unix_bin", exePath
+}
+
 func relaunchSelf(exePath string) {
-	// Delay relaunch in a detached shell so this process exits first and releases
-	// Wails SingleInstanceLock and port 8788 before the new instance starts.
-	if runtime.GOOS == "darwin" && strings.Contains(exePath, ".app/Contents/MacOS/") {
-		idx := strings.Index(exePath, ".app/Contents/MacOS/")
-		appBundle := exePath[:idx+4]
-		_ = exec.Command("/bin/sh", "-c", `nohup /bin/sh -c 'sleep 1.8; open -n "$1"' _ "$1" </dev/null >/dev/null 2>&1 &`, "_", appBundle).Run()
-		os.Exit(0)
-	}
-	if runtime.GOOS == "windows" {
-		cmd := procutil.HideWindow(exec.Command("cmd", "/C", fmt.Sprintf(`timeout /T 2 /NOBREAK > NUL && start "" %q`, exePath)))
+	// Release tray icon, HTTP port, and local locks before spawning the new instance.
+	runBeforeRestart()
+
+	kind, target := resolveRelaunchTarget(runtime.GOOS, exePath)
+	switch kind {
+	case "darwin_app":
+		_ = exec.Command("/bin/sh", "-c", `nohup /bin/sh -c 'sleep 1.2; open -n "$1"' _ "$1" </dev/null >/dev/null 2>&1 &`, "_", target).Run()
+	case "windows_exe":
+		cmd := procutil.HideWindow(exec.Command("cmd", "/C", fmt.Sprintf(`timeout /T 2 /NOBREAK > NUL && start "" %q`, target)))
 		_ = cmd.Start()
-		os.Exit(0)
+	default:
+		args := append([]string{"-c", `nohup /bin/sh -c 'sleep 1.2; exec "$@"' _ "$@" </dev/null >/dev/null 2>&1 &`, "_", target}, os.Args[1:]...)
+		_ = exec.Command("/bin/sh", args...).Run()
 	}
-	args := append([]string{"-c", `nohup /bin/sh -c 'sleep 1.8; exec "$@"' _ "$@" </dev/null >/dev/null 2>&1 &`, "_", exePath}, os.Args[1:]...)
-	_ = exec.Command("/bin/sh", args...).Run()
 	os.Exit(0)
 }
 
