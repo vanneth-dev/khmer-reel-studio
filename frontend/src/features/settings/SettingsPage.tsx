@@ -19,6 +19,7 @@ import {
 import { useI18n } from "../../shared/i18n/I18nContext";
 import { extractErrorMessage } from "../../shared/types/studio";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
+import { SkillRequirementsPanel } from "../../shared/components/SkillRequirementsPanel";
 import {
   applyAppUpdate,
   checkAppUpdate,
@@ -545,6 +546,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
               : "Running natively on your computer"}
           </div>
         </div>
+      </div>
+
+      <div className="studio-card p-4">
+        <SkillRequirementsPanel
+          settings={data}
+          loading={loading}
+          onRefresh={loadSettings}
+          onSettingsUpdated={(next) => {
+            setData(next);
+            setForm(next.values || {});
+          }}
+        />
       </div>
 
       <form onSubmit={handleSave} className="space-y-4">
