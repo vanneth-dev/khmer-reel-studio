@@ -343,7 +343,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex bg-[var(--studio-bg)] text-[var(--studio-ink)]">
+    <div className="h-screen overflow-hidden flex bg-[var(--studio-bg)] text-[var(--studio-ink)]">
       <a
         href="#studio-main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-1.5 focus:rounded-[3px] focus:bg-[var(--studio-primary)] focus:text-white focus:text-xs"
@@ -351,7 +351,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         Skip to main content
       </a>
 
-      <aside className="hidden md:flex md:w-60 shrink-0 bg-[var(--studio-surface)] border-r border-[var(--studio-border)] flex-col sticky top-0 h-screen">
+      <aside className="hidden md:flex md:w-60 shrink-0 h-full overflow-hidden bg-[var(--studio-surface)] border-r border-[var(--studio-border)] flex-col">
         {renderNavContent()}
       </aside>
 
@@ -367,8 +367,8 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
         </div>
       )}
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="relative sticky top-0 z-30 bg-[var(--studio-surface)] border-b border-[var(--studio-border)] px-4 md:px-6 min-h-12 py-1.5 flex items-center justify-between gap-3">
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        <header className="relative shrink-0 z-30 bg-[var(--studio-surface)] border-b border-[var(--studio-border)] px-4 md:px-6 min-h-12 py-1.5 flex items-center justify-between gap-3">
           <TopLoadingBar active={refreshing} />
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -440,7 +440,7 @@ export const DashboardShell: React.FC<DashboardShellProps> = ({
           </div>
         )}
 
-        <main id="studio-main" className="flex-1 min-w-0 w-full px-4 py-6 md:px-6">
+        <main id="studio-main" className="flex-1 min-w-0 w-full overflow-y-auto overscroll-contain px-4 py-6 md:px-6">
           <div className="max-w-7xl mx-auto">{children}</div>
         </main>
       </div>

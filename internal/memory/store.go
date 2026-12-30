@@ -103,9 +103,9 @@ func (ms *MemoryStore) Snapshot() AgentMemoryData {
 	defer ms.mu.RUnlock()
 
 	out := ms.data
-	out.LearnedRules = append([]LearnedRule(nil), ms.data.LearnedRules...)
-	out.PronunciationFix = append([]PronunciationFix(nil), ms.data.PronunciationFix...)
-	out.Runs = append([]GenerationRun(nil), ms.data.Runs...)
+	out.LearnedRules = append([]LearnedRule{}, ms.data.LearnedRules...)
+	out.PronunciationFix = append([]PronunciationFix{}, ms.data.PronunciationFix...)
+	out.Runs = append([]GenerationRun{}, ms.data.Runs...)
 	return out
 }
 

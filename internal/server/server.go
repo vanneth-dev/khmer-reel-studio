@@ -70,7 +70,16 @@ func isReactStudioRunning(studioURL string) bool {
 		return false
 	}
 	html := string(body)
-	return strings.Contains(html, `<div id="root"></div>`) && !strings.Contains(html, "<title>Gemini TTS Studio</title>")
+	if !strings.Contains(html, `<div id="root"></div>`) || strings.Contains(html, "<title>Gemini TTS Studio</title>") {
+		return false
+	}
+	// Verify the running server exposes the current API rather than an older binary serving fresh frontend/dist from disk.
+	apiResp, err := client.Get(studioURL + "/api/settings/local-agents")
+	if err != nil {
+		return false
+	}
+	_ = apiResp.Body.Close()
+	return apiResp.StatusCode == http.StatusOK
 }
 
 func openBrowserURL(target string) {

@@ -49,13 +49,13 @@ func NewHandler(
 	httpClient *http.Client,
 ) *Handler {
 	return &Handler{
-		cfg:        cfg,
-		socialDB:   socialDB,
-		cipher:     cipher,
-		projects:   proj,
-		video:      vid,
-		facebook:   fb,
-		youtube:    yt,
+		cfg:             cfg,
+		socialDB:        socialDB,
+		cipher:          cipher,
+		projects:        proj,
+		video:           vid,
+		facebook:        fb,
+		youtube:         yt,
 		geminiAuth:      geminiAuth,
 		httpClient:      httpClient,
 		channelSessions: make(map[string]*ChannelConnectSession),
@@ -137,6 +137,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/dashboard/summary", h.handleDashboardSummary)
 	mux.HandleFunc("GET /api/analytics", h.handleGetAnalytics)
 	mux.HandleFunc("POST /api/analytics/sync", h.handleSyncAnalytics)
+	mux.HandleFunc("GET /api/analytics/intelligence", h.handleGetSystemIntelligence)
+	mux.HandleFunc("GET /api/analytics/report", h.handleGetAnalyticsReport)
+	mux.HandleFunc("POST /api/analytics/report/save", h.handleSaveAnalyticsReport)
 	mux.HandleFunc("GET /api/analytics/hook-audit", h.handleGetHookAudit)
 	mux.HandleFunc("POST /api/analytics/hook-audit/sync-csv", h.handleSyncHookAuditCSV)
 	mux.HandleFunc("PUT /api/analytics/hook-audit/rules", h.handleSaveHookRules)

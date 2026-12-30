@@ -29,6 +29,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/activity", h.handleRecordActivity)
 	mux.HandleFunc("GET /api/activity", h.handleListActivityLogs)
 	mux.HandleFunc("GET /api/activity/summary", h.handleActivitySummary)
+	mux.HandleFunc("GET /api/activity/intelligence", h.handleActivityIntelligence)
+	mux.HandleFunc("GET /api/activity/report", h.handleActivityReport)
+	mux.HandleFunc("POST /api/activity/report/save", h.handleSaveActivityReport)
 	mux.HandleFunc("DELETE /api/activity", h.handleClearActivityLogs)
 }
 
@@ -45,12 +48,12 @@ func (h *Handler) handleListPublishLogs(w http.ResponseWriter, r *http.Request) 
 	}
 	logs, err := h.socialDB.SearchLogs(query, platform, action, status, limit)
 	if err != nil {
-		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		httpjson.Error(w, http.StatusInternalServerError, sanitizeActivityText(err.Error(), h.cfg.StudioRoot))
 		return
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":     true,
-		"dbPath": h.cfg.DBPath,
+		"dbPath": sanitizedDBRelPath,
 		"count":  len(logs),
 		"logs":   logs,
 	})
@@ -291,7 +294,7 @@ func (h *Handler) handleRecordActivity(w http.ResponseWriter, r *http.Request) {
 		MetaJSON:   string(metaBytes),
 	}
 	if err := h.socialDB.InsertActivity(entry); err != nil {
-		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		httpjson.Error(w, http.StatusInternalServerError, sanitizeActivityText(err.Error(), h.cfg.StudioRoot))
 		return
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})
@@ -317,12 +320,12 @@ func (h *Handler) handleListActivityLogs(w http.ResponseWriter, r *http.Request)
 
 	logs, err := h.socialDB.ListActivityLogs(days, feature, actor, eventType, q, limit)
 	if err != nil {
-		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		httpjson.Error(w, http.StatusInternalServerError, sanitizeActivityText(err.Error(), h.cfg.StudioRoot))
 		return
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":     true,
-		"dbPath": h.cfg.DBPath,
+		"dbPath": sanitizedDBRelPath,
 		"days":   days,
 		"count":  len(logs),
 		"logs":   logs,
@@ -338,13 +341,13 @@ func (h *Handler) handleActivitySummary(w http.ResponseWriter, r *http.Request) 
 	}
 	stats, totalEvents, err := h.socialDB.SummarizeActivity(days)
 	if err != nil {
-		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		httpjson.Error(w, http.StatusInternalServerError, sanitizeActivityText(err.Error(), h.cfg.StudioRoot))
 		return
 	}
 	report := buildAgentMarkdownReport(days, totalEvents, stats)
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"dbPath":      h.cfg.DBPath,
+		"dbPath":      sanitizedDBRelPath,
 		"days":        days,
 		"totalEvents": totalEvents,
 		"features":    stats,
@@ -354,7 +357,7 @@ func (h *Handler) handleActivitySummary(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleClearActivityLogs(w http.ResponseWriter, r *http.Request) {
 	if err := h.socialDB.ClearActivityLogs(); err != nil {
-		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		httpjson.Error(w, http.StatusInternalServerError, sanitizeActivityText(err.Error(), h.cfg.StudioRoot))
 		return
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})

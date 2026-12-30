@@ -47,8 +47,8 @@ export const App: React.FC = () => {
         getAppSettings().catch(() => null),
       ]);
       setConfig(cfgRes.data);
-      setFiles(fileList);
-      setProjects(projectList);
+      setFiles(Array.isArray(fileList) ? fileList : []);
+      setProjects(Array.isArray(projectList) ? projectList : []);
       setMemory(memData);
       setHealthy(true);
       if (settingsData) {
@@ -76,12 +76,12 @@ export const App: React.FC = () => {
 
   const refreshFiles = useCallback(async () => {
     const next = await listAudioFiles();
-    setFiles(next);
+    setFiles(Array.isArray(next) ? next : []);
   }, []);
 
   const refreshProjects = useCallback(async () => {
     const next = await listStudioProjects();
-    setProjects(next);
+    setProjects(Array.isArray(next) ? next : []);
   }, []);
 
   const refreshMemory = useCallback(async () => {
@@ -94,9 +94,9 @@ export const App: React.FC = () => {
       onRefresh={() => void loadAll()}
       refreshing={refreshing}
       serverHealthy={healthy}
-      projectCount={projects.length}
-      audioCount={files.length}
-      ruleCount={memory?.learnedRules.length ?? 0}
+      projectCount={Array.isArray(projects) ? projects.length : 0}
+      audioCount={Array.isArray(files) ? files.length : 0}
+      ruleCount={Array.isArray(memory?.learnedRules) ? memory.learnedRules.length : 0}
     >
       <SetupWizardModal
         open={wizardOpen}
