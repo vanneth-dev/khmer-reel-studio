@@ -167,8 +167,25 @@ export async function installFfmpegAuto(): Promise<InstallFFmpegResponse> {
   return data;
 }
 
+export interface InstallJobSnapshot {
+  id: string;
+  status: "idle" | "running" | "done" | "error" | "cancelled";
+  mode?: string;
+  currentDepId?: string;
+  currentDepName?: string;
+  detail?: string;
+  stepIndex: number;
+  totalSteps: number;
+  percent: number;
+  results?: InstallDepResult[];
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
 export interface InstallDepResponse {
   ok: boolean;
+  job?: InstallJobSnapshot;
   result?: InstallDepResult;
   message?: string;
   error?: string;
@@ -177,9 +194,16 @@ export interface InstallDepResponse {
 
 export interface InstallAllDepsResponse {
   ok: boolean;
+  job?: InstallJobSnapshot;
   results?: InstallDepResult[];
   message?: string;
   error?: string;
+  settings?: AppSettingsResponse;
+}
+
+export interface InstallStatusResponse {
+  ok: boolean;
+  job: InstallJobSnapshot;
   settings?: AppSettingsResponse;
 }
 
@@ -198,6 +222,16 @@ export async function installAllSkillDeps(includeRecommended = false): Promise<I
     { includeRecommended },
     { timeout: 0 }
   );
+  return data;
+}
+
+export async function getInstallStatus(): Promise<InstallStatusResponse> {
+  const { data } = await publicApi.get<InstallStatusResponse>("/settings/install-status");
+  return data;
+}
+
+export async function cancelInstallJob(): Promise<InstallStatusResponse> {
+  const { data } = await publicApi.post<InstallStatusResponse>("/settings/install-cancel");
   return data;
 }
 

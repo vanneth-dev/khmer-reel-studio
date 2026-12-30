@@ -1,15 +1,20 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Download,
   Loader2,
   RefreshCw,
   ShieldCheck,
+  XCircle,
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import {
+  cancelInstallJob,
+  getInstallStatus,
+  installAllSkillDeps,
   installSkillDep,
   type AppSettingsResponse,
+  type InstallJobSnapshot,
   type SkillDependencyStatus,
 } from "../../features/settings/api";
 import { FriendlyErrorBanner } from "./FriendlyErrorBanner";
@@ -32,107 +37,160 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
   onSettingsUpdated,
 }) => {
   const { lang, t } = useI18n();
-  const [installingDepId, setInstallingDepId] = useState<string | null>(null);
-  const [installingBatch, setInstallingBatch] = useState<null | "required" | "all">(null);
-  const [batchProgress, setBatchProgress] = useState<{
-    current: number;
-    total: number;
-    label: string;
-  } | null>(null);
+  const [activeJob, setActiveJob] = useState<InstallJobSnapshot | null>(null);
+  const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorText, setErrorText] = useState("");
+  const lastCompletedIdRef = useRef<string>("");
 
   const skillDeps: SkillDependencyStatus[] = settings?.readiness?.skillDeps ?? [];
   const requiredDeps = skillDeps.filter((d) => d.category === "required");
   const recommendedDeps = skillDeps.filter((d) => d.category === "recommended");
   const missingRequiredDeps = requiredDeps.filter((d) => !d.ready);
   const missingAllDeps = skillDeps.filter((d) => !d.ready);
-  const isAnyInstalling = installingDepId !== null || installingBatch !== null;
+
+  const isRunning = starting || activeJob?.status === "running";
+
+  // Auto-reconnect to any running background install on mount
+  useEffect(() => {
+    let mounted = true;
+    void getInstallStatus()
+      .then((res) => {
+        if (!mounted || !res.job) return;
+        if (res.job.status === "running") {
+          setActiveJob(res.job);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Poll live status every 1.2s while background smart installer is running
+  useEffect(() => {
+    if (activeJob?.status !== "running") return;
+    let cancelled = false;
+
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await getInstallStatus();
+        if (cancelled || !res.job) return;
+        setActiveJob(res.job);
+        if (res.settings) {
+          onSettingsUpdated(res.settings);
+        }
+        if (res.job.status !== "running") {
+          window.clearInterval(timer);
+          if (lastCompletedIdRef.current !== res.job.id) {
+            lastCompletedIdRef.current = res.job.id;
+            if (!res.settings) {
+              await onRefresh();
+            }
+            if (res.job.status === "done") {
+              setErrorText("");
+              setNotice(
+                lang === "km"
+                  ? "ដំឡើងកម្មវិធីទាំងអស់ដែលត្រូវការបានជោគជ័យ!"
+                  : res.job.detail || "All selected studio requirements are installed and ready!"
+              );
+            } else if (res.job.status === "error") {
+              setErrorText(res.job.error || res.job.detail || "Installation finished with warnings.");
+            } else if (res.job.status === "cancelled") {
+              setNotice(
+                lang === "km"
+                  ? "បានបោះបង់ការដំឡើង។"
+                  : "Installation cancelled."
+              );
+            }
+          }
+        }
+      } catch {
+        // Keep polling gracefully on momentary local hiccup
+      }
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeJob?.status, lang, onRefresh, onSettingsUpdated]);
 
   const handleInstallSingle = async (dep: SkillDependencyStatus) => {
-    setInstallingDepId(dep.id);
-    setBatchProgress({
-      current: 1,
-      total: 1,
-      label: lang === "km" ? dep.nameKm : dep.name,
-    });
+    setStarting(true);
     setErrorText("");
     setNotice("");
     try {
       const res = await installSkillDep(dep.id);
-      if (res.settings) {
+      if (res.job) {
+        setActiveJob(res.job);
+        if (res.job.status === "done") {
+          await onRefresh();
+          setNotice(
+            lang === "km"
+              ? `${dep.nameKm} រួចរាល់!`
+              : res.job.detail || `${dep.name} is ready!`
+          );
+        }
+      } else if (res.settings) {
         onSettingsUpdated(res.settings);
-      } else {
-        await onRefresh();
-      }
-      if (!res.ok) {
-        setErrorText(res.error || `Could not install ${dep.name}`);
-      } else {
-        setNotice(
-          lang === "km"
-            ? `ដំឡើង ${dep.nameKm} រួចរាល់!`
-            : res.message || `${dep.name} installed and ready!`
-        );
+        if (!res.ok) {
+          setErrorText(res.error || `Could not install ${dep.name}`);
+        } else {
+          setNotice(res.message || `${dep.name} installed!`);
+        }
       }
     } catch (err) {
-      setErrorText(err instanceof Error ? err.message : `Failed to install ${dep.name}`);
+      setErrorText(err instanceof Error ? err.message : `Failed to start installing ${dep.name}`);
     } finally {
-      setInstallingDepId(null);
-      setBatchProgress(null);
+      setStarting(false);
     }
   };
 
   const handleInstallBatch = async (mode: "required" | "all") => {
-    const targets = mode === "all" ? missingAllDeps : missingRequiredDeps;
-    if (targets.length === 0) return;
-
-    setInstallingBatch(mode);
+    setStarting(true);
     setErrorText("");
     setNotice("");
-    const failures: string[] = [];
-
     try {
-      for (let i = 0; i < targets.length; i++) {
-        const dep = targets[i];
-        setInstallingDepId(dep.id);
-        setBatchProgress({
-          current: i + 1,
-          total: targets.length,
-          label: lang === "km" ? dep.nameKm : dep.name,
-        });
-        try {
-          const res = await installSkillDep(dep.id);
-          if (res.settings) {
-            onSettingsUpdated(res.settings);
-          }
-          if (!res.ok) {
-            failures.push(`${dep.name}: ${res.error || "failed"}`);
-          }
-        } catch (err) {
-          failures.push(
-            `${dep.name}: ${err instanceof Error ? err.message : "failed"}`
+      const res = await installAllSkillDeps(mode === "all");
+      if (res.job) {
+        setActiveJob(res.job);
+        if (res.job.status === "done") {
+          await onRefresh();
+          setNotice(
+            lang === "km"
+              ? "កម្មវិធីទាំងអស់ដែលត្រូវការរួចរាល់ហើយ!"
+              : res.job.detail || "All selected requirements are already ready!"
           );
         }
+      } else if (res.settings) {
+        onSettingsUpdated(res.settings);
+        if (!res.ok) {
+          setErrorText(res.error || "Some tools could not be installed.");
+        }
       }
-      await onRefresh();
-      if (failures.length > 0) {
-        setErrorText(failures.join(" · "));
-      } else {
-        setNotice(
-          lang === "km"
-            ? "ដំឡើងកម្មវិធីទាំងអស់ដែលត្រូវការបានជោគជ័យ!"
-            : "All selected studio requirements are installed and ready!"
-        );
-      }
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : "Failed to start smart installation");
     } finally {
-      setInstallingDepId(null);
-      setInstallingBatch(null);
-      setBatchProgress(null);
+      setStarting(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    try {
+      const res = await cancelInstallJob();
+      setActiveJob(res.job);
+      if (res.settings) {
+        onSettingsUpdated(res.settings);
+      }
+    } catch {
+      // Ignore cancel errors
     }
   };
 
   const renderRow = (dep: SkillDependencyStatus, isRecommended = false) => {
-    const isInstallingThis = installingDepId === dep.id;
+    const isInstallingThis =
+      activeJob?.status === "running" && activeJob.currentDepId === dep.id;
     return (
       <div
         key={dep.id}
@@ -163,7 +221,7 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
           <button
             type="button"
             onClick={() => void handleInstallSingle(dep)}
-            disabled={isAnyInstalling}
+            disabled={isRunning}
             className={`inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium disabled:opacity-60 rounded-[2px] ${
               isRecommended
                 ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
@@ -224,16 +282,16 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
             <button
               type="button"
               onClick={() => void handleInstallBatch("required")}
-              disabled={isAnyInstalling || loading}
+              disabled={isRunning || loading}
               className="inline-flex items-center gap-1.5 bg-[#4F46E5] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-indigo-700 disabled:opacity-60 rounded-[2px]"
             >
-              {installingBatch === "required" ? (
+              {isRunning && activeJob?.mode === "required" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
               <span className="khmer-safe">
-                {installingBatch === "required"
+                {isRunning && activeJob?.mode === "required"
                   ? lang === "km"
                     ? "កំពុងដំឡើង..."
                     : "Installing Required..."
@@ -247,16 +305,16 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
             <button
               type="button"
               onClick={() => void handleInstallBatch("all")}
-              disabled={isAnyInstalling || loading}
+              disabled={isRunning || loading}
               className="inline-flex items-center gap-1.5 border border-[#4F46E5]/40 bg-indigo-50/70 px-2.5 py-1.5 text-[12px] font-medium text-[#4F46E5] hover:bg-indigo-100/70 disabled:opacity-60 rounded-[2px]"
             >
-              {installingBatch === "all" ? (
+              {isRunning && activeJob?.mode === "all" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
               <span className="khmer-safe">
-                {installingBatch === "all"
+                {isRunning && activeJob?.mode === "all"
                   ? lang === "km"
                     ? "កំពុងដំឡើងទាំងអស់..."
                     : "Installing All..."
@@ -269,7 +327,7 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
           <button
             type="button"
             onClick={() => void onRefresh()}
-            disabled={loading || isAnyInstalling}
+            disabled={loading || isRunning}
             className="inline-flex items-center gap-1.5 border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50 disabled:opacity-60 rounded-[2px]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -278,24 +336,37 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
         </div>
       </div>
 
-      {batchProgress && (
+      {activeJob?.status === "running" && (
         <div className="rounded-[3px] border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[12px] text-indigo-900 font-medium khmer-safe">
-            <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4F46E5]" />
-              {lang === "km"
-                ? `កំពុងដំឡើង (${batchProgress.current}/${batchProgress.total}): ${batchProgress.label}`
-                : `Installing (${batchProgress.current}/${batchProgress.total}): ${batchProgress.label}`}
+          <div className="flex items-center justify-between gap-2 text-[12px] text-indigo-900 font-medium khmer-safe">
+            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#4F46E5]" />
+              <span className="truncate">
+                {activeJob.detail ||
+                  (lang === "km"
+                    ? `កំពុងដំឡើង (${activeJob.stepIndex}/${activeJob.totalSteps})...`
+                    : `Installing (${activeJob.stepIndex}/${activeJob.totalSteps})...`)}
+              </span>
             </span>
-            <span className="text-[11px] font-mono text-indigo-700">
-              {Math.round((batchProgress.current / batchProgress.total) * 100)}%
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-mono text-indigo-700">
+                {activeJob.percent}%
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCancel()}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-indigo-300 bg-white px-2 py-0.5 text-[11px] text-indigo-700 hover:bg-indigo-100/60"
+              >
+                <XCircle className="h-3 w-3" />
+                <span className="khmer-safe">{lang === "km" ? "បោះបង់" : "Cancel"}</span>
+              </button>
+            </div>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-200/70">
             <div
               className="h-full bg-[#4F46E5] transition-all duration-300"
               style={{
-                width: `${Math.max(12, Math.round((batchProgress.current / batchProgress.total) * 100))}%`,
+                width: `${Math.max(8, Math.min(100, activeJob.percent))}%`,
               }}
             />
           </div>

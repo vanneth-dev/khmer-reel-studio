@@ -49,6 +49,7 @@ type Handler struct {
 	db         *db.SocialDB
 	cipher     *crypto.TokenCipher
 	geminiAuth *geminiauth.Manager
+	installMgr *deps.InstallManager
 }
 
 func NewHandler(cfg config.AppConfig, socialDB *db.SocialDB, cipher *crypto.TokenCipher, geminiAuth *geminiauth.Manager) *Handler {
@@ -57,6 +58,7 @@ func NewHandler(cfg config.AppConfig, socialDB *db.SocialDB, cipher *crypto.Toke
 		db:         socialDB,
 		cipher:     cipher,
 		geminiAuth: geminiAuth,
+		installMgr: deps.NewInstallManager(),
 	}
 }
 
@@ -72,6 +74,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/install-ffmpeg", h.handleInstallFFmpeg)
 	mux.HandleFunc("POST /api/settings/install-dep", h.handleInstallDep)
 	mux.HandleFunc("POST /api/settings/install-all-deps", h.handleInstallAllDeps)
+	mux.HandleFunc("GET /api/settings/install-status", h.handleInstallStatus)
+	mux.HandleFunc("POST /api/settings/install-cancel", h.handleInstallCancel)
 }
 
 func (h *Handler) ApplyToEnv() {
@@ -572,21 +576,15 @@ func (h *Handler) handleInstallDep(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	res, err := deps.InstallSkillDependency(r.Context(), h.cfg.StudioRoot, body.ID)
-	if err != nil {
-		httpjson.Write(w, http.StatusOK, map[string]any{
-			"ok":       false,
-			"result":   res,
-			"error":    err.Error(),
-			"settings": h.buildSnapshot(),
-		})
-		return
+	browserPath := ""
+	if h.geminiAuth != nil {
+		browserPath = h.geminiAuth.FindBrowser()
 	}
+	job := h.installMgr.Start(h.cfg.StudioRoot, browserPath, []string{strings.TrimSpace(body.ID)}, false)
 	httpjson.Write(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"result":   res,
-		"message":  res.Message,
-		"settings": h.buildSnapshot(),
+		"ok":      true,
+		"job":     job,
+		"message": job.Detail,
 	})
 }
 
@@ -601,26 +599,31 @@ func (h *Handler) handleInstallAllDeps(w http.ResponseWriter, r *http.Request) {
 	if h.geminiAuth != nil {
 		browserPath = h.geminiAuth.FindBrowser()
 	}
-	results := deps.InstallAllSkillDependencies(r.Context(), h.cfg.StudioRoot, browserPath, body.IncludeRecommended)
-	allOK := true
-	var failedNames []string
-	for _, res := range results {
-		if !res.OK {
-			allOK = false
-			failedNames = append(failedNames, res.Name)
-		}
-	}
-	msg := "All required studio tools are installed and ready."
-	errMsg := ""
-	if !allOK {
-		errMsg = fmt.Sprintf("Some tools could not be installed automatically: %s", strings.Join(failedNames, ", "))
-		msg = errMsg
-	}
+	job := h.installMgr.Start(h.cfg.StudioRoot, browserPath, nil, body.IncludeRecommended)
 	httpjson.Write(w, http.StatusOK, map[string]any{
-		"ok":       allOK,
-		"results":  results,
-		"message":  msg,
-		"error":    errMsg,
+		"ok":      true,
+		"job":     job,
+		"message": job.Detail,
+	})
+}
+
+func (h *Handler) handleInstallStatus(w http.ResponseWriter, r *http.Request) {
+	job := h.installMgr.Status()
+	resp := map[string]any{
+		"ok":  true,
+		"job": job,
+	}
+	if job.Status == "done" || job.Status == "error" || job.Status == "cancelled" {
+		resp["settings"] = h.buildSnapshot()
+	}
+	httpjson.Write(w, http.StatusOK, resp)
+}
+
+func (h *Handler) handleInstallCancel(w http.ResponseWriter, r *http.Request) {
+	job := h.installMgr.Cancel()
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"job":      job,
 		"settings": h.buildSnapshot(),
 	})
 }
