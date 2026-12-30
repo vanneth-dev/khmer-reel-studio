@@ -124,6 +124,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/research/cambodia-topics", h.handleCambodiaTopicResearch)
 	mux.HandleFunc("POST /api/news/generate-post", h.handleGenerateDevNewsPost)
 	mux.HandleFunc("POST /api/news/generate-voice", h.handleGenerateNewsVoice)
+	mux.HandleFunc("POST /api/news/generate-video", h.handleGenerateNewsVideo)
 	mux.HandleFunc("POST /api/news/publish-post", h.handlePublishDevNewsTextPost)
 	mux.HandleFunc("POST /api/news/preview-url", h.handlePreviewNewsURL)
 	mux.HandleFunc("GET /api/news/logs", h.handleListNewsPostLogs)

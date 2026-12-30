@@ -110,11 +110,16 @@ type AutomationConfig struct {
 	NewsActiveStartHour   int      `json:"newsActiveStartHour"`
 	NewsActiveEndHour     int      `json:"newsActiveEndHour"`
 	NewsMaxPerDay         int      `json:"newsMaxPerDay"`
-	NewsVoiceEnabled      bool     `json:"newsVoiceEnabled"`
-	NewsVoice             string   `json:"newsVoice"`
-	NewsVoiceStyle        string   `json:"newsVoiceStyle"`
-	NewsVoiceFormat       string   `json:"newsVoiceFormat"`
-	UpdatedAt             string   `json:"updatedAt"`
+	NewsVoiceEnabled       bool     `json:"newsVoiceEnabled"`
+	NewsVoice              string   `json:"newsVoice"`
+	NewsVoiceStyle         string   `json:"newsVoiceStyle"`
+	NewsVoiceFormat        string   `json:"newsVoiceFormat"`
+	NewsVideoEnabled       bool     `json:"newsVideoEnabled"`
+	NewsVideoStyle         string   `json:"newsVideoStyle"`
+	NewsVideoFormat        string   `json:"newsVideoFormat"`
+	NewsVideoDuration      string   `json:"newsVideoDuration"`
+	NewsVideoScheduleAfter bool     `json:"newsVideoScheduleAfter"`
+	UpdatedAt              string   `json:"updatedAt"`
 }
 
 type AutomationRun struct {
@@ -299,6 +304,11 @@ VALUES (1, 'one_per_day', 0, 1, 'Asia/Phnom_Penh', '["19:30"]', '', '[]', %s);
 		"ALTER TABLE automation_config ADD COLUMN news_voice TEXT NOT NULL DEFAULT '';",
 		"ALTER TABLE automation_config ADD COLUMN news_voice_style TEXT NOT NULL DEFAULT '';",
 		"ALTER TABLE automation_config ADD COLUMN news_voice_format TEXT NOT NULL DEFAULT 'ogg';",
+		"ALTER TABLE automation_config ADD COLUMN news_video_enabled INTEGER NOT NULL DEFAULT 0;",
+		"ALTER TABLE automation_config ADD COLUMN news_video_style TEXT NOT NULL DEFAULT 'N2';",
+		"ALTER TABLE automation_config ADD COLUMN news_video_format TEXT NOT NULL DEFAULT '9:16';",
+		"ALTER TABLE automation_config ADD COLUMN news_video_duration TEXT NOT NULL DEFAULT '45-60s';",
+		"ALTER TABLE automation_config ADD COLUMN news_video_schedule_after INTEGER NOT NULL DEFAULT 1;",
 	}
 	for _, m := range migrations {
 		_ = db.execSQL(m)
@@ -795,8 +805,13 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		NewsIntervalMinutes:   0, // 0 = Smart Auto pacing
 		NewsActiveStartHour:   7,
 		NewsActiveEndHour:     22,
-		NewsMaxPerDay:         4,
-		NewsVoiceFormat:       "ogg",
+		NewsMaxPerDay:          4,
+		NewsVoiceFormat:        "ogg",
+		NewsVideoEnabled:       false,
+		NewsVideoStyle:         "N2",
+		NewsVideoFormat:        "9:16",
+		NewsVideoDuration:      "45-60s",
+		NewsVideoScheduleAfter: true,
 	}
 	if db == nil || !db.ready {
 		return def, nil
@@ -823,6 +838,11 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		       news_voice AS newsVoice,
 		       news_voice_style AS newsVoiceStyle,
 		       news_voice_format AS newsVoiceFormat,
+		       news_video_enabled AS newsVideoEnabledInt,
+		       news_video_style AS newsVideoStyle,
+		       news_video_format AS newsVideoFormat,
+		       news_video_duration AS newsVideoDuration,
+		       news_video_schedule_after AS newsVideoScheduleAfterInt,
 		       updated_at AS updatedAt
 		FROM automation_config WHERE id = 1 LIMIT 1;
 	`)
@@ -830,32 +850,37 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		return def, err
 	}
 	var rows []struct {
-		Preset                  string `json:"preset"`
-		EnabledInt              int    `json:"enabledInt"`
-		RequireApprovalInt      int    `json:"requireApprovalInt"`
-		Timezone                string `json:"timezone"`
-		TimesJSON               string `json:"timesJson"`
-		DefaultGroupID          string `json:"defaultGroupId"`
-		DefaultDestinationIDsJS string `json:"defaultDestinationIdsJson"`
-		AutoGenEnabledInt       int    `json:"autoGenEnabledInt"`
-		AutoGenNiche            string `json:"autoGenNiche"`
-		AutoGenStyle            string `json:"autoGenStyle"`
-		AutoGenFormat           string `json:"autoGenFormat"`
-		AutoGenDuration         string `json:"autoGenDuration"`
-		AutoGenDailyTarget      int    `json:"autoGenDailyTarget"`
-		AutoGenScheduleAfterInt int    `json:"autoGenScheduleAfterInt"`
-		NewsResearchEnabledInt  int    `json:"newsResearchEnabledInt"`
-		NewsResearchTopics      string `json:"newsResearchTopics"`
-		NewsUseGeminiWebInt     int    `json:"newsUseGeminiWebInt"`
-		NewsIntervalMinutes     int    `json:"newsIntervalMinutes"`
-		NewsActiveStartHour     int    `json:"newsActiveStartHour"`
-		NewsActiveEndHour       int    `json:"newsActiveEndHour"`
-		NewsMaxPerDay           int    `json:"newsMaxPerDay"`
-		NewsVoiceEnabledInt     int    `json:"newsVoiceEnabledInt"`
-		NewsVoice               string `json:"newsVoice"`
-		NewsVoiceStyle          string `json:"newsVoiceStyle"`
-		NewsVoiceFormat         string `json:"newsVoiceFormat"`
-		UpdatedAt               string `json:"updatedAt"`
+		Preset                    string `json:"preset"`
+		EnabledInt                int    `json:"enabledInt"`
+		RequireApprovalInt        int    `json:"requireApprovalInt"`
+		Timezone                  string `json:"timezone"`
+		TimesJSON                 string `json:"timesJson"`
+		DefaultGroupID            string `json:"defaultGroupId"`
+		DefaultDestinationIDsJS   string `json:"defaultDestinationIdsJson"`
+		AutoGenEnabledInt         int    `json:"autoGenEnabledInt"`
+		AutoGenNiche              string `json:"autoGenNiche"`
+		AutoGenStyle              string `json:"autoGenStyle"`
+		AutoGenFormat             string `json:"autoGenFormat"`
+		AutoGenDuration           string `json:"autoGenDuration"`
+		AutoGenDailyTarget        int    `json:"autoGenDailyTarget"`
+		AutoGenScheduleAfterInt   int    `json:"autoGenScheduleAfterInt"`
+		NewsResearchEnabledInt    int    `json:"newsResearchEnabledInt"`
+		NewsResearchTopics        string `json:"newsResearchTopics"`
+		NewsUseGeminiWebInt       int    `json:"newsUseGeminiWebInt"`
+		NewsIntervalMinutes       int    `json:"newsIntervalMinutes"`
+		NewsActiveStartHour       int    `json:"newsActiveStartHour"`
+		NewsActiveEndHour         int    `json:"newsActiveEndHour"`
+		NewsMaxPerDay             int    `json:"newsMaxPerDay"`
+		NewsVoiceEnabledInt       int    `json:"newsVoiceEnabledInt"`
+		NewsVoice                 string `json:"newsVoice"`
+		NewsVoiceStyle            string `json:"newsVoiceStyle"`
+		NewsVoiceFormat           string `json:"newsVoiceFormat"`
+		NewsVideoEnabledInt       int    `json:"newsVideoEnabledInt"`
+		NewsVideoStyle            string `json:"newsVideoStyle"`
+		NewsVideoFormat           string `json:"newsVideoFormat"`
+		NewsVideoDuration         string `json:"newsVideoDuration"`
+		NewsVideoScheduleAfterInt int    `json:"newsVideoScheduleAfterInt"`
+		UpdatedAt                 string `json:"updatedAt"`
 	}
 	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) == 0 {
 		return def, nil
@@ -906,33 +931,47 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 	} else {
 		r.NewsVoiceFormat = f
 	}
+	if strings.TrimSpace(r.NewsVideoStyle) == "" {
+		r.NewsVideoStyle = def.NewsVideoStyle
+	}
+	if r.NewsVideoFormat != "9:16" && r.NewsVideoFormat != "16:9" {
+		r.NewsVideoFormat = def.NewsVideoFormat
+	}
+	if strings.TrimSpace(r.NewsVideoDuration) == "" {
+		r.NewsVideoDuration = def.NewsVideoDuration
+	}
 	return AutomationConfig{
-		Preset:                r.Preset,
-		Enabled:               r.EnabledInt != 0,
-		RequireApproval:       r.RequireApprovalInt != 0,
-		Timezone:              r.Timezone,
-		Times:                 times,
-		DefaultGroupID:        r.DefaultGroupID,
-		DefaultDestinationIDs: destIDs,
-		AutoGenEnabled:        r.AutoGenEnabledInt != 0,
-		AutoGenNiche:          r.AutoGenNiche,
-		AutoGenStyle:          r.AutoGenStyle,
-		AutoGenFormat:         r.AutoGenFormat,
-		AutoGenDuration:       r.AutoGenDuration,
-		AutoGenDailyTarget:    r.AutoGenDailyTarget,
-		AutoGenScheduleAfter:  r.AutoGenScheduleAfterInt != 0,
-		NewsResearchEnabled:   r.NewsResearchEnabledInt != 0,
-		NewsResearchTopics:    r.NewsResearchTopics,
-		NewsUseGeminiWeb:      r.NewsUseGeminiWebInt != 0,
-		NewsIntervalMinutes:   r.NewsIntervalMinutes,
-		NewsActiveStartHour:   r.NewsActiveStartHour,
-		NewsActiveEndHour:     r.NewsActiveEndHour,
-		NewsMaxPerDay:         r.NewsMaxPerDay,
-		NewsVoiceEnabled:      r.NewsVoiceEnabledInt != 0,
-		NewsVoice:             r.NewsVoice,
-		NewsVoiceStyle:        r.NewsVoiceStyle,
-		NewsVoiceFormat:       r.NewsVoiceFormat,
-		UpdatedAt:             r.UpdatedAt,
+		Preset:                 r.Preset,
+		Enabled:                r.EnabledInt != 0,
+		RequireApproval:        r.RequireApprovalInt != 0,
+		Timezone:               r.Timezone,
+		Times:                  times,
+		DefaultGroupID:         r.DefaultGroupID,
+		DefaultDestinationIDs:  destIDs,
+		AutoGenEnabled:         r.AutoGenEnabledInt != 0,
+		AutoGenNiche:           r.AutoGenNiche,
+		AutoGenStyle:           r.AutoGenStyle,
+		AutoGenFormat:          r.AutoGenFormat,
+		AutoGenDuration:        r.AutoGenDuration,
+		AutoGenDailyTarget:     r.AutoGenDailyTarget,
+		AutoGenScheduleAfter:   r.AutoGenScheduleAfterInt != 0,
+		NewsResearchEnabled:    r.NewsResearchEnabledInt != 0,
+		NewsResearchTopics:     r.NewsResearchTopics,
+		NewsUseGeminiWeb:       r.NewsUseGeminiWebInt != 0,
+		NewsIntervalMinutes:    r.NewsIntervalMinutes,
+		NewsActiveStartHour:    r.NewsActiveStartHour,
+		NewsActiveEndHour:      r.NewsActiveEndHour,
+		NewsMaxPerDay:          r.NewsMaxPerDay,
+		NewsVoiceEnabled:       r.NewsVoiceEnabledInt != 0,
+		NewsVoice:              r.NewsVoice,
+		NewsVoiceStyle:         r.NewsVoiceStyle,
+		NewsVoiceFormat:        r.NewsVoiceFormat,
+		NewsVideoEnabled:       r.NewsVideoEnabledInt != 0,
+		NewsVideoStyle:         r.NewsVideoStyle,
+		NewsVideoFormat:        r.NewsVideoFormat,
+		NewsVideoDuration:      r.NewsVideoDuration,
+		NewsVideoScheduleAfter: r.NewsVideoScheduleAfterInt != 0,
+		UpdatedAt:              r.UpdatedAt,
 	}, nil
 }
 
@@ -986,9 +1025,18 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 	default:
 		cfg.NewsVoiceFormat = "ogg"
 	}
+	if strings.TrimSpace(cfg.NewsVideoStyle) == "" {
+		cfg.NewsVideoStyle = "N2"
+	}
+	if cfg.NewsVideoFormat != "9:16" && cfg.NewsVideoFormat != "16:9" {
+		cfg.NewsVideoFormat = "9:16"
+	}
+	if strings.TrimSpace(cfg.NewsVideoDuration) == "" {
+		cfg.NewsVideoDuration = "45-60s"
+	}
 	timesJSON, _ := json.Marshal(cfg.Times)
 	destJSON, _ := json.Marshal(cfg.DefaultDestinationIDs)
-	enInt, reqInt, autoGenInt, schedAfterInt, newsEnInt, newsWebInt, newsVoiceInt := 0, 0, 0, 0, 0, 0, 0
+	enInt, reqInt, autoGenInt, schedAfterInt, newsEnInt, newsWebInt, newsVoiceInt, newsVidInt, newsVidSchedInt := 0, 0, 0, 0, 0, 0, 0, 0, 0
 	if cfg.Enabled {
 		enInt = 1
 	}
@@ -1010,16 +1058,24 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 	if cfg.NewsVoiceEnabled {
 		newsVoiceInt = 1
 	}
+	if cfg.NewsVideoEnabled {
+		newsVidInt = 1
+	}
+	if cfg.NewsVideoScheduleAfter {
+		newsVidSchedInt = 1
+	}
 	q := fmt.Sprintf(`
 INSERT OR REPLACE INTO automation_config
 (id, preset, enabled, require_approval, timezone, times_json, default_group_id, default_destination_ids_json,
  auto_gen_enabled, auto_gen_niche, auto_gen_style, auto_gen_format, auto_gen_duration, auto_gen_daily_target, auto_gen_schedule_after,
- news_research_enabled, news_research_topics, news_use_gemini_web, news_interval_minutes, news_active_start_hour, news_active_end_hour, news_max_per_day, news_voice_enabled, news_voice, news_voice_style, news_voice_format, updated_at)
-VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %d, %d, %d, %d, %d, %s, %s, %s, %s);
+ news_research_enabled, news_research_topics, news_use_gemini_web, news_interval_minutes, news_active_start_hour, news_active_end_hour, news_max_per_day, news_voice_enabled, news_voice, news_voice_style, news_voice_format,
+ news_video_enabled, news_video_style, news_video_format, news_video_duration, news_video_schedule_after, updated_at)
+VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %d, %d, %d, %d, %d, %s, %s, %s, %d, %s, %s, %s, %d, %s);
 `,
 		sqlQuote(cfg.Preset), enInt, reqInt, sqlQuote(cfg.Timezone), sqlQuote(string(timesJSON)), sqlQuote(cfg.DefaultGroupID), sqlQuote(string(destJSON)),
 		autoGenInt, sqlQuote(cfg.AutoGenNiche), sqlQuote(cfg.AutoGenStyle), sqlQuote(cfg.AutoGenFormat), sqlQuote(cfg.AutoGenDuration), cfg.AutoGenDailyTarget, schedAfterInt,
-		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, cfg.NewsIntervalMinutes, cfg.NewsActiveStartHour, cfg.NewsActiveEndHour, cfg.NewsMaxPerDay, newsVoiceInt, sqlQuote(cfg.NewsVoice), sqlQuote(cfg.NewsVoiceStyle), sqlQuote(cfg.NewsVoiceFormat), sqlQuote(now),
+		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, cfg.NewsIntervalMinutes, cfg.NewsActiveStartHour, cfg.NewsActiveEndHour, cfg.NewsMaxPerDay, newsVoiceInt, sqlQuote(cfg.NewsVoice), sqlQuote(cfg.NewsVoiceStyle), sqlQuote(cfg.NewsVoiceFormat),
+		newsVidInt, sqlQuote(cfg.NewsVideoStyle), sqlQuote(cfg.NewsVideoFormat), sqlQuote(cfg.NewsVideoDuration), newsVidSchedInt, sqlQuote(now),
 	)
 	return db.execSQL(q)
 }

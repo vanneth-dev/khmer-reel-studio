@@ -141,6 +141,11 @@ export interface AutomationConfig {
   newsVoice?: string;
   newsVoiceStyle?: string;
   newsVoiceFormat?: "ogg" | "mp3" | "wav" | string;
+  newsVideoEnabled?: boolean;
+  newsVideoStyle?: string;
+  newsVideoFormat?: "9:16" | "16:9" | string;
+  newsVideoDuration?: string;
+  newsVideoScheduleAfter?: boolean;
   updatedAt?: string;
 }
 
@@ -643,6 +648,22 @@ export async function generateNewsVoice(
       voiceFormat: options?.voiceFormat || "ogg",
     },
     { timeout: 180000 },
+  );
+  return data;
+}
+
+export async function generateNewsVideo(payload: {
+  title?: string;
+  postText: string;
+  sourceUrl?: string;
+  style?: string;
+  format?: string;
+  duration?: string;
+  scheduleAfter?: boolean;
+}): Promise<{ ok: boolean; live: AutoGenLiveState }> {
+  const { data } = await publicApi.post<{ ok: boolean; live: AutoGenLiveState }>(
+    "/news/generate-video",
+    payload,
   );
   return data;
 }

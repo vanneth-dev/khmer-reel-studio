@@ -31,6 +31,7 @@ import {
 import {
   emergencyStopAutomation,
   generateDevNewsPost,
+  generateNewsVideo,
   generateNewsVoice,
   getAutoGenStatus,
   getAutomationState,
@@ -142,6 +143,15 @@ const NEWS_INTERVAL_OPTIONS = [
   { minutes: 180, labelEn: "Every 3 hours", labelKm: "រៀងរាល់ ៣ ម៉ោង" },
 ];
 
+const NEWS_VIDEO_STYLES = [
+  { id: "N1", labelEn: "N1 · 3D Broadcast News Desk", labelKm: "N1 · ស្ទូឌីយោព័ត៌មាន 3D" },
+  { id: "N2", labelEn: "N2 · Breaking Flash Kinetic (Default)", labelKm: "N2 · ព័ត៌មានទាន់ហេតុការណ៍ 9:16 (លំនាំដើម)" },
+  { id: "N3", labelEn: "N3 · Tech & AI News Digest", labelKm: "N3 · ព័ត៌មានបច្ចេកវិទ្យា & AI" },
+  { id: "N4", labelEn: "N4 · Newspaper Highlighter", labelKm: "N4 · ព័ត៌មានកាសែត & ហាយឡាយ" },
+  { id: "N5", labelEn: "N5 · Geo-Map / ASEAN News", labelKm: "N5 · ព័ត៌មានផែនទី កម្ពុជា-អាស៊ាន" },
+  { id: "N6", labelEn: "N6 · Economy & Market Data", labelKm: "N6 · ព័ត៌មានសេដ្ឋកិច្ច & ទីផ្សារ" },
+] as const;
+
 const AUTO_GEN_STYLES = [
   { id: "AI recommendation", label: "AI Recommendation (Best for Topic)" },
   { id: "stickman", label: "#1 Story Stick-Cartoon" },
@@ -151,6 +161,12 @@ const AUTO_GEN_STYLES = [
   { id: "chibi-story", label: "#7 Chibi Story 2D" },
   { id: "cartoon-3d-world", label: "#9 2D Card-in-3D World" },
   { id: "cambodia-folktale-25d", label: "#9b Khmer 2.5D Tales (ភូមិសប្បាយ)" },
+  { id: "N1", label: "N1 · Khmer Broadcast News Desk (3D)" },
+  { id: "N2", label: "N2 · Khmer Breaking Flash News" },
+  { id: "N3", label: "N3 · Khmer Tech & AI News Digest" },
+  { id: "N4", label: "N4 · Newspaper Highlighter News" },
+  { id: "N5", label: "N5 · Geo-Map / ASEAN News" },
+  { id: "N6", label: "N6 · Economy & Market Data News" },
 ];
 
 function formatICT(iso?: string): string {
@@ -200,6 +216,7 @@ export const AutomationPage: React.FC = () => {
   const [newsSource, setNewsSource] = useState("");
   const [newsQASummary, setNewsQASummary] = useState("");
   const [generatingNewsVoice, setGeneratingNewsVoice] = useState(false);
+  const [generatingNewsVideo, setGeneratingNewsVideo] = useState(false);
   const [newsVoiceUrl, setNewsVoiceUrl] = useState("");
   const [newsVoicePath, setNewsVoicePath] = useState("");
   const [voiceCatalog, setVoiceCatalog] = useState<VoiceCatalogItem[]>([]);
@@ -458,6 +475,35 @@ export const AutomationPage: React.FC = () => {
       setError(extractErrorMessage(err, "Could not generate Khmer voice news."));
     } finally {
       setGeneratingNewsVoice(false);
+    }
+  };
+
+  const handleGenerateNewsVideoNow = async () => {
+    const text = newsDraftText.trim();
+    if (!text || !config || generatingNewsVideo || live?.running) return;
+    setGeneratingNewsVideo(true);
+    setError(null);
+    try {
+      const firstLine = text.split("\n").find((l) => l.trim().length > 0)?.trim() || "Khmer News Video";
+      const res = await generateNewsVideo({
+        title: firstLine.slice(0, 120),
+        postText: text,
+        sourceUrl: newsDraftUrl.trim() || undefined,
+        style: config.newsVideoStyle || "N2",
+        format: config.newsVideoFormat || "9:16",
+        duration: config.newsVideoDuration || "45-60s",
+        scheduleAfter: config.newsVideoScheduleAfter ?? true,
+      });
+      setLive(res.live);
+      showNotice(
+        lang === "km"
+          ? `បានចាប់ផ្តើមបង្កើតវីដេអូព័ត៌មាន (${config.newsVideoStyle || "N2"} · ${config.newsVideoFormat || "9:16"}) រួចរាល់!`
+          : `Started rendering Khmer News Video (${config.newsVideoStyle || "N2"} · ${config.newsVideoFormat || "9:16"})!`,
+      );
+    } catch (err) {
+      setError(extractErrorMessage(err, "Could not start News Video render."));
+    } finally {
+      setGeneratingNewsVideo(false);
     }
   };
 
@@ -857,8 +903,8 @@ export const AutomationPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Enable Auto News Research + Use Gemini Web Session + Voice News (TTS) */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {/* Enable Auto News Research + Use Gemini Web Session + Voice News (TTS) + News as Video */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
                     <div className="space-y-0.5">
                       <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
@@ -925,7 +971,151 @@ export const AutomationPage: React.FC = () => {
                       className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
                     />
                   </label>
+
+                  <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 khmer-safe">
+                        <Clapperboard className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                        {t("auto.newsVideoLabel")}
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
+                        {t("auto.newsVideoHint")}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(config.newsVideoEnabled)}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          newsVideoEnabled: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
+                    />
+                  </label>
                 </div>
+
+                {/* News as Video Settings Card (shown when News as Video is checked) */}
+                {config.newsVideoEnabled && (
+                  <div className="rounded-[4px] border border-[var(--studio-indigo-border)] bg-white overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                    <div className="px-4 py-2.5 bg-[var(--studio-indigo-soft)]/55 border-b border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-primary)] text-white flex items-center justify-center shrink-0">
+                          <Clapperboard className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                            {t("auto.newsVideoConfigTitle")}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-[2px] bg-white border border-[var(--studio-indigo-border)] text-[10px] font-mono font-semibold text-[var(--studio-indigo-ink)]">
+                            {config.newsVideoStyle || "N2"} · {config.newsVideoFormat || "9:16"} · $0 Local
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-[var(--studio-muted)]">
+                        Charon Dry Voice · No Outro SFX
+                      </span>
+                    </div>
+
+                    <div className="p-4 space-y-3.5">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
+                            {t("auto.newsVideoStyleLabel")}
+                          </span>
+                          <select
+                            value={config.newsVideoStyle || "N2"}
+                            onChange={(e) =>
+                              setConfig({ ...config, newsVideoStyle: e.target.value })
+                            }
+                            className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
+                          >
+                            {NEWS_VIDEO_STYLES.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {lang === "km" ? st.labelKm : st.labelEn}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
+                            {t("auto.newsVideoFormatLabel")}
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {([
+                              { id: "9:16", label: "9:16 Reel" },
+                              { id: "16:9", label: "16:9 Wide" },
+                            ] as const).map((fmt) => {
+                              const active = (config.newsVideoFormat || "9:16") === fmt.id;
+                              return (
+                                <button
+                                  key={fmt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setConfig({ ...config, newsVideoFormat: fmt.id })
+                                  }
+                                  className={`h-9 rounded-[3px] border text-xs font-medium transition-colors ${
+                                    active
+                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-semibold"
+                                      : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                                  }`}
+                                >
+                                  {fmt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-semibold text-[var(--studio-secondary)] khmer-safe">
+                            {t("auto.newsVideoDurationLabel")}
+                          </span>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(["45-60s", "60-90s", "2-4m"] as const).map((dur) => {
+                              const active = (config.newsVideoDuration || "45-60s") === dur;
+                              return (
+                                <button
+                                  key={dur}
+                                  type="button"
+                                  onClick={() =>
+                                    setConfig({ ...config, newsVideoDuration: dur })
+                                  }
+                                  className={`h-9 rounded-[3px] border text-xs font-mono font-medium transition-colors ${
+                                    active
+                                      ? "bg-[var(--studio-indigo-soft)] border-[var(--studio-primary)] text-[var(--studio-indigo-ink)] font-semibold"
+                                      : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-secondary)] hover:bg-[var(--studio-surface-subtle)]"
+                                  }`}
+                                >
+                                  {dur}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2.5 pt-2.5 border-t border-[var(--studio-border)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.newsVideoScheduleAfter ?? true}
+                          onChange={(e) =>
+                            setConfig({
+                              ...config,
+                              newsVideoScheduleAfter: e.target.checked,
+                            })
+                          }
+                          className="h-3.5 w-3.5 rounded accent-[var(--studio-primary)] shrink-0"
+                        />
+                        <span className="text-xs font-medium text-[var(--studio-ink)] khmer-safe">
+                          {t("auto.newsVideoScheduleLabel")}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                )}
 
                 {/* Voice & Voice Style Picker (shown when Voice News TTS is checked) */}
                 {config.newsVoiceEnabled && (() => {
@@ -1791,6 +1981,62 @@ export const AutomationPage: React.FC = () => {
                         )}
                       </div>
                     )}
+
+                    {/* News as Video (N1-N6) Render Action & Live Status */}
+                    <div className="p-3 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/60 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={generatingNewsVideo || Boolean(live?.running) || !newsDraftText.trim()}
+                          onClick={() => void handleGenerateNewsVideoNow()}
+                          className="h-8 inline-flex items-center gap-1.5 px-3 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-xs font-medium disabled:opacity-50"
+                        >
+                          {generatingNewsVideo || live?.running ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Clapperboard className="h-3.5 w-3.5" />
+                          )}
+                          <span className="khmer-safe">
+                            {generatingNewsVideo || live?.running
+                              ? t("auto.newsVideoBusy")
+                              : t("auto.newsVideoBtn")}
+                          </span>
+                        </button>
+                        <span className="px-2 py-0.5 rounded-[2px] bg-white border border-[var(--studio-border)] text-[11px] font-mono text-[var(--studio-secondary)]">
+                          {config.newsVideoStyle || "N2"} · {config.newsVideoFormat || "9:16"} · {config.newsVideoDuration || "45-60s"}
+                        </span>
+                      </div>
+
+                      {live && (live.projectSlug?.startsWith("news_") || live.trigger?.startsWith("news_video")) && (
+                        <div className="flex items-center gap-2 text-xs">
+                          {live.running ? (
+                            <span className="inline-flex items-center gap-1.5 text-[var(--studio-primary)] font-medium">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              {live.step || "rendering"}
+                            </span>
+                          ) : live.step === "error" ? (
+                            <span className="inline-flex items-center gap-1 text-[var(--studio-danger-ink)] font-medium">
+                              <XCircle className="h-3.5 w-3.5" />
+                              {live.lastError || "Render failed"}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[var(--studio-success-ink)] font-medium">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Ready
+                            </span>
+                          )}
+                          {live.projectSlug && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/projects/${live.projectSlug}`)}
+                              className="font-mono text-[var(--studio-primary)] hover:underline"
+                            >
+                              {live.projectSlug}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
 
                     {newsPublishResults.length > 0 && (
                       <div className="space-y-1.5">

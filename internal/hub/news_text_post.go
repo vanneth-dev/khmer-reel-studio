@@ -1024,4 +1024,18 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		Detail:   fmt.Sprintf("Auto-posted @devnewskh text news to %d channel(s) (every %d min)", published, cfg.NewsIntervalMinutes),
 	})
 	log.Printf("[Auto-News Worker] Published @devnewskh text post to %d channel(s): %s", published, firstLine)
+
+	if cfg.NewsVideoEnabled {
+		go h.runNewsVideoPipeline(
+			cfg,
+			firstLine,
+			postText,
+			srcURL,
+			cfg.NewsVideoStyle,
+			cfg.NewsVideoFormat,
+			cfg.NewsVideoDuration,
+			cfg.NewsVideoScheduleAfter,
+			"scheduled",
+		)
+	}
 }
