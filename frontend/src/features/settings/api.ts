@@ -8,6 +8,30 @@ export interface AutoStartStatus {
   supported: boolean;
 }
 
+export interface SkillDependencyStatus {
+  id: string;
+  name: string;
+  nameKm: string;
+  category: "required" | "recommended";
+  purpose: string;
+  purposeKm: string;
+  ready: boolean;
+  canInstall: boolean;
+  path?: string;
+  version?: string;
+  installHint?: string;
+}
+
+export interface InstallDepResult {
+  id: string;
+  name: string;
+  ok: boolean;
+  skipped?: boolean;
+  message?: string;
+  error?: string;
+  path?: string;
+}
+
 export interface AppSettingsReadiness {
   browserReady: boolean;
   browserPath: string;
@@ -17,9 +41,14 @@ export interface AppSettingsReadiness {
   geminiHealthyCount: number;
   geminiTotalCount: number;
   ffmpegReady: boolean;
+  ffmpegPath?: string;
   dbEncrypted: boolean;
   encryptionSource: string;
   inDocker: boolean;
+  skillDeps?: SkillDependencyStatus[];
+  skillRequiredReady?: boolean;
+  skillMissingRequiredCount?: number;
+  skillMissingRecommendedCount?: number;
 }
 
 export interface AppSettingsResponse {
@@ -128,7 +157,43 @@ export interface InstallFFmpegResponse {
 }
 
 export async function installFfmpegAuto(): Promise<InstallFFmpegResponse> {
-  const { data } = await publicApi.post<InstallFFmpegResponse>("/settings/install-ffmpeg");
+  const { data } = await publicApi.post<InstallFFmpegResponse>("/settings/install-ffmpeg", undefined, {
+    timeout: 0,
+  });
+  return data;
+}
+
+export interface InstallDepResponse {
+  ok: boolean;
+  result?: InstallDepResult;
+  message?: string;
+  error?: string;
+  settings?: AppSettingsResponse;
+}
+
+export interface InstallAllDepsResponse {
+  ok: boolean;
+  results?: InstallDepResult[];
+  message?: string;
+  error?: string;
+  settings?: AppSettingsResponse;
+}
+
+export async function installSkillDep(id: string): Promise<InstallDepResponse> {
+  const { data } = await publicApi.post<InstallDepResponse>(
+    "/settings/install-dep",
+    { id },
+    { timeout: 0 }
+  );
+  return data;
+}
+
+export async function installAllSkillDeps(includeRecommended = false): Promise<InstallAllDepsResponse> {
+  const { data } = await publicApi.post<InstallAllDepsResponse>(
+    "/settings/install-all-deps",
+    { includeRecommended },
+    { timeout: 0 }
+  );
   return data;
 }
 

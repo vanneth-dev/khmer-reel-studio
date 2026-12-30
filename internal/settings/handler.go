@@ -70,6 +70,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/settings/update/apply", h.handleApplyUpdate)
 	mux.HandleFunc("POST /api/settings/test-connection", h.handleTestConnection)
 	mux.HandleFunc("POST /api/settings/install-ffmpeg", h.handleInstallFFmpeg)
+	mux.HandleFunc("POST /api/settings/install-dep", h.handleInstallDep)
+	mux.HandleFunc("POST /api/settings/install-all-deps", h.handleInstallAllDeps)
 }
 
 func (h *Handler) ApplyToEnv() {
@@ -182,6 +184,19 @@ func (h *Handler) buildSnapshot() map[string]any {
 		encryptionSource = h.cipher.Source()
 	}
 
+	skillDeps := deps.CheckSkillDependencies(h.cfg.StudioRoot, browserPath)
+	missingRequired := 0
+	missingRecommended := 0
+	for _, d := range skillDeps {
+		if !d.Ready {
+			if d.Category == "required" {
+				missingRequired++
+			} else {
+				missingRecommended++
+			}
+		}
+	}
+
 	return map[string]any{
 		"ok":            true,
 		"appVersion":    updater.Version,
@@ -190,18 +205,22 @@ func (h *Handler) buildSnapshot() map[string]any {
 		"maskedSecrets": maskedSecrets,
 		"autostart":     autostart.Status(h.cfg.StudioRoot),
 		"readiness": map[string]any{
-			"browserReady":       browserPath != "",
-			"browserPath":        browserPath,
-			"obscuraReady":       obscuraPath != "",
-			"obscuraPath":        obscuraPath,
-			"geminiReady":        geminiHealthy > 0,
-			"geminiHealthyCount": geminiHealthy,
-			"geminiTotalCount":   geminiTotal,
-			"ffmpegReady":        ffmpegPath != "",
-			"ffmpegPath":         ffmpegPath,
-			"dbEncrypted":        h.cipher != nil,
-			"encryptionSource":   encryptionSource,
-			"inDocker":           dockerErr == nil,
+			"browserReady":               browserPath != "",
+			"browserPath":                browserPath,
+			"obscuraReady":               obscuraPath != "",
+			"obscuraPath":                obscuraPath,
+			"geminiReady":                geminiHealthy > 0,
+			"geminiHealthyCount":         geminiHealthy,
+			"geminiTotalCount":           geminiTotal,
+			"ffmpegReady":                ffmpegPath != "",
+			"ffmpegPath":                 ffmpegPath,
+			"dbEncrypted":                h.cipher != nil,
+			"encryptionSource":           encryptionSource,
+			"inDocker":                   dockerErr == nil,
+			"skillDeps":                  skillDeps,
+			"skillRequiredReady":         missingRequired == 0,
+			"skillMissingRequiredCount":  missingRequired,
+			"skillMissingRecommendedCount": missingRecommended,
 		},
 	}
 }
@@ -538,6 +557,70 @@ func (h *Handler) handleInstallFFmpeg(w http.ResponseWriter, r *http.Request) {
 		"ok":       true,
 		"path":     path,
 		"message":  "FFmpeg installed successfully.",
+		"settings": h.buildSnapshot(),
+	})
+}
+
+func (h *Handler) handleInstallDep(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{
+			"ok":    false,
+			"error": "Missing dependency id",
+		})
+		return
+	}
+	res, err := deps.InstallSkillDependency(r.Context(), h.cfg.StudioRoot, body.ID)
+	if err != nil {
+		httpjson.Write(w, http.StatusOK, map[string]any{
+			"ok":       false,
+			"result":   res,
+			"error":    err.Error(),
+			"settings": h.buildSnapshot(),
+		})
+		return
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"result":   res,
+		"message":  res.Message,
+		"settings": h.buildSnapshot(),
+	})
+}
+
+func (h *Handler) handleInstallAllDeps(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IncludeRecommended bool `json:"includeRecommended"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	browserPath := ""
+	if h.geminiAuth != nil {
+		browserPath = h.geminiAuth.FindBrowser()
+	}
+	results := deps.InstallAllSkillDependencies(r.Context(), h.cfg.StudioRoot, browserPath, body.IncludeRecommended)
+	allOK := true
+	var failedNames []string
+	for _, res := range results {
+		if !res.OK {
+			allOK = false
+			failedNames = append(failedNames, res.Name)
+		}
+	}
+	msg := "All required studio tools are installed and ready."
+	errMsg := ""
+	if !allOK {
+		errMsg = fmt.Sprintf("Some tools could not be installed automatically: %s", strings.Join(failedNames, ", "))
+		msg = errMsg
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":       allOK,
+		"results":  results,
+		"message":  msg,
+		"error":    errMsg,
 		"settings": h.buildSnapshot(),
 	})
 }

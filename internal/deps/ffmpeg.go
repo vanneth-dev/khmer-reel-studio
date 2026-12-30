@@ -103,7 +103,7 @@ func InstallFFmpeg(ctx context.Context, studioRoot string) (string, error) {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "Khmer-Reel-Studio-Installer/1.0")
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := &http.Client{Timeout: 10 * time.Minute}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("could not download FFmpeg: %w", err)
@@ -124,14 +124,21 @@ func InstallFFmpeg(ctx context.Context, studioRoot string) (string, error) {
 	outFile.Close()
 
 	binName := "ffmpeg"
+	probeName := "ffprobe"
 	if runtime.GOOS == "windows" {
 		binName = "ffmpeg.exe"
+		probeName = "ffprobe.exe"
 	}
 	destPath := filepath.Join(binDir, binName)
 	if err := extractSingleBinaryFromZip(archivePath, binName, destPath); err != nil {
 		return "", err
 	}
 	_ = os.Chmod(destPath, 0o755)
+	// Also extract ffprobe if present in the same archive (required by qa_video.py / verify_sync.py).
+	probeDest := filepath.Join(binDir, probeName)
+	if pErr := extractSingleBinaryFromZip(archivePath, probeName, probeDest); pErr == nil {
+		_ = os.Chmod(probeDest, 0o755)
+	}
 	EnsurePathIncludesLocalBin(studioRoot)
 	return destPath, nil
 }
