@@ -35,6 +35,40 @@ export function formatLatencyMs(ms: number): string {
   return `${Math.round(ms)} ms`;
 }
 
+export interface SpeedRating {
+  labelKey: string;
+  badgeClass: string;
+}
+
+export function getSpeedRating(ms: number): SpeedRating {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return {
+      labelKey: "logs.speed.none",
+      badgeClass:
+        "bg-[var(--studio-surface-subtle)] text-[var(--studio-muted)] border-[var(--studio-border)]",
+    };
+  }
+  if (ms < 300) {
+    return {
+      labelKey: "logs.speed.fast",
+      badgeClass:
+        "bg-[var(--studio-success-bg)] text-[var(--studio-success-ink)] border-[var(--studio-success-border)]",
+    };
+  }
+  if (ms <= 1000) {
+    return {
+      labelKey: "logs.speed.normal",
+      badgeClass:
+        "bg-[var(--studio-warning-bg)] text-[var(--studio-warning-ink)] border-[var(--studio-warning-border)]",
+    };
+  }
+  return {
+    labelKey: "logs.speed.slow",
+    badgeClass:
+      "bg-[var(--studio-danger-bg)] text-[var(--studio-danger-ink)] border-[var(--studio-danger-border)]",
+  };
+}
+
 export function formatShortDate(dateStr: string): string {
   if (!dateStr) {
     return "";

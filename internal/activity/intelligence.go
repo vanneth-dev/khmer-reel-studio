@@ -355,22 +355,22 @@ func (h *Handler) buildActivityIntelligence(days int) (ActivityIntelligenceRespo
 	actorTotal := breakdown.UserEvents + breakdown.AgentEvents + breakdown.SystemEvents
 	actorBreakdown := []BreakdownSlice{
 		{Key: "user", Label: "You", Count: breakdown.UserEvents, Share: computeShare(breakdown.UserEvents, actorTotal)},
-		{Key: "ai_agent", Label: "AI Agent", Count: breakdown.AgentEvents, Share: computeShare(breakdown.AgentEvents, actorTotal)},
-		{Key: "system", Label: "System", Count: breakdown.SystemEvents, Share: computeShare(breakdown.SystemEvents, actorTotal)},
+		{Key: "ai_agent", Label: "AI Helper", Count: breakdown.AgentEvents, Share: computeShare(breakdown.AgentEvents, actorTotal)},
+		{Key: "system", Label: "Auto Tasks", Count: breakdown.SystemEvents, Share: computeShare(breakdown.SystemEvents, actorTotal)},
 	}
 
 	statusTotal := breakdown.Status2xx + breakdown.Status4xx + breakdown.Status5xx
 	statusBreakdown := []BreakdownSlice{
-		{Key: "2xx", Label: "OK (2xx)", Count: breakdown.Status2xx, Share: computeShare(breakdown.Status2xx, statusTotal)},
-		{Key: "4xx", Label: "Client Error (4xx)", Count: breakdown.Status4xx, Share: computeShare(breakdown.Status4xx, statusTotal)},
-		{Key: "5xx", Label: "Server Error (5xx)", Count: breakdown.Status5xx, Share: computeShare(breakdown.Status5xx, statusTotal)},
+		{Key: "2xx", Label: "Worked OK", Count: breakdown.Status2xx, Share: computeShare(breakdown.Status2xx, statusTotal)},
+		{Key: "4xx", Label: "Input Error", Count: breakdown.Status4xx, Share: computeShare(breakdown.Status4xx, statusTotal)},
+		{Key: "5xx", Label: "App Error", Count: breakdown.Status5xx, Share: computeShare(breakdown.Status5xx, statusTotal)},
 	}
 
 	eventTotal := breakdown.APICalls + breakdown.PageViews + breakdown.UIActions
 	eventTypeBreakdown := []BreakdownSlice{
-		{Key: "api_call", Label: "API", Count: breakdown.APICalls, Share: computeShare(breakdown.APICalls, eventTotal)},
-		{Key: "page_view", Label: "Pages", Count: breakdown.PageViews, Share: computeShare(breakdown.PageViews, eventTotal)},
-		{Key: "ui_action", Label: "Clicks", Count: breakdown.UIActions, Share: computeShare(breakdown.UIActions, eventTotal)},
+		{Key: "api_call", Label: "App Requests", Count: breakdown.APICalls, Share: computeShare(breakdown.APICalls, eventTotal)},
+		{Key: "page_view", Label: "Pages Opened", Count: breakdown.PageViews, Share: computeShare(breakdown.PageViews, eventTotal)},
+		{Key: "ui_action", Label: "Button Clicks", Count: breakdown.UIActions, Share: computeShare(breakdown.UIActions, eventTotal)},
 	}
 
 	score, status := computeReliability(overview, breakdown.Status5xx)

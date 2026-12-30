@@ -1134,7 +1134,18 @@ func buildPipelineNodes(
 		projStatus = "healthy"
 	}
 	if projFeat.ErrorCount > 0 {
-		projScore = clampScore(projScore - projFeat.ErrorCount*10)
+		if projFeat.TotalEvents > 0 {
+			rate := float64(projFeat.ErrorCount) / float64(projFeat.TotalEvents)
+			if rate >= 0.25 {
+				projScore = clampScore(projScore - 45)
+			} else if rate >= 0.05 {
+				projScore = clampScore(projScore - 20)
+			} else {
+				projScore = clampScore(projScore - 5)
+			}
+		} else {
+			projScore = clampScore(projScore - 10)
+		}
 		projStatus = statusFromScore(projScore)
 	}
 
@@ -1184,48 +1195,73 @@ func buildPipelineNodes(
 		anaStatus = statusFromScore(anaScore)
 	}
 
+	resSub := "Ready"
+	if resFeat.ErrorCount > 0 {
+		resSub = fmt.Sprintf("%d errors", resFeat.ErrorCount)
+	}
+
+	studioMetricLabel := "Actions"
+	studioMetricValue := fmt.Sprintf("%d", studioEvents)
+	if memHealth.TotalRuns > 0 {
+		studioMetricLabel = "Voice takes"
+		studioMetricValue = fmt.Sprintf("%d", memHealth.TotalRuns)
+	}
+	studioSub := "Working well"
+	if studioErrors > 0 {
+		studioSub = fmt.Sprintf("%d errors", studioErrors)
+	}
+
+	projSub := "No videos yet"
+	if totalProjects > 0 {
+		if renderedProjects == totalProjects {
+			projSub = "All ready"
+		} else {
+			projSub = fmt.Sprintf("%d unfinished", totalProjects-renderedProjects)
+		}
+	}
+
 	return []PipelineNodeStat{
 		{
 			ID:          "research",
-			Label:       "Research",
+			Label:       "Ideas",
 			Stage:       1,
 			Status:      resStatus,
-			MetricLabel: "Saved Topics",
+			MetricLabel: "Saved ideas",
 			MetricValue: fmt.Sprintf("%d", topicsCount),
-			SubMetric:   fmt.Sprintf("%d actions · %d errors", resFeat.TotalEvents, resFeat.ErrorCount),
+			SubMetric:   resSub,
 			ErrorCount:  resFeat.ErrorCount,
 			HealthScore: resScore,
 		},
 		{
 			ID:          "skills",
-			Label:       "SKILLs",
+			Label:       "Tools & SKILLs",
 			Stage:       2,
 			Status:      skillsStatus,
-			MetricLabel: "Tools Ready",
+			MetricLabel: "Tools ready",
 			MetricValue: fmt.Sprintf("%d/%d", depsReady, depsTotal),
-			SubMetric:   fmt.Sprintf("%d skills · %d rules", skillsCount, memHealth.EnabledRules),
+			SubMetric:   fmt.Sprintf("%d SKILLs", skillsCount),
 			ErrorCount:  reqMissing,
 			HealthScore: skillsScore,
 		},
 		{
 			ID:          "studio",
-			Label:       "Video & Voice",
+			Label:       "Create Video",
 			Stage:       3,
 			Status:      studioStatus,
-			MetricLabel: "Studio Runs",
-			MetricValue: fmt.Sprintf("%d", studioEvents),
-			SubMetric:   fmt.Sprintf("%d voice runs · %.1f%% good", memHealth.TotalRuns, memHealth.GoodRate),
+			MetricLabel: studioMetricLabel,
+			MetricValue: studioMetricValue,
+			SubMetric:   studioSub,
 			ErrorCount:  studioErrors,
 			HealthScore: studioScore,
 		},
 		{
 			ID:          "projects",
-			Label:       "Projects",
+			Label:       "Saved Videos",
 			Stage:       4,
 			Status:      projStatus,
-			MetricLabel: "Ready MP4s",
+			MetricLabel: "Ready videos",
 			MetricValue: fmt.Sprintf("%d/%d", renderedProjects, totalProjects),
-			SubMetric:   fmt.Sprintf("%d actions", projFeat.TotalEvents),
+			SubMetric:   projSub,
 			ErrorCount:  projFeat.ErrorCount,
 			HealthScore: projScore,
 		},
@@ -1234,20 +1270,20 @@ func buildPipelineNodes(
 			Label:       "Publish",
 			Stage:       5,
 			Status:      pubStatus,
-			MetricLabel: "Posts OK",
-			MetricValue: fmt.Sprintf("%.1f%%", publishSuccessRate),
-			SubMetric:   fmt.Sprintf("%d posted · %d failed · %d/%d channels ok", publishedJobs, failedJobs, healthyChannels, connectedChannels),
+			MetricLabel: "Posted",
+			MetricValue: fmt.Sprintf("%d", publishedJobs),
+			SubMetric:   fmt.Sprintf("%d channels · %d failed", connectedChannels, failedJobs),
 			ErrorCount:  pubErrors,
 			HealthScore: pubScore,
 		},
 		{
 			ID:          "analytics",
-			Label:       "Analytics",
+			Label:       "Views & Hooks",
 			Stage:       6,
 			Status:      anaStatus,
-			MetricLabel: "Synced Posts",
+			MetricLabel: "Posts tracked",
 			MetricValue: fmt.Sprintf("%d", trackedPosts),
-			SubMetric:   fmt.Sprintf("%d hooks · %.2f%% engagement", hooksTracked, engagementRate),
+			SubMetric:   fmt.Sprintf("%d hooks saved", hooksTracked),
 			ErrorCount:  anaFeat.ErrorCount,
 			HealthScore: anaScore,
 		},

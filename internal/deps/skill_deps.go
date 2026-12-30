@@ -74,10 +74,7 @@ func CheckSkillDependencies(studioRoot, browserPath string) []SkillDependencySta
 	go func() { defer wg.Done(); ffmpegPath = FindFFmpeg(studioRoot) }()
 	go func() {
 		defer wg.Done()
-		pythonPath, pythonVer = FindPython()
-		if pythonPath != "" {
-			pyPkgsReady, pyPkgsDetail = checkPythonPackages(pythonPath)
-		}
+		pythonPath, pythonVer, pyPkgsReady, pyPkgsDetail = FindPythonForStudio(studioRoot)
 	}()
 	go func() { defer wg.Done(); fontsReady, fontsPath = checkKhmerFonts(studioRoot) }()
 	go func() { defer wg.Done(); blenderPath, blenderVer = FindBlender() }()
@@ -197,18 +194,18 @@ func InstallSkillDependency(ctx context.Context, studioRoot, id string) (Install
 		return InstallDepResult{ID: "python", Name: "Python 3", OK: true, Path: p, Message: "Python 3 installed."}, nil
 
 	case "python_packages":
-		py, _ := FindPython()
+		py, _, pkgsReady, _ := FindPythonForStudio(studioRoot)
 		if py == "" {
 			if _, err := InstallSkillDependency(ctx, studioRoot, "python"); err != nil {
 				return InstallDepResult{ID: "python_packages", Name: "Python Media Libraries", OK: false, Error: "Python 3 is required first: " + err.Error()}, err
 			}
-			py, _ = FindPython()
+			py, _, pkgsReady, _ = FindPythonForStudio(studioRoot)
 			if py == "" {
 				err := errors.New("Python 3 was installed but could not be located yet; please click Refresh and retry")
 				return InstallDepResult{ID: "python_packages", Name: "Python Media Libraries", OK: false, Error: err.Error()}, err
 			}
 		}
-		if ok, _ := checkPythonPackages(py); ok {
+		if pkgsReady {
 			return InstallDepResult{ID: "python_packages", Name: "Python Media Libraries", OK: true, Skipped: true, Message: "Python libraries already installed."}, nil
 		}
 		if err := installPythonPackages(ctx, py); err != nil {
@@ -294,12 +291,42 @@ func InstallAllSkillDependencies(ctx context.Context, studioRoot, browserPath st
 
 // FindPython locates a real Python 3 executable (ignoring Windows Store alias stubs).
 func FindPython() (string, string) {
+	path, ver, _, _ := FindPythonForStudio("")
+	return path, ver
+}
+
+// FindPythonForStudio finds the best Python 3 interpreter for the studio,
+// preferring one that already has numpy, Pillow, and certifi installed.
+func FindPythonForStudio(studioRoot string) (path string, version string, pkgsReady bool, pkgsDetail string) {
+	candidates := pythonCandidatesForStudio(studioRoot)
+	return probePythonCandidates(candidates)
+}
+
+func pythonCandidatesForStudio(studioRoot string) []string {
 	candidates := []string{}
-	for _, name := range []string{"python3", "python"} {
-		if p, err := exec.LookPath(name); err == nil {
-			candidates = append(candidates, p)
+
+	if root := strings.TrimSpace(studioRoot); root != "" {
+		if runtime.GOOS == "windows" {
+			candidates = append(candidates, filepath.Join(root, ".venv", "Scripts", "python.exe"))
+		} else {
+			candidates = append(candidates, filepath.Join(root, ".venv", "bin", "python3"))
 		}
 	}
+
+	pathNames := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		pathNames = []string{"python3.exe", "python.exe"}
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		for _, name := range pathNames {
+			candidates = append(candidates, filepath.Join(dir, name))
+		}
+	}
+
 	if runtime.GOOS == "windows" {
 		localApp := os.Getenv("LOCALAPPDATA")
 		progFiles := os.Getenv("ProgramFiles")
@@ -316,18 +343,33 @@ func FindPython() (string, string) {
 			candidates = append(candidates, matches...)
 		}
 	} else if runtime.GOOS == "darwin" {
+		candidates = append(candidates, "/Library/Frameworks/Python.framework/Versions/Current/bin/python3")
+		frameworkMatches, _ := filepath.Glob("/Library/Frameworks/Python.framework/Versions/3.*/bin/python3")
+		sort.Sort(sort.Reverse(sort.StringSlice(frameworkMatches)))
+		candidates = append(candidates, frameworkMatches...)
 		candidates = append(candidates,
-			"/opt/homebrew/bin/python3",
 			"/usr/local/bin/python3",
+			"/opt/homebrew/bin/python3",
 			"/usr/bin/python3",
 		)
 	} else {
-		candidates = append(candidates, "/usr/bin/python3", "/usr/local/bin/python3")
+		candidates = append(candidates, "/usr/local/bin/python3", "/usr/bin/python3")
 	}
 
+	return candidates
+}
+
+func probePythonCandidates(candidates []string) (path string, version string, pkgsReady bool, pkgsDetail string) {
 	seen := map[string]bool{}
-	for _, p := range candidates {
-		if p == "" || seen[p] {
+	firstPath := ""
+	firstVer := ""
+
+	for _, raw := range candidates {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		p := filepath.Clean(raw)
+		if seen[p] {
 			continue
 		}
 		seen[p] = true
@@ -344,14 +386,24 @@ func FindPython() (string, string) {
 		cmd.Stdin = strings.NewReader("")
 		out, err := cmd.CombinedOutput()
 		cancel()
-		if err == nil {
-			ver := strings.TrimSpace(string(out))
-			if strings.HasPrefix(ver, "Python 3.") {
-				return p, strings.TrimPrefix(ver, "Python ")
-			}
+		if err != nil {
+			continue
+		}
+		ver := strings.TrimSpace(string(out))
+		if !strings.HasPrefix(ver, "Python 3.") {
+			continue
+		}
+		shortVer := strings.TrimPrefix(ver, "Python ")
+		if firstPath == "" {
+			firstPath = p
+			firstVer = shortVer
+		}
+		if ok, detail := checkPythonPackages(p); ok {
+			return p, shortVer, true, detail
 		}
 	}
-	return "", ""
+
+	return firstPath, firstVer, false, ""
 }
 
 func checkPythonPackages(pythonPath string) (bool, string) {

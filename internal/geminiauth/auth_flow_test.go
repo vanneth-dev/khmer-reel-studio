@@ -509,3 +509,44 @@ func TestRealDesktopAppAuthE2E(t *testing.T) {
 	}
 	t.Fatalf("timed out waiting for desktop sign-in stage (last=%+v)", mgr.GetLoginSession(acc.ID))
 }
+
+func TestGeminiSignedOutSignalDetection(t *testing.T) {
+	cases := []struct {
+		name string
+		sig  geminiSignedOutSignals
+		want bool
+	}{
+		{
+			name: "signed out via ServiceLogin link without account avatar",
+			sig:  geminiSignedOutSignals{HasSignInLink: true, HasSignInButton: false, HasAccountUI: false},
+			want: true,
+		},
+		{
+			name: "signed out via Sign in button without account avatar",
+			sig:  geminiSignedOutSignals{HasSignInLink: false, HasSignInButton: true, HasAccountUI: false},
+			want: true,
+		},
+		{
+			name: "signed in with Google Account avatar even if promo link exists",
+			sig:  geminiSignedOutSignals{HasSignInLink: true, HasSignInButton: true, HasAccountUI: true},
+			want: false,
+		},
+		{
+			name: "no sign in controls visible",
+			sig:  geminiSignedOutSignals{HasSignInLink: false, HasSignInButton: false, HasAccountUI: false},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		if got := isGeminiSignedOutSignal(tc.sig); got != tc.want {
+			t.Errorf("%s: isGeminiSignedOutSignal(%+v) = %v, want %v", tc.name, tc.sig, got, tc.want)
+		}
+	}
+
+	if !isSignInControlText("Sign in") || !isSignInControlText("  SIGN IN  ") || !isSignInControlText("ចូលគណនី") {
+		t.Error("expected English and Khmer sign-in button labels to match")
+	}
+	if isSignInControlText("Sign in to another account") || isSignInControlText("Send") {
+		t.Error("unexpected match for non-signin control text")
+	}
+}

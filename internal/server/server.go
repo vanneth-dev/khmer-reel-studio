@@ -79,7 +79,15 @@ func isReactStudioRunning(studioURL string) bool {
 		return false
 	}
 	_ = apiResp.Body.Close()
-	return apiResp.StatusCode == http.StatusOK
+	if apiResp.StatusCode != http.StatusOK {
+		return false
+	}
+	intelResp, err := client.Get(studioURL + "/api/activity/intelligence?days=7")
+	if err != nil {
+		return false
+	}
+	_ = intelResp.Body.Close()
+	return intelResp.StatusCode == http.StatusOK
 }
 
 func openBrowserURL(target string) {

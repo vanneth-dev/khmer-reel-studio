@@ -57,9 +57,9 @@ type Manager struct {
 	warmEngines          map[string]*warmEngine
 	studioGeminiTargetID string
 	workerStarted        bool
-	lastSweepAt        string
-	obscuraCDPDisabled bool
-	obscuraDisabledBin string
+	lastSweepAt          string
+	obscuraCDPDisabled   bool
+	obscuraDisabledBin   string
 }
 
 func NewManager(cfg config.AppConfig, socialDB *db.SocialDB, httpClient *http.Client) *Manager {
@@ -1850,11 +1850,11 @@ func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bo
 
 func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, headless, useTaskMode bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
 	var (
-		cdp        *cdpClient
-		eng        string
-		cleanup    func()
-		err        error
-		usingWarm  bool
+		cdp       *cdpClient
+		eng       string
+		cleanup   func()
+		err       error
+		usingWarm bool
 	)
 	if !useObscura && headless && runtime.GOOS != "darwin" {
 		cdp, eng, err = m.acquireWarmEngine(ctx, acc.ID, profileDir, cookiesFile)
@@ -1872,6 +1872,19 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 		if usingWarm {
 			m.closeWarmEngine(acc.ID)
 		}
+	}
+	failIfSignedOut := func() error {
+		if !checkGeminiSignedOut(ctx, cdp) {
+			return nil
+		}
+		const errMsg = "Gemini Web session expired — open Gemini Sign-In and sign in again."
+		acc.Status = "expired"
+		acc.LastError = errMsg
+		if m.db != nil {
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+		}
+		dropWarmOnErr()
+		return fmt.Errorf("%s", errMsg)
 	}
 
 	ready := false
@@ -2052,6 +2065,10 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 	// Give Angular/Quill a brief beat to register the input and enable the Send button
 	time.Sleep(250 * time.Millisecond)
 
+	if err := failIfSignedOut(); err != nil {
+		return "", err
+	}
+
 	clickSendBtnJS := `(() => {` + deepQueryAllJS + `
 		const isVisible = (el) => {
 			if (!el) return false;
@@ -2102,6 +2119,11 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 	stableTicks := 0
 	for i := 0; i < 300; i++ {
 		time.Sleep(300 * time.Millisecond)
+		if (i == 12 || i == 30 || i == 60) && lastText == "" {
+			if err := failIfSignedOut(); err != nil {
+				return "", err
+			}
+		}
 		rawState, eErr := cdp.EvalString(ctx, extractGeminiResponsesJS)
 		if eErr != nil || rawState == "" {
 			continue
@@ -2150,6 +2172,58 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 	})()`)
 	dropWarmOnErr()
 	return "", fmt.Errorf("timed out waiting for Gemini Web response (sent=%s, diag=%s)", sentMethod, diag)
+}
+
+type geminiSignedOutSignals struct {
+	HasSignInLink   bool `json:"hasSignInLink"`
+	HasSignInButton bool `json:"hasSignInButton"`
+	HasAccountUI    bool `json:"hasAccountUI"`
+}
+
+func isGeminiSignedOutSignal(sig geminiSignedOutSignals) bool {
+	if sig.HasAccountUI {
+		return false
+	}
+	return sig.HasSignInLink || sig.HasSignInButton
+}
+
+func isSignInControlText(text string) bool {
+	t := strings.ToLower(strings.TrimSpace(text))
+	return t == "sign in" || t == "ចូលគណនី"
+}
+
+func checkGeminiSignedOut(ctx context.Context, cdp *cdpClient) bool {
+	if cdp == nil {
+		return false
+	}
+	const checkJS = `(() => {` + deepQueryAllJS + `
+		const isVisible = (el) => {
+			if (!el) return false;
+			const r = el.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		};
+		const hasAccountUI = deepQueryAll(
+			'a[aria-label*="Google Account" i], img[alt*="Google Account" i], button[aria-label*="Google Account" i]'
+		).some((el) => isVisible(el));
+		const hasSignInLink = deepQueryAll(
+			'a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"]'
+		).some((el) => isVisible(el));
+		const hasSignInButton = deepQueryAll('button, a').some((el) => {
+			if (!isVisible(el)) return false;
+			const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+			return txt === 'sign in' || txt === 'ចូលគណនី';
+		});
+		return JSON.stringify({ hasSignInLink, hasSignInButton, hasAccountUI });
+	})()`
+	raw, err := cdp.EvalString(ctx, checkJS)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return false
+	}
+	var sig geminiSignedOutSignals
+	if err := json.Unmarshal([]byte(raw), &sig); err != nil {
+		return false
+	}
+	return isGeminiSignedOutSignal(sig)
 }
 
 func (m *Manager) recordChatHistory(acc *db.GeminiAuthAccount, prompt, reply string, callErr error) {
@@ -2239,7 +2313,7 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 		return reply, acc, nil
 	}
 
-	if strings.Contains(cErr.Error(), "Session expired") ||
+	if strings.Contains(strings.ToLower(cErr.Error()), "session expired") ||
 		strings.Contains(cErr.Error(), "composer did not load") ||
 		strings.Contains(cErr.Error(), "browser exited before DevTools port") ||
 		strings.Contains(cErr.Error(), "timed out waiting for browser DevTools") {
@@ -2394,31 +2468,31 @@ func (m *Manager) StatusSnapshot() map[string]any {
 		profiles = DiscoverChromeProfiles()
 	}
 	return map[string]any{
-		"ok":                   true,
-		"platform":             runtime.GOOS,
-		"inDocker":             isRunningInDocker(),
-		"browserInstalled":     browserPath != "",
-		"browserName":          BrowserDisplayName(browserPath),
-		"browserPath":          browserPath,
+		"ok":                         true,
+		"platform":                   runtime.GOOS,
+		"inDocker":                   isRunningInDocker(),
+		"browserInstalled":           browserPath != "",
+		"browserName":                BrowserDisplayName(browserPath),
+		"browserPath":                browserPath,
 		"liveChromeConnected":        liveChromeConnected,
 		"liveChromePermissionDenied": liveChromePermissionDenied,
 		"liveChromeBrowser":          liveChromeBrowser,
 		"liveChromePort":             liveChromePort,
 		"liveChromeHintUrl":          ChromeRemoteDebuggingHintURL,
-		"desktopAppInstalled":  desktopAppPath != "",
-		"desktopAppRunning":    desktopAppRunning,
-		"desktopAppPath":       desktopAppPath,
-		"obscuraInstalled":     obscuraPath != "",
-		"obscuraPath":          obscuraPath,
-		"savedBrowserPath":     savedCfg.BrowserPath,
-		"savedObscuraPath":     savedCfg.ObscuraPath,
-		"fastEngine":           fastEngine,
-		"keepAliveRunning":     started,
-		"keepAliveIntervalMin": int(keepAliveInterval.Minutes()),
-		"lastSweepAt":          lastSweep,
-		"healthyCount":         healthyCount,
-		"totalCount":           len(accounts),
-		"accounts":             accounts,
-		"chromeProfiles":       profiles,
+		"desktopAppInstalled":        desktopAppPath != "",
+		"desktopAppRunning":          desktopAppRunning,
+		"desktopAppPath":             desktopAppPath,
+		"obscuraInstalled":           obscuraPath != "",
+		"obscuraPath":                obscuraPath,
+		"savedBrowserPath":           savedCfg.BrowserPath,
+		"savedObscuraPath":           savedCfg.ObscuraPath,
+		"fastEngine":                 fastEngine,
+		"keepAliveRunning":           started,
+		"keepAliveIntervalMin":       int(keepAliveInterval.Minutes()),
+		"lastSweepAt":                lastSweep,
+		"healthyCount":               healthyCount,
+		"totalCount":                 len(accounts),
+		"accounts":                   accounts,
+		"chromeProfiles":             profiles,
 	}
 }

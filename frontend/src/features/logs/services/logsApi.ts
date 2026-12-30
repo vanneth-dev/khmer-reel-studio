@@ -1,6 +1,7 @@
 import { publicApi } from "../../../shared/api/clients";
 import {
   clearActivityLogs,
+  getActivitySummary,
   listActivityLogs,
   searchAuditLogs,
   type ActivityLogEntry,
@@ -16,6 +17,7 @@ import type {
 
 export {
   clearActivityLogs,
+  getActivitySummary,
   listActivityLogs,
   searchAuditLogs,
   type ActivityLogEntry,

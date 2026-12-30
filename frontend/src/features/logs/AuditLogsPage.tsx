@@ -46,6 +46,7 @@ import {
   getHealthStatusFromScore,
   getRecommendationMeta,
   getSeverityTone,
+  getSpeedRating,
   getStatusTone,
 } from "./utils/formatters";
 
@@ -210,6 +211,7 @@ export const AuditLogsPage: React.FC = () => {
   const totalErrors = overview?.totalErrors ?? 0;
   const errorRate = overview?.errorRate ?? 0;
   const avgLatencyMs = overview?.avgLatencyMs ?? 0;
+  const speedRating = getSpeedRating(avgLatencyMs);
   const slowCount = intel?.slowestActions.length ?? 0;
   const highUsageFeatures = overview?.highUsageFeatures ?? 0;
   const pruneCandidateFeatures = overview?.pruneCandidateFeatures ?? 0;
@@ -669,9 +671,16 @@ export const AuditLogsPage: React.FC = () => {
             </p>
             <Gauge className="h-3.5 w-3.5 text-[var(--studio-secondary)] shrink-0" />
           </div>
-          <p className="text-2xl font-semibold tracking-tight text-[var(--studio-ink)] tabular-nums">
-            {formatLatencyMs(avgLatencyMs)}
-          </p>
+          <div className="flex items-baseline gap-2 flex-wrap">
+            <p className="text-2xl font-semibold tracking-tight text-[var(--studio-ink)] tabular-nums">
+              {formatLatencyMs(avgLatencyMs)}
+            </p>
+            <span
+              className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-medium ${speedRating.badgeClass}`}
+            >
+              {t(speedRating.labelKey)}
+            </span>
+          </div>
           <p className="text-[11px] text-[var(--studio-muted)] font-mono tabular-nums">
             {`${slowCount} ${t("logs.kpi.slowEndpoints")}`}
           </p>
@@ -692,6 +701,26 @@ export const AuditLogsPage: React.FC = () => {
           </p>
         </article>
       </div>
+
+      {state.staleServerNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[3px] bg-[var(--studio-warning-bg)] border border-[var(--studio-warning-border)] text-xs text-[var(--studio-warning-ink)]"
+        >
+          <span className="flex items-center gap-2 font-medium khmer-safe">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {t("logs.msg.staleServerRestart")}
+          </span>
+          <button
+            type="button"
+            onClick={() => void state.refreshCurrent()}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-white border border-[var(--studio-warning-border)] text-[var(--studio-warning-ink)] hover:bg-[#FEF3C7] font-medium transition-colors"
+          >
+            <RefreshCw className="h-3 w-3" />
+            {t("common.refresh")}
+          </button>
+        </div>
+      )}
 
       {state.notice && (
         <div

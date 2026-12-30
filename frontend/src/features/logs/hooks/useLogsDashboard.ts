@@ -1,9 +1,11 @@
+import axios from "axios";
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "../../../shared/i18n/I18nContext";
 import { extractErrorMessage } from "../../../shared/types/studio";
 import {
   clearActivityLogs,
   getActivityIntelligence,
+  getActivitySummary,
   getLogsReport,
   listActivityLogs,
   saveLogsReport,
@@ -13,12 +15,155 @@ import type {
   ActivityIntelligenceResponse,
   ActivityLogEntry,
   AuditLogEntry,
+  BreakdownSlice,
+  FeatureUsageStat,
   LogsReportResponse,
   LogsReportScope,
   LogsTabId,
   LogsTimeframeDays,
 } from "../types/logs";
-import { copyTextToClipboard } from "../utils/formatters";
+import {
+  copyTextToClipboard,
+  getHealthStatusFromScore,
+} from "../utils/formatters";
+
+function isHttp404Error(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 404;
+}
+
+function buildFallbackIntelligence(
+  summary: {
+    dbPath: string;
+    days: number;
+    totalEvents: number;
+    features: FeatureUsageStat[];
+    agentBrief: string;
+  },
+  requestedDays: LogsTimeframeDays,
+): ActivityIntelligenceResponse {
+  let totalErrors = 0;
+  let userEvents = 0;
+  let agentEvents = 0;
+  let pageViews = 0;
+  let apiCalls = 0;
+  let uiActions = 0;
+  let highUsageFeatures = 0;
+  let errorHotspotFeatures = 0;
+  let pruneCandidateFeatures = 0;
+
+  for (const item of summary.features) {
+    totalErrors += item.errorCount;
+    userEvents += item.userEvents;
+    agentEvents += item.agentEvents;
+    pageViews += item.pageViews;
+    apiCalls += item.apiCalls;
+    uiActions += item.uiActions;
+    if (item.recommendation === "improve_high_usage") {
+      highUsageFeatures += 1;
+    } else if (item.recommendation === "fix_errors") {
+      errorHotspotFeatures += 1;
+    } else if (
+      item.recommendation === "unused_delete_candidate" ||
+      item.recommendation === "low_usage"
+    ) {
+      pruneCandidateFeatures += 1;
+    }
+  }
+
+  const totalEvents = summary.totalEvents;
+  const systemEvents = Math.max(0, totalEvents - userEvents - agentEvents);
+  const errorRate = totalEvents > 0 ? (totalErrors / totalEvents) * 100 : 0;
+  const reliabilityScore =
+    totalEvents > 0 ? Math.max(0, Math.min(100, Math.round(100 - errorRate * 2))) : 0;
+
+  const actorBreakdown: BreakdownSlice[] = [];
+  if (userEvents > 0) {
+    actorBreakdown.push({
+      key: "user",
+      label: "User",
+      count: userEvents,
+      share: totalEvents > 0 ? (userEvents / totalEvents) * 100 : 0,
+    });
+  }
+  if (agentEvents > 0) {
+    actorBreakdown.push({
+      key: "ai_agent",
+      label: "AI",
+      count: agentEvents,
+      share: totalEvents > 0 ? (agentEvents / totalEvents) * 100 : 0,
+    });
+  }
+  if (systemEvents > 0) {
+    actorBreakdown.push({
+      key: "system",
+      label: "System",
+      count: systemEvents,
+      share: totalEvents > 0 ? (systemEvents / totalEvents) * 100 : 0,
+    });
+  }
+
+  return {
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    days: summary.days ?? requestedDays,
+    dbPath: summary.dbPath || "studio/studio.db",
+    reliabilityScore,
+    status: getHealthStatusFromScore(reliabilityScore),
+    overview: {
+      totalEvents,
+      totalErrors,
+      errorRate,
+      avgLatencyMs: 0,
+      userEvents,
+      agentEvents,
+      systemEvents,
+      pageViews,
+      apiCalls,
+      uiActions,
+      publishTotal: 0,
+      publishOkCount: 0,
+      publishErrorCount: 0,
+      highUsageFeatures,
+      errorHotspotFeatures,
+      pruneCandidateFeatures,
+    },
+    dailyActivity: [],
+    actorBreakdown,
+    statusBreakdown: [],
+    eventTypeBreakdown: [],
+    features: summary.features,
+    topFailingActions: [],
+    slowestActions: [],
+    recentPublishErrors: [],
+    insights: [],
+    reportFilePath: "studio/analytics/latest-logs-report.md",
+    reportApiPath: "/api/activity/report",
+  };
+}
+
+function buildFallbackReport(
+  summary: {
+    days: number;
+    agentBrief: string;
+  },
+  scope: LogsReportScope,
+  reliabilityScore: number,
+): LogsReportResponse {
+  const brief = summary.agentBrief || "";
+  return {
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    scope,
+    days: summary.days,
+    saved: false,
+    reportPath: "studio/analytics/latest-logs-report.md",
+    directPromptUrl: `/api/activity/summary?days=${summary.days}`,
+    directMarkdownUrl: `/api/activity/summary?days=${summary.days}`,
+    markdownReport: brief,
+    aiPrompt: brief,
+    reliabilityScore,
+  };
+}
 
 export interface LogsDashboardState {
   activeTab: LogsTabId;
@@ -65,6 +210,7 @@ export interface LogsDashboardState {
   confirmResetOpen: boolean;
   setConfirmResetOpen: (open: boolean) => void;
   resetting: boolean;
+  staleServerNotice: boolean;
 
   notice: string | null;
   errorMsg: string | null;
@@ -110,6 +256,7 @@ export function useLogsDashboard(): LogsDashboardState {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [staleServerNotice, setStaleServerNotice] = useState(false);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -125,11 +272,33 @@ export function useLogsDashboard(): LogsDashboardState {
     try {
       const res = await getActivityIntelligence(days);
       setIntelligence(res);
+      setStaleServerNotice(false);
       if (res.dbPath) {
         setDbPath(res.dbPath);
       }
     } catch (err) {
-      setErrorMsg(extractErrorMessage(err));
+      if (isHttp404Error(err)) {
+        try {
+          const legacy = await getActivitySummary(days);
+          const fallbackIntel = buildFallbackIntelligence(legacy, days);
+          setIntelligence(fallbackIntel);
+          setReport(
+            buildFallbackReport(
+              legacy,
+              "all",
+              fallbackIntel.reliabilityScore,
+            ),
+          );
+          setStaleServerNotice(true);
+          if (legacy.dbPath) {
+            setDbPath(legacy.dbPath);
+          }
+        } catch (fallbackErr) {
+          setErrorMsg(extractErrorMessage(fallbackErr));
+        }
+      } else {
+        setErrorMsg(extractErrorMessage(err));
+      }
     } finally {
       setLoadingIntel(false);
     }
@@ -194,8 +363,26 @@ export function useLogsDashboard(): LogsDashboardState {
           save: false,
         });
         setReport(res);
+        setStaleServerNotice(false);
         return res;
       } catch (err) {
+        if (isHttp404Error(err)) {
+          try {
+            const legacy = await getActivitySummary(days);
+            const fallbackIntel = buildFallbackIntelligence(legacy, days);
+            const fallbackRep = buildFallbackReport(
+              legacy,
+              nextScope,
+              fallbackIntel.reliabilityScore,
+            );
+            setReport(fallbackRep);
+            setStaleServerNotice(true);
+            return fallbackRep;
+          } catch (fallbackErr) {
+            setErrorMsg(extractErrorMessage(fallbackErr));
+            return null;
+          }
+        }
         setErrorMsg(extractErrorMessage(err));
         return null;
       } finally {
@@ -261,12 +448,7 @@ export function useLogsDashboard(): LogsDashboardState {
         currentReport.days === days &&
         currentReport.scope === reportScope;
       if (!isFresh) {
-        currentReport = await getLogsReport({
-          scope: reportScope,
-          days,
-          save: false,
-        });
-        setReport(currentReport);
+        currentReport = await loadReport(reportScope);
       }
       const promptText = currentReport?.aiPrompt ?? "";
       const copied = await copyTextToClipboard(promptText);
@@ -284,7 +466,7 @@ export function useLogsDashboard(): LogsDashboardState {
     } finally {
       setCopyingPrompt(false);
     }
-  }, [report, days, reportScope, t]);
+  }, [report, days, reportScope, loadReport, t]);
 
   const handleSaveReport = useCallback(async () => {
     setSavingReport(true);
@@ -295,9 +477,14 @@ export function useLogsDashboard(): LogsDashboardState {
         days,
       });
       setReport(res);
+      setStaleServerNotice(false);
       setNotice(`${t("logs.msg.reportSaved")} ${res.reportPath}`);
     } catch (err) {
-      setErrorMsg(extractErrorMessage(err));
+      if (isHttp404Error(err)) {
+        setStaleServerNotice(true);
+      } else {
+        setErrorMsg(extractErrorMessage(err));
+      }
     } finally {
       setSavingReport(false);
     }
@@ -387,6 +574,7 @@ export function useLogsDashboard(): LogsDashboardState {
     confirmResetOpen,
     setConfirmResetOpen,
     resetting,
+    staleServerNotice,
     notice,
     errorMsg,
     clearMessages,

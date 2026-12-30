@@ -162,16 +162,23 @@ func mapPathToFeature(path string) string {
 		strings.HasPrefix(p, "/api/facebook/"),
 		strings.HasPrefix(p, "/api/youtube/"):
 		return "publish"
-	case strings.HasPrefix(p, "/api/automation/"):
+	case strings.HasPrefix(p, "/api/automation/"), strings.HasPrefix(p, "/api/news/"):
 		return "automation"
 	case strings.HasPrefix(p, "/api/research/"):
 		return "research"
-	case strings.HasPrefix(p, "/api/destinations"), strings.HasPrefix(p, "/api/destination-groups"):
+	case strings.HasPrefix(p, "/api/destinations"),
+		strings.HasPrefix(p, "/api/destination-groups"),
+		strings.HasPrefix(p, "/api/gemini-auth/"):
 		return "accounts"
 	case strings.HasPrefix(p, "/api/projects"):
 		return "projects"
-	case strings.HasPrefix(p, "/api/generate"), strings.HasPrefix(p, "/api/files"), strings.HasPrefix(p, "/api/skill"):
+	case strings.HasPrefix(p, "/api/generate"),
+		strings.HasPrefix(p, "/api/files"),
+		strings.HasPrefix(p, "/api/skill"),
+		strings.HasPrefix(p, "/api/tts/"):
 		return "voice"
+	case strings.HasPrefix(p, "/api/settings/"), p == "/api/settings":
+		return "settings"
 	case strings.HasPrefix(p, "/api/analytics"):
 		return "analytics"
 	case strings.HasPrefix(p, "/api/memory"), strings.HasPrefix(p, "/api/feedback"), strings.HasPrefix(p, "/api/improve"):

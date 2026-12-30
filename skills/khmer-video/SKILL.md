@@ -63,7 +63,7 @@ Keep context lean by loading only the reference modules needed for the current t
 
 ## 3. Guided Mode & 2-Level Project Conventions
 
-- **Studio Paths (`STUDIO` / `SKILL`):** Set `STUDIO` to the repo root (`go.mod` + `skills/khmer-video/`, e.g. `/Users/vannethtak/Development/khmer-reel-studio` on Mac or `D:\Development\khmer-reel-studio` on Windows) and `SKILL=$STUDIO/skills/khmer-video`.
+- **Studio Paths (`STUDIO` / `SKILL`):** Set `STUDIO` to the repo root (`go.mod` + `skills/khmer-video/`, e.g. `/path/to/khmer-reel-studio` on Mac or `D:\Development\khmer-reel-studio` on Windows) and `SKILL=$STUDIO/skills/khmer-video`.
 - **Mandatory 2-Level `<parent>/<child>` Layout:** Always deliver final files (`reel.mp4`/`video.mp4`, `thumbnail.png`, `captions.srt`, `post.txt`) plus `assets/audio/voice.wav`, `assets/script.txt`, and `assets/research.md` directly into `$STUDIO/studio/projects/<parent>/<topic-slug>/` (`assets/`, `timings.json`, `output/`) — never leave completed deliverables only in a Cloud VM sandbox. Never leave projects flat at `studio/projects/` and never delete `studio/projects/go.mod`. Resolve or auto-organize via:
   ```sh
   python3 "$SKILL/scripts/organize_project.py" --resolve-path --slug "<topic-slug>" --topic "<topic>" --style "<style>"
@@ -86,13 +86,14 @@ Keep context lean by loading only the reference modules needed for the current t
 
 ### Step 1 — Packaging First, Spoken Khmer Script & Humanizer Pass
 - **Packaging-First Lock:** Load [creator-packaging-and-repurpose.md](references/creator-packaging-and-repurpose.md) and lock **Title (`< 85` chars)** + **Thumbnail Concept (`2–4` word complementary hook, max 3 focal elements)** + **0:00–0:03 Hook Visual Match** *before* drafting the script body.
-- Check `$STUDIO/studio/analytics/my-winning-hooks.md` (if present), structure scripts with the **8-Beat Viral Formula** (`Hook → Promise → Value 1 → Open Loop 1 → Value 2 → Open Loop 2 → Value 3 → Single CTA`; never ask before giving), and draft 3-part hooks (**What to say**, **What to show**, **Text on screen**) per [viral-growth-and-hooks.md](references/viral-growth-and-hooks.md).
+- Check `$STUDIO/studio/analytics/my-winning-hooks.md` (if present), keep short-form hooks **`<= 12` words** leading with a concrete tool/number (e.g. `GitHub` = `1.56x` median lift), structure scripts with the **8-Beat Viral Formula** (`Hook → Promise → Value 1 → Open Loop 1 → Value 2 → Open Loop 2 → Value 3 → Single CTA`; never ask before giving), and draft 3-part hooks (**What to say**, **What to show**, **Text on screen**) per [viral-growth-and-hooks.md](references/viral-growth-and-hooks.md).
 - **Optional TranslateKH Base Translation:** When starting from English research/scripts or generating bilingual `.srt` files and `TRANSLATEKH_USER`/`TRANSLATEKH_PASS` are configured in `.env`, run `python3 "$SKILL/scripts/translate_kh.py" --file <in.txt> --out <out.txt>` (or `--srt <in.srt> --out <out.srt>`) first, then run the Humanizer Pass below.
 - Run the **Humanizer Pass** before TTS: strip AI clichés and stiff textbook Khmer (`ដូច្នេះ`/`ប៉ុន្តែ`/`ពីព្រោះ`) into natural Phnom Penh spoken Khmer (`អ៊ីចឹង`, `តែ`, `ព្រោះ`, `អត់`, `ម៉េច`, `ហ្មង`).
-- Normalize spoken TTS text in `assets/script.txt` (expanded acronyms, spelled-out numbers) while keeping clean display text for captions. Lock Character Bible + Hero Keyframe (`assets/thumb_bg.jpg`).
+- Normalize spoken TTS text in `assets/script.txt` (expanded acronyms like `A I`, `S Q L`, `T T L`, spelled-out numbers and `dot`/`slash` URLs) while keeping clean display text for captions. Lock Character Bible + Hero Keyframe (`assets/thumb_bg.jpg`).
 
 ### Step 2 — Continuous Dry Voiceover (Locked Early)
 - **Primary Default (`gemini-3.8-flash-tts` / Built-in Gemini Speech):** `language_code: "km-KH"`, voice **`Charon`** (`1.0×` continuous take for `45s–4m`; split `5–120m+` at chapter boundaries only). Apply the Phnom Penh style direction in [khmer-voice-and-script.md](references/khmer-voice-and-script.md).
+- **Voice Pacing & Code-Switching Gate:** Keep delivery calm and unhurried (`1.0×`, never `> 1.05×` on code-switched scripts), use one clear tone without stacking multiple comedic stage directions on the same line, insert a brief comma/micro-pause before English commands or tool names (`GitHub`, `Docker`, `API`, `KHQR`), and apply active `memory.json` pronunciation fixes (`autoApply: true`).
 - **STRICT GUARDRAIL:** NEVER use `gemini-2.5-flash-preview-tts` (foreign tonal accent drift) and NEVER silently fall back to `edge-tts` on rate limits — wait and retry with backoff. Stage at `48 kHz` mono PCM WAV (`assets/audio/voice.wav`).
 - **Opt-In Alternatives Only:** ElevenLabs v4 (`km`), Azure/`edge-tts`, or user's own `.wav`/`.mp3` recording only when explicitly requested.
 

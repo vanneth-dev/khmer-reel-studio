@@ -466,3 +466,19 @@ func TestActivityEndpointsSanitizeDBPath(t *testing.T) {
 		}
 	}
 }
+
+func TestMapPathToFeature(t *testing.T) {
+	cases := map[string]string{
+		"/api/tts/generate":       "voice",
+		"/api/news/auto-post":     "automation",
+		"/api/gemini-auth/status": "accounts",
+		"/api/settings/providers": "settings",
+		"/api/settings":           "settings",
+		"/api/unknown/something":  "other",
+	}
+	for path, want := range cases {
+		if got := mapPathToFeature(path); got != want {
+			t.Errorf("mapPathToFeature(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
+  Bot,
   CheckCircle2,
   CircleDashed,
-  GitBranch,
+  Cpu,
+  Send,
+  User,
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../../../shared/i18n/I18nContext";
@@ -15,6 +19,7 @@ import {
   formatCompactNumber,
   formatLatencyMs,
   formatPercent,
+  getSpeedRating,
   getStatusTone,
 } from "../utils/formatters";
 
@@ -33,28 +38,17 @@ type FlowNodeId =
   | "errors"
   | "publish";
 
-interface FlowNodeItem {
+interface FlowCardItem {
   id: FlowNodeId;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
   title: string;
-  metric: string;
-  subMetric: string;
+  count: string;
+  subText: string;
   status: LogsHealthStatus;
   detailPrimaryLabel: string;
   detailPrimaryValue: string;
   detailSecondaryLabel: string;
   detailSecondaryValue: string;
-  detailHint: string;
-}
-
-function truncateSvg(value: string, maxChars: number): string {
-  if (value.length <= maxChars) {
-    return value;
-  }
-  return `${value.slice(0, maxChars - 1)}…`;
+  explanation: string;
 }
 
 function renderStatusIcon(status: LogsHealthStatus): React.ReactNode {
@@ -70,6 +64,28 @@ function renderStatusIcon(status: LogsHealthStatus): React.ReactNode {
   return <CircleDashed className="h-3.5 w-3.5 shrink-0" />;
 }
 
+function renderCardIcon(id: FlowNodeId): React.ReactNode {
+  if (id === "user") {
+    return <User className="h-3.5 w-3.5 text-[var(--studio-primary)] shrink-0" />;
+  }
+  if (id === "agent") {
+    return <Bot className="h-3.5 w-3.5 text-[#0891B2] shrink-0" />;
+  }
+  if (id === "system") {
+    return <Cpu className="h-3.5 w-3.5 text-[var(--studio-secondary)] shrink-0" />;
+  }
+  if (id === "hub") {
+    return <Activity className="h-4 w-4 text-[var(--studio-primary)] shrink-0" />;
+  }
+  if (id === "healthy") {
+    return <CheckCircle2 className="h-3.5 w-3.5 text-[var(--studio-success-ink)] shrink-0" />;
+  }
+  if (id === "errors") {
+    return <AlertTriangle className="h-3.5 w-3.5 text-[var(--studio-danger-ink)] shrink-0" />;
+  }
+  return <Send className="h-3.5 w-3.5 text-[var(--studio-primary)] shrink-0" />;
+}
+
 function computeShare(part: number, total: number): number {
   if (total <= 0) {
     return 0;
@@ -77,7 +93,10 @@ function computeShare(part: number, total: number): number {
   return (part / total) * 100;
 }
 
-function getErrorOutcomeStatus(errorCount: number, errorRate: number): LogsHealthStatus {
+function getErrorOutcomeStatus(
+  errorCount: number,
+  errorRate: number,
+): LogsHealthStatus {
   if (errorCount === 0) {
     return "healthy";
   }
@@ -112,12 +131,14 @@ export const TelemetryFlowDiagram: React.FC<TelemetryFlowDiagramProps> = ({
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<FlowNodeId>("hub");
 
-  const nodes = useMemo<FlowNodeItem[]>(() => {
+  const avgLatencyMs = overview?.avgLatencyMs ?? 0;
+  const speedRating = getSpeedRating(avgLatencyMs);
+
+  const cards = useMemo(() => {
     const totalEvents = overview?.totalEvents ?? 0;
     const totalErrors = overview?.totalErrors ?? 0;
     const healthyCount = Math.max(0, totalEvents - totalErrors);
     const errorRate = overview?.errorRate ?? 0;
-    const avgLatencyMs = overview?.avgLatencyMs ?? 0;
     const userEvents = overview?.userEvents ?? 0;
     const agentEvents = overview?.agentEvents ?? 0;
     const systemEvents = overview?.systemEvents ?? 0;
@@ -128,164 +149,167 @@ export const TelemetryFlowDiagram: React.FC<TelemetryFlowDiagramProps> = ({
     const publishOk = overview?.publishOkCount ?? 0;
     const publishErrors = overview?.publishErrorCount ?? 0;
 
-    const userStatus: LogsHealthStatus = userEvents > 0 ? "healthy" : "idle";
-    const agentStatus: LogsHealthStatus = agentEvents > 0 ? "healthy" : "idle";
-    const systemStatus: LogsHealthStatus = systemEvents > 0 ? "healthy" : "idle";
-    const healthyStatus: LogsHealthStatus =
-      healthyCount > 0 ? "healthy" : "idle";
-    const errorStatus = getErrorOutcomeStatus(totalErrors, errorRate);
-    const publishStatus = getPublishOutcomeStatus(publishTotal, publishErrors);
-
-    return [
+    const leftCards: FlowCardItem[] = [
       {
         id: "user",
-        x: 20,
-        y: 16,
-        width: 214,
-        height: 54,
         title: t("logs.flow.sourceUser"),
-        metric: formatCompactNumber(userEvents),
-        subMetric: `${formatPercent(computeShare(userEvents, totalEvents))} · ${t("logs.flow.share")}`,
-        status: userStatus,
+        count: formatCompactNumber(userEvents),
+        subText: `${formatPercent(computeShare(userEvents, totalEvents))} ${t("logs.flow.ofTotal")}`,
+        status: userEvents > 0 ? "healthy" : "idle",
         detailPrimaryLabel: t("logs.flow.eventsLabel"),
         detailPrimaryValue: userEvents.toLocaleString(),
         detailSecondaryLabel: t("logs.flow.pageUiSplit"),
         detailSecondaryValue: `${pageViews.toLocaleString()} / ${uiActions.toLocaleString()}`,
-        detailHint: t("logs.flow.hintUser"),
+        explanation: t("logs.flow.hintUser"),
       },
       {
         id: "agent",
-        x: 20,
-        y: 83,
-        width: 214,
-        height: 54,
         title: t("logs.flow.sourceAgent"),
-        metric: formatCompactNumber(agentEvents),
-        subMetric: `${formatPercent(computeShare(agentEvents, totalEvents))} · ${t("logs.flow.share")}`,
-        status: agentStatus,
+        count: formatCompactNumber(agentEvents),
+        subText: `${formatPercent(computeShare(agentEvents, totalEvents))} ${t("logs.flow.ofTotal")}`,
+        status: agentEvents > 0 ? "healthy" : "idle",
         detailPrimaryLabel: t("logs.flow.eventsLabel"),
         detailPrimaryValue: agentEvents.toLocaleString(),
         detailSecondaryLabel: t("logs.flow.apiCallsLabel"),
         detailSecondaryValue: apiCalls.toLocaleString(),
-        detailHint: t("logs.flow.hintAgent"),
+        explanation: t("logs.flow.hintAgent"),
       },
       {
         id: "system",
-        x: 20,
-        y: 150,
-        width: 214,
-        height: 54,
         title: t("logs.flow.sourceSystem"),
-        metric: formatCompactNumber(systemEvents),
-        subMetric: `${formatPercent(computeShare(systemEvents, totalEvents))} · ${t("logs.flow.share")}`,
-        status: systemStatus,
+        count: formatCompactNumber(systemEvents),
+        subText: `${formatPercent(computeShare(systemEvents, totalEvents))} ${t("logs.flow.ofTotal")}`,
+        status: systemEvents > 0 ? "healthy" : "idle",
         detailPrimaryLabel: t("logs.flow.eventsLabel"),
         detailPrimaryValue: systemEvents.toLocaleString(),
         detailSecondaryLabel: t("logs.flow.share"),
-        detailSecondaryValue: formatPercent(computeShare(systemEvents, totalEvents)),
-        detailHint: t("logs.flow.hintSystem"),
+        detailSecondaryValue: formatPercent(
+          computeShare(systemEvents, totalEvents),
+        ),
+        explanation: t("logs.flow.hintSystem"),
       },
-      {
-        id: "hub",
-        x: 348,
-        y: 42,
-        width: 264,
-        height: 136,
-        title: t("logs.flow.hubTitle"),
-        metric: formatCompactNumber(totalEvents),
-        subMetric: `${formatLatencyMs(avgLatencyMs)} · ${Math.round(reliabilityScore)}/100`,
-        status,
-        detailPrimaryLabel: t("logs.flow.totalEventsLabel"),
-        detailPrimaryValue: totalEvents.toLocaleString(),
-        detailSecondaryLabel: t("logs.flow.avgLatencyLabel"),
-        detailSecondaryValue: formatLatencyMs(avgLatencyMs),
-        detailHint: t("logs.flow.hintHub"),
-      },
+    ];
+
+    const hubCard: FlowCardItem = {
+      id: "hub",
+      title: t("logs.flow.hubTitle"),
+      count: formatCompactNumber(totalEvents),
+      subText: `${formatLatencyMs(avgLatencyMs)} · ${t(speedRating.labelKey)}`,
+      status,
+      detailPrimaryLabel: t("logs.flow.totalEventsLabel"),
+      detailPrimaryValue: totalEvents.toLocaleString(),
+      detailSecondaryLabel: t("logs.flow.avgLatencyLabel"),
+      detailSecondaryValue: `${formatLatencyMs(avgLatencyMs)} (${t(speedRating.labelKey)})`,
+      explanation: t("logs.flow.hintHub"),
+    };
+
+    const rightCards: FlowCardItem[] = [
       {
         id: "healthy",
-        x: 726,
-        y: 16,
-        width: 214,
-        height: 54,
         title: t("logs.flow.outcomeHealthy"),
-        metric: formatCompactNumber(healthyCount),
-        subMetric: `${formatPercent(computeShare(healthyCount, totalEvents))} · 2xx/3xx`,
-        status: healthyStatus,
+        count: formatCompactNumber(healthyCount),
+        subText: `${formatPercent(computeShare(healthyCount, totalEvents))} ${t("logs.flow.workedRate")}`,
+        status: healthyCount > 0 ? "healthy" : "idle",
         detailPrimaryLabel: t("logs.flow.healthyEventsLabel"),
         detailPrimaryValue: healthyCount.toLocaleString(),
         detailSecondaryLabel: t("logs.flow.successRateLabel"),
-        detailSecondaryValue: formatPercent(computeShare(healthyCount, totalEvents)),
-        detailHint: t("logs.flow.hintHealthy"),
+        detailSecondaryValue: formatPercent(
+          computeShare(healthyCount, totalEvents),
+        ),
+        explanation: t("logs.flow.hintHealthy"),
       },
       {
         id: "errors",
-        x: 726,
-        y: 83,
-        width: 214,
-        height: 54,
         title: t("logs.flow.outcomeErrors"),
-        metric: formatCompactNumber(totalErrors),
-        subMetric: `${formatPercent(errorRate)} · 4xx/5xx`,
-        status: errorStatus,
+        count: formatCompactNumber(totalErrors),
+        subText: `${formatPercent(errorRate)} ${t("logs.flow.errorRateShort")}`,
+        status: getErrorOutcomeStatus(totalErrors, errorRate),
         detailPrimaryLabel: t("logs.flow.errorEventsLabel"),
         detailPrimaryValue: totalErrors.toLocaleString(),
         detailSecondaryLabel: t("logs.flow.errorRateLabel"),
         detailSecondaryValue: formatPercent(errorRate),
-        detailHint: t("logs.flow.hintErrors"),
+        explanation: t("logs.flow.hintErrors"),
       },
       {
         id: "publish",
-        x: 726,
-        y: 150,
-        width: 214,
-        height: 54,
         title: t("logs.flow.outcomePublish"),
-        metric: formatCompactNumber(publishTotal),
-        subMetric: `${publishOk} OK · ${publishErrors} ${t("logs.flow.errShort")}`,
-        status: publishStatus,
+        count: formatCompactNumber(publishTotal),
+        subText: `${publishOk} ${t("logs.flow.okShort")} · ${publishErrors} ${t("logs.flow.errShort")}`,
+        status: getPublishOutcomeStatus(publishTotal, publishErrors),
         detailPrimaryLabel: t("logs.flow.publishOkLabel"),
         detailPrimaryValue: publishOk.toLocaleString(),
         detailSecondaryLabel: t("logs.flow.publishErrLabel"),
         detailSecondaryValue: publishErrors.toLocaleString(),
-        detailHint: t("logs.flow.hintPublish"),
+        explanation: t("logs.flow.hintPublish"),
       },
     ];
-  }, [overview, reliabilityScore, status, t]);
 
-  const selectedNode = useMemo(() => {
-    const found = nodes.find((node) => node.id === selectedId);
-    return found ?? nodes[3];
-  }, [nodes, selectedId]);
+    return {
+      leftCards,
+      hubCard,
+      rightCards,
+      allCards: [...leftCards, hubCard, ...rightCards],
+    };
+  }, [overview, status, avgLatencyMs, speedRating.labelKey, t]);
 
-  const selectedTone = selectedNode
-    ? getStatusTone(selectedNode.status)
-    : getStatusTone("idle");
+  const selectedCard = useMemo(() => {
+    const found = cards.allCards.find((card) => card.id === selectedId);
+    return found ?? cards.hubCard;
+  }, [cards, selectedId]);
 
-  const leftConnectorTargets = [
-    { id: "user", y: 43, hubY: 74 },
-    { id: "agent", y: 110, hubY: 110 },
-    { id: "system", y: 177, hubY: 146 },
-  ];
+  const selectedTone = getStatusTone(selectedCard.status);
+  const hubTone = getStatusTone(cards.hubCard.status);
 
-  const rightConnectorTargets = [
-    { id: "healthy", y: 43, hubY: 74, color: "#059669" },
-    { id: "errors", y: 110, hubY: 110, color: "#E11D48" },
-    { id: "publish", y: 177, hubY: 146, color: "#4F46E5" },
-  ];
+  const renderSmallFlowCard = (card: FlowCardItem): React.ReactNode => {
+    const isSelected = selectedCard.id === card.id;
+    const tone = getStatusTone(card.status);
+    return (
+      <button
+        key={card.id}
+        type="button"
+        aria-pressed={isSelected}
+        onClick={() => setSelectedId(card.id)}
+        className={
+          isSelected
+            ? "w-full text-left rounded-[3px] border-2 border-[var(--studio-primary)] bg-[var(--studio-surface-subtle)] p-3 flex items-center justify-between gap-3 transition-colors min-w-0"
+            : "w-full text-left rounded-[3px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] p-3 flex items-center justify-between gap-3 transition-colors min-w-0"
+        }
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex items-center gap-1.5">
+            {renderCardIcon(card.id)}
+            <span className="text-xs font-semibold text-[var(--studio-ink)] whitespace-normal break-words khmer-safe">
+              {card.title}
+            </span>
+          </div>
+          <p className="text-[11px] text-[var(--studio-muted)] whitespace-normal break-words khmer-safe">
+            {card.subText}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-base font-bold text-[var(--studio-ink)] tabular-nums">
+            {card.count}
+          </span>
+          <span
+            className="h-2.5 w-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: tone.dotColor }}
+          />
+        </div>
+      </button>
+    );
+  };
 
   return (
     <section className="studio-card overflow-hidden">
       <div className="px-4 py-3 border-b border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-[var(--studio-primary)] shrink-0" />
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink)]">
-              {t("logs.flow.title")}
-            </h2>
-            <p className="text-[11px] text-[var(--studio-muted)]">
-              {t("logs.flow.subtitle")}
-            </p>
-          </div>
+        <div>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink)] khmer-safe">
+            {t("logs.flow.title")}
+          </h2>
+          <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
+            {t("logs.flow.subtitle")}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--studio-secondary)]">
@@ -308,293 +332,151 @@ export const TelemetryFlowDiagram: React.FC<TelemetryFlowDiagramProps> = ({
         </div>
       </div>
 
-      <div className="p-4 bg-white overflow-x-auto">
-        <svg
-          viewBox="0 0 960 220"
-          className="w-full min-w-[740px] h-auto block select-none"
-          role="img"
-          aria-label={t("logs.flow.title")}
-        >
-          <defs>
-            <marker
-              id="krs-log-arrow-in"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" />
-            </marker>
-            <marker
-              id="krs-log-arrow-ok"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
-            </marker>
-            <marker
-              id="krs-log-arrow-err"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#E11D48" />
-            </marker>
-            <marker
-              id="krs-log-arrow-pub"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4F46E5" />
-            </marker>
-          </defs>
-
-          {leftConnectorTargets.map((conn) => (
-            <path
-              key={conn.id}
-              d={`M 234 ${conn.y} C 292 ${conn.y}, 292 ${conn.hubY}, 344 ${conn.hubY}`}
-              fill="none"
-              stroke="#94A3B8"
-              strokeWidth="1.6"
-              markerEnd="url(#krs-log-arrow-in)"
-            />
-          ))}
-
-          {rightConnectorTargets.map((conn) => {
-            let markerId = "url(#krs-log-arrow-pub)";
-            if (conn.id === "healthy") {
-              markerId = "url(#krs-log-arrow-ok)";
-            } else if (conn.id === "errors") {
-              markerId = "url(#krs-log-arrow-err)";
-            }
-            return (
-              <path
-                key={conn.id}
-                d={`M 612 ${conn.hubY} C 668 ${conn.hubY}, 668 ${conn.y}, 722 ${conn.y}`}
-                fill="none"
-                stroke={conn.color}
-                strokeWidth="1.6"
-                markerEnd={markerId}
-              />
-            );
-          })}
-
-          {nodes.map((node) => {
-            const tone = getStatusTone(node.status);
-            const isSelected = selectedNode && selectedNode.id === node.id;
-            const strokeColor = isSelected ? "#4F46E5" : "#D8DDEF";
-            const strokeWidth = isSelected ? 2 : 1;
-            const fillColor = isSelected ? "#F6F7FC" : "#FFFFFF";
-            const isHub = node.id === "hub";
-
-            return (
-              <g
-                key={node.id}
-                role="button"
-                tabIndex={0}
-                aria-pressed={Boolean(isSelected)}
-                aria-label={node.title}
-                onClick={() => setSelectedId(node.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelectedId(node.id);
-                  }
-                }}
-                style={{ cursor: "pointer" }}
-              >
-                <rect
-                  x={node.x}
-                  y={node.y}
-                  width={node.width}
-                  height={node.height}
-                  rx={3}
-                  fill={fillColor}
-                  stroke={strokeColor}
-                  strokeWidth={strokeWidth}
-                />
-
-                <rect
-                  x={node.x}
-                  y={node.y}
-                  width={node.width}
-                  height={3}
-                  rx={1}
-                  fill={tone.barColor}
-                />
-
-                {isHub ? (
-                  <>
-                    <circle
-                      cx={node.x + 16}
-                      cy={node.y + 24}
-                      r={4.5}
-                      fill={tone.dotColor}
-                    />
-                    <text
-                      x={node.x + 28}
-                      y={node.y + 28}
-                      fontSize="11.5"
-                      fontWeight="700"
-                      fill="#14171F"
-                    >
-                      {truncateSvg(node.title, 24)}
-                    </text>
-
-                    <rect
-                      x={node.x + node.width - 54}
-                      y={node.y + 13}
-                      width={42}
-                      height={20}
-                      rx={2}
-                      fill={tone.bgSoft}
-                      stroke={tone.borderColor}
-                      strokeWidth="1"
-                    />
-                    <text
-                      x={node.x + node.width - 33}
-                      y={node.y + 27}
-                      textAnchor="middle"
-                      fontSize="11"
-                      fontWeight="700"
-                      fill={tone.textColor}
-                    >
-                      {Math.round(reliabilityScore)}
-                    </text>
-
-                    <text
-                      x={node.x + 16}
-                      y={node.y + 74}
-                      fontSize="26"
-                      fontWeight="700"
-                      fill="#14171F"
-                    >
-                      {node.metric}
-                    </text>
-                    <text
-                      x={node.x + 16}
-                      y={node.y + 94}
-                      fontSize="10.5"
-                      fontWeight="500"
-                      fill="#526071"
-                    >
-                      {truncateSvg(t("logs.flow.totalEventsLabel"), 28)}
-                    </text>
-
-                    <line
-                      x1={node.x + 16}
-                      y1={node.y + 106}
-                      x2={node.x + node.width - 16}
-                      y2={node.y + 106}
-                      stroke="#E2E8F0"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x={node.x + 16}
-                      y={node.y + 123}
-                      fontSize="10.5"
-                      fontWeight="600"
-                      fill="#3730A3"
-                    >
-                      {truncateSvg(node.subMetric, 32)}
-                    </text>
-                  </>
-                ) : (
-                  <>
-                    <circle
-                      cx={node.x + 14}
-                      cy={node.y + 21}
-                      r={4}
-                      fill={tone.dotColor}
-                    />
-                    <text
-                      x={node.x + 24}
-                      y={node.y + 25}
-                      fontSize="11"
-                      fontWeight="600"
-                      fill="#14171F"
-                    >
-                      {truncateSvg(node.title, 20)}
-                    </text>
-
-                    <text
-                      x={node.x + node.width - 12}
-                      y={node.y + 25}
-                      textAnchor="end"
-                      fontSize="12"
-                      fontWeight="700"
-                      fill="#14171F"
-                    >
-                      {node.metric}
-                    </text>
-
-                    <text
-                      x={node.x + 14}
-                      y={node.y + 44}
-                      fontSize="10"
-                      fontWeight="500"
-                      fill="#526071"
-                    >
-                      {truncateSvg(node.subMetric, 30)}
-                    </text>
-                  </>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      {selectedNode && (
-        <div className="px-4 py-3 border-t border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[11px] font-medium ${selectedTone.badgeClass}`}
-            >
-              {renderStatusIcon(selectedNode.status)}
-              {t(selectedTone.labelKey)}
-            </span>
-            <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
-              {selectedNode.title}
-            </span>
-            <span className="text-xs text-[var(--studio-muted)] khmer-safe">
-              {selectedNode.detailHint}
-            </span>
+      <div className="p-4 bg-white">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr_auto_1fr] gap-3 items-stretch">
+          <div className="space-y-2 min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-muted)] px-0.5 khmer-safe">
+              {t("logs.flow.colWho")}
+            </p>
+            <div className="space-y-2">
+              {cards.leftCards.map((card) => renderSmallFlowCard(card))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs shrink-0">
-            <div>
-              <span className="text-[var(--studio-muted)] mr-1.5">
-                {selectedNode.detailPrimaryLabel}:
-              </span>
-              <span className="font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
-                {selectedNode.detailPrimaryValue}
-              </span>
-            </div>
-            <div>
-              <span className="text-[var(--studio-muted)] mr-1.5">
-                {selectedNode.detailSecondaryLabel}:
-              </span>
-              <span className="font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
-                {selectedNode.detailSecondaryValue}
-              </span>
+          <div
+            aria-hidden="true"
+            className="hidden lg:flex items-center justify-center px-1"
+          >
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+              <path
+                d="M3 14H24M24 14L17 7M24 14L17 21"
+                stroke="#94A3B8"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+
+          <div className="flex flex-col space-y-2 min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-muted)] px-0.5 khmer-safe">
+              {t("logs.flow.colCenter")}
+            </p>
+            <button
+              type="button"
+              aria-pressed={selectedCard.id === "hub"}
+              onClick={() => setSelectedId("hub")}
+              className={
+                selectedCard.id === "hub"
+                  ? "flex-1 w-full text-left rounded-[3px] border-2 border-[var(--studio-primary)] bg-[var(--studio-surface-subtle)] p-4 flex flex-col justify-between gap-3 transition-colors min-w-0"
+                  : "flex-1 w-full text-left rounded-[3px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-surface-subtle)] p-4 flex flex-col justify-between gap-3 transition-colors min-w-0"
+              }
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  {renderCardIcon("hub")}
+                  <span className="text-sm font-semibold text-[var(--studio-ink)] khmer-safe">
+                    {cards.hubCard.title}
+                  </span>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[11px] font-medium ${hubTone.badgeClass}`}
+                >
+                  {renderStatusIcon(cards.hubCard.status)}
+                  {`${Math.round(reliabilityScore)}/100`}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-3xl font-bold tracking-tight text-[var(--studio-ink)] tabular-nums">
+                    {cards.hubCard.count}
+                  </span>
+                  <span className="text-xs font-medium text-[var(--studio-secondary)] khmer-safe">
+                    {t("logs.flow.totalEventsLabel")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[var(--studio-muted)] khmer-safe">
+                  {t("logs.flow.avgLatencyLabel")}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
+                    {formatLatencyMs(avgLatencyMs)}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold ${speedRating.badgeClass}`}
+                  >
+                    {t(speedRating.labelKey)}
+                  </span>
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="hidden lg:flex items-center justify-center px-1"
+          >
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+              <path
+                d="M3 14H24M24 14L17 7M24 14L17 21"
+                stroke="#4F46E5"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+
+          <div className="space-y-2 min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-muted)] px-0.5 khmer-safe">
+              {t("logs.flow.colResults")}
+            </p>
+            <div className="space-y-2">
+              {cards.rightCards.map((card) => renderSmallFlowCard(card))}
             </div>
           </div>
         </div>
-      )}
+      </div>
+
+      <div className="px-4 py-3 border-t border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[11px] font-medium ${selectedTone.badgeClass}`}
+          >
+            {renderStatusIcon(selectedCard.status)}
+            {t(selectedTone.labelKey)}
+          </span>
+          <span className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+            {selectedCard.title}
+          </span>
+          <span className="text-xs text-[var(--studio-secondary)] khmer-safe">
+            {selectedCard.explanation}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 text-xs shrink-0">
+          <div>
+            <span className="text-[var(--studio-muted)] mr-1.5">
+              {selectedCard.detailPrimaryLabel}:
+            </span>
+            <span className="font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
+              {selectedCard.detailPrimaryValue}
+            </span>
+          </div>
+          <div>
+            <span className="text-[var(--studio-muted)] mr-1.5">
+              {selectedCard.detailSecondaryLabel}:
+            </span>
+            <span className="font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
+              {selectedCard.detailSecondaryValue}
+            </span>
+          </div>
+        </div>
+      </div>
     </section>
   );
 };

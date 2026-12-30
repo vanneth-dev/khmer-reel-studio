@@ -407,3 +407,49 @@ func TestSystemIntelligencePopulatedStudioAndReports(t *testing.T) {
 		t.Fatalf("unexpected POST save response: %+v", saveResp)
 	}
 }
+
+func TestProjectsStageErrorRateScoring(t *testing.T) {
+	// High volume with <1% error rate (9 errors / 2764 events, 26/26 MP4s ready) -> healthy (>=80)
+	nodes := buildPipelineNodes(
+		5, 2, 5, 5, 0,
+		MemoryHealthStat{},
+		26, 26,
+		10, 0, 0, 100.0,
+		2, 2, 10, 5, 5.0,
+		map[string]db.FeatureUsageStat{
+			"projects": {Feature: "projects", TotalEvents: 2764, ErrorCount: 9},
+		},
+	)
+	var projNode *PipelineNodeStat
+	for i := range nodes {
+		if nodes[i].ID == "projects" {
+			projNode = &nodes[i]
+			break
+		}
+	}
+	if projNode == nil {
+		t.Fatal("missing projects pipeline node")
+	}
+	if projNode.Status != "healthy" || projNode.HealthScore < 80 {
+		t.Fatalf("expected healthy (>=80) for <1%% error rate, got status=%q score=%d", projNode.Status, projNode.HealthScore)
+	}
+
+	// High error rate (>=25%) -> critical (<55)
+	nodesHighErr := buildPipelineNodes(
+		5, 2, 5, 5, 0,
+		MemoryHealthStat{},
+		26, 26,
+		10, 0, 0, 100.0,
+		2, 2, 10, 5, 5.0,
+		map[string]db.FeatureUsageStat{
+			"projects": {Feature: "projects", TotalEvents: 20, ErrorCount: 6},
+		},
+	)
+	for _, n := range nodesHighErr {
+		if n.ID == "projects" {
+			if n.Status != "critical" || n.HealthScore >= 55 {
+				t.Fatalf("expected critical (<55) for 30%% error rate, got status=%q score=%d", n.Status, n.HealthScore)
+			}
+		}
+	}
+}
