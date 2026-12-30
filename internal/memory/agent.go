@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/procutil"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 type LearnResult struct {
@@ -32,12 +36,16 @@ type ImproveResult struct {
 func (h *Handler) ResolveLocalAgentQueue(requested string) ([]config.LocalAgent, error) {
 	agents := config.DetectLocalAgents()
 	if len(agents) == 0 {
-		return nil, errors.New("no local AI agents found (install agy, codex, claude, gemini, or ollama)")
+		return nil, errors.New("no optional local AI agents detected on this PC (install Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Aider, Goose, Copilot, Qwen, Kiro, Ollama, or oMLX)")
 	}
 
 	req := strings.ToLower(strings.TrimSpace(requested))
 	if req == "" || req == "auto" {
-		if def := strings.ToLower(strings.TrimSpace(h.cfg.DefaultLocalAgent)); def != "" && def != "auto" {
+		def := strings.ToLower(strings.TrimSpace(os.Getenv("TTS_LOCAL_AGENT")))
+		if def == "" {
+			def = strings.ToLower(strings.TrimSpace(h.cfg.DefaultLocalAgent))
+		}
+		if def != "" && def != "auto" && def != "gemini-web" && def != "none" {
 			var ordered []config.LocalAgent
 			for _, a := range agents {
 				if a.ID == def {
@@ -225,9 +233,111 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		}
 		return out, nil
 
+	case "opencode":
+		return runSimpleCLI(ctx, agent.Path, []string{"run", prompt}, "")
+
+	case "cursor-agent":
+		return runSimpleCLI(ctx, agent.Path, []string{"-p", "--output-format", "text", prompt}, "")
+
+	case "aider":
+		return runSimpleCLI(ctx, agent.Path, []string{"--no-auto-commits", "--no-git", "--yes-always", "--message", prompt}, "")
+
+	case "goose":
+		return runSimpleCLI(ctx, agent.Path, []string{"run", "--text", prompt}, "")
+
+	case "copilot":
+		return runSimpleCLI(ctx, agent.Path, []string{"-p", prompt}, "")
+
+	case "qwen":
+		return runSimpleCLI(ctx, agent.Path, []string{"-p", prompt}, "")
+
+	case "kiro-cli":
+		return runSimpleCLI(ctx, agent.Path, []string{"chat", "--no-interactive", prompt}, "")
+
+	case "omlx":
+		return callLocalOpenAICompatible(ctx, agent.Path, prompt)
+
 	default:
 		return "", fmt.Errorf("unsupported local agent %q", agent.ID)
 	}
+}
+
+func runSimpleCLI(ctx context.Context, binPath string, args []string, stdinText string) (string, error) {
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, binPath, args...))
+	if stdinText != "" {
+		cmd.Stdin = strings.NewReader(stdinText)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		return "", fmt.Errorf("%v (%s)", err, truncateSnippet(msg, 240))
+	}
+	out := strings.TrimSpace(stdout.String())
+	if out == "" {
+		return "", errors.New("empty response")
+	}
+	return out, nil
+}
+
+func callLocalOpenAICompatible(ctx context.Context, detectedPath, prompt string) (string, error) {
+	base := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_URL"))
+	if base == "" && strings.HasPrefix(strings.ToLower(detectedPath), "http") {
+		base = detectedPath
+	}
+	if base == "" {
+		base = (&url.URL{Scheme: "http", Host: "127.0.0.1:8000", Path: "/v1"}).String()
+	}
+	base = strings.TrimRight(base, "/")
+	if !strings.HasSuffix(base, "/chat/completions") {
+		base += "/chat/completions"
+	}
+	model := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_MODEL"))
+	if model == "" {
+		model = "default"
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"model": model,
+		"messages": []map[string]string{
+			{"role": "user", "content": prompt},
+		},
+		"temperature": 0.4,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_API_KEY")); apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := (&http.Client{Timeout: 90 * time.Second}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateSnippet(string(raw), 240))
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", err
+	}
+	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+		return "", errors.New("empty local LLM response")
+	}
+	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }
 
 func extractJSONObject(raw string) (string, error) {

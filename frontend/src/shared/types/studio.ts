@@ -36,6 +36,13 @@ export interface StylePreset {
 export interface LocalAgentOption {
   id: string;
   label: string;
+  path?: string;
+  description?: string;
+  category?: "agentic_cli" | "local_llm" | string;
+  supportsVideo?: boolean;
+  supportsChat?: boolean;
+  installed?: boolean;
+  installHint?: string;
 }
 
 export interface StudioConfig {
@@ -43,6 +50,7 @@ export interface StudioConfig {
   outputDir: string;
   defaultLocalAgent: string;
   localAgents: LocalAgentOption[] | null;
+  localAgentCatalog?: LocalAgentOption[] | null;
   models: ModelOption[];
   voices: VoiceOption[];
   stylePresets: StylePreset[];

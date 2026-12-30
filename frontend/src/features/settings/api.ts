@@ -1,4 +1,5 @@
 import { publicApi } from "../../shared/api/clients";
+import type { LocalAgentOption } from "../../shared/types/studio";
 
 export interface AutoStartStatus {
   enabled: boolean;
@@ -49,6 +50,8 @@ export interface AppSettingsReadiness {
   skillRequiredReady?: boolean;
   skillMissingRequiredCount?: number;
   skillMissingRecommendedCount?: number;
+  localAgents?: LocalAgentOption[];
+  localAgentsInstalledCount?: number;
 }
 
 export interface AppSettingsResponse {
@@ -261,5 +264,20 @@ export async function getRawEnvFile(): Promise<RawEnvResponse> {
 
 export async function saveRawEnvFile(content: string): Promise<SaveRawEnvResponse> {
   const { data } = await publicApi.put<SaveRawEnvResponse>("/settings/env", { content });
+  return data;
+}
+
+export interface LocalAgentsScanResponse {
+  ok: boolean;
+  agents: LocalAgentOption[];
+  installed: LocalAgentOption[] | null;
+  installedCount: number;
+  videoCapableCount: number;
+  defaultAgent: string;
+  platform: string;
+}
+
+export async function scanLocalAgents(): Promise<LocalAgentsScanResponse> {
+  const { data } = await publicApi.get<LocalAgentsScanResponse>("/settings/local-agents");
   return data;
 }

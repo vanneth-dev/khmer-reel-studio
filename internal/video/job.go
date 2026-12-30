@@ -122,7 +122,8 @@ func newJobID() string {
 }
 
 func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
-	useWeb := req.UseWebAuth || strings.TrimSpace(req.GeminiAccountID) != "" || req.Agent == "gemini"
+	reqAgent := strings.ToLower(strings.TrimSpace(req.Agent))
+	useWeb := req.UseWebAuth || reqAgent == "gemini-web" || reqAgent == "none" || (reqAgent == "" && strings.TrimSpace(req.GeminiAccountID) != "")
 	var chosen config.LocalAgent
 	var webAccountID string
 	var webAccountLabel string
@@ -148,10 +149,10 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 			Label: "Gemini Web Session",
 		}
 	} else {
-		queue, err := memory.ResolveLocalAgentQueue(h.cfg, req.Agent)
+		queue, err := memory.ResolveLocalAgentQueue(h.cfg, reqAgent)
 		if err == nil {
 			for _, a := range queue {
-				if a.ID == "agy" || a.ID == "codex" || a.ID == "claude" {
+				if a.SupportsVideo {
 					chosen = a
 					break
 				}
@@ -176,7 +177,7 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 			if err != nil {
 				return nil, err
 			}
-			return nil, fmt.Errorf("no local coding agent (agy, codex, or claude) installed — or sign in to Gemini Web Session")
+			return nil, fmt.Errorf("no local agentic CLI installed on this PC — connect one in Settings or use Gemini Web Session")
 		}
 	}
 
@@ -633,6 +634,50 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 			"--output-format", "text",
 		))
 		cmd.Stdin = strings.NewReader(prompt)
+	case "gemini":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"--yolo",
+			"-p", prompt,
+		))
+	case "opencode":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"run", prompt,
+		))
+	case "cursor-agent":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"-p",
+			"--force",
+			"--output-format", "text",
+			prompt,
+		))
+	case "aider":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"--yes-always",
+			"--no-auto-commits",
+			"--message", prompt,
+		))
+	case "goose":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"run",
+			"--text", prompt,
+		))
+	case "copilot":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"-p", prompt,
+			"--allow-all-tools",
+		))
+	case "qwen":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"--yolo",
+			"-p", prompt,
+		))
+	case "kiro-cli":
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+			"chat",
+			"--no-interactive",
+			"--trust-all-tools",
+			prompt,
+		))
 	default:
 		h.finishVideoJob(job.ID, "error", "", "unsupported agent: "+agent.ID)
 		return

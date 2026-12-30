@@ -2,11 +2,14 @@ package config
 
 import (
 	"bufio"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // DefaultOAuthBrokerURL can be overridden at build time via:
@@ -57,10 +60,15 @@ type YouTubeConfig struct {
 }
 
 type LocalAgent struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Path        string `json:"path"`
-	Description string `json:"description,omitempty"`
+	ID            string `json:"id"`
+	Label         string `json:"label"`
+	Path          string `json:"path,omitempty"`
+	Description   string `json:"description,omitempty"`
+	Category      string `json:"category,omitempty"`
+	SupportsVideo bool   `json:"supportsVideo,omitempty"`
+	SupportsChat  bool   `json:"supportsChat,omitempty"`
+	Installed     bool   `json:"installed"`
+	InstallHint   string `json:"installHint,omitempty"`
 }
 
 type OptionItem struct {
@@ -319,48 +327,320 @@ func loadDotEnv(path string) {
 	}
 }
 
-func DetectLocalAgents() []LocalAgent {
-	candidates := []struct {
-		id          string
-		bin         string
-		label       string
-		description string
-	}{
-		{"agy", "agy", "Antigravity CLI (agy)", "Local Antigravity agent"},
-		{"codex", "codex", "Codex CLI (codex)", "Local OpenAI Codex agent"},
-		{"claude", "claude", "Claude Code (claude)", "Local Claude Code agent"},
-		{"gemini", "gemini", "Gemini CLI (gemini)", "Local Gemini CLI agent"},
-		{"ollama", "ollama", "Ollama (local LLM)", "Local Ollama model"},
-	}
+type localAgentSpec struct {
+	id            string
+	bins          []string
+	label         string
+	description   string
+	category      string
+	supportsVideo bool
+	supportsChat  bool
+	installHint   string
+}
 
+var localAgentSpecs = []localAgentSpec{
+	{
+		id:            "agy",
+		bins:          []string{"agy"},
+		label:         "Antigravity CLI (agy)",
+		description:   "Google Antigravity local coding & video agent",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "Install Google Antigravity desktop or CLI",
+	},
+	{
+		id:            "claude",
+		bins:          []string{"claude"},
+		label:         "Claude Code (claude)",
+		description:   "Anthropic Claude Code agentic CLI",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "npm i -g @anthropic-ai/claude-code",
+	},
+	{
+		id:            "codex",
+		bins:          []string{"codex"},
+		label:         "OpenAI Codex CLI (codex)",
+		description:   "OpenAI Codex local coding agent",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "npm i -g @openai/codex",
+	},
+	{
+		id:            "gemini",
+		bins:          []string{"gemini"},
+		label:         "Gemini CLI (gemini)",
+		description:   "Google Gemini CLI local agent",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "npm i -g @google/gemini-cli",
+	},
+	{
+		id:            "opencode",
+		bins:          []string{"opencode"},
+		label:         "OpenCode (opencode)",
+		description:   "Open-source multi-model terminal coding agent",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "brew install opencode (or npm i -g opencode-ai)",
+	},
+	{
+		id:            "cursor-agent",
+		bins:          []string{"cursor-agent", "agent"},
+		label:         "Cursor Agent CLI",
+		description:   "Cursor headless local agent CLI",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "Install Cursor CLI (cursor-agent)",
+	},
+	{
+		id:            "aider",
+		bins:          []string{"aider"},
+		label:         "Aider (aider)",
+		description:   "AI pair programming CLI (supports local & cloud LLMs)",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "pip install aider-chat",
+	},
+	{
+		id:            "goose",
+		bins:          []string{"goose"},
+		label:         "Goose (goose)",
+		description:   "Open-source extensible local AI agent",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "brew install block-goose-cli",
+	},
+	{
+		id:            "copilot",
+		bins:          []string{"copilot"},
+		label:         "GitHub Copilot CLI (copilot)",
+		description:   "GitHub Copilot agentic terminal CLI",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "npm i -g @github/copilot",
+	},
+	{
+		id:            "qwen",
+		bins:          []string{"qwen"},
+		label:         "Qwen Code CLI (qwen)",
+		description:   "Alibaba Qwen Code terminal agent",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "npm i -g @qwen-code/qwen-code",
+	},
+	{
+		id:            "kiro-cli",
+		bins:          []string{"kiro-cli", "kiro"},
+		label:         "Kiro CLI (kiro-cli)",
+		description:   "AWS Kiro agentic coding CLI",
+		category:      "agentic_cli",
+		supportsVideo: true,
+		supportsChat:  true,
+		installHint:   "Install Kiro CLI (kiro-cli)",
+	},
+	{
+		id:            "ollama",
+		bins:          []string{"ollama"},
+		label:         "Ollama (Local LLM)",
+		description:   "Run local open-weight models for scripts & memory",
+		category:      "local_llm",
+		supportsVideo: false,
+		supportsChat:  true,
+		installHint:   "Install Ollama desktop app or brew install ollama",
+	},
+	{
+		id:            "omlx",
+		bins:          []string{"omlx"},
+		label:         "oMLX / Local OpenAI Server",
+		description:   "Apple Silicon oMLX, LM Studio, or custom OpenAI-compatible server",
+		category:      "local_llm",
+		supportsVideo: false,
+		supportsChat:  true,
+		installHint:   "Set Local LLM URL in Settings (port 8000 for oMLX, 1234 for LM Studio)",
+	},
+}
+
+func localOpenAIEndpoint(host string) string {
+	return (&url.URL{Scheme: "http", Host: host, Path: "/v1"}).String()
+}
+
+// CatalogLocalAgents scans this PC for all optional local agentic CLIs and local LLM servers,
+// returning the complete catalog with Installed set per machine.
+func CatalogLocalAgents() []LocalAgent {
+	out := make([]LocalAgent, 0, len(localAgentSpecs))
+	for _, spec := range localAgentSpecs {
+		binPath := findLocalBinary(spec.bins...)
+		installed := binPath != ""
+
+		// For omlx / OpenAI-compatible local LLM, also detect custom URL or running local server ports.
+		if !installed && spec.id == "omlx" {
+			if customURL := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_URL")); customURL != "" {
+				installed = true
+				binPath = customURL
+			} else if isLocalPortOpen("127.0.0.1:8000") {
+				installed = true
+				binPath = localOpenAIEndpoint("127.0.0.1:8000")
+			} else if isLocalPortOpen("127.0.0.1:1234") {
+				installed = true
+				binPath = localOpenAIEndpoint("127.0.0.1:1234")
+			}
+		}
+
+		out = append(out, LocalAgent{
+			ID:            spec.id,
+			Label:         spec.label,
+			Path:          binPath,
+			Description:   spec.description,
+			Category:      spec.category,
+			SupportsVideo: spec.supportsVideo,
+			SupportsChat:  spec.supportsChat,
+			Installed:     installed,
+			InstallHint:   spec.installHint,
+		})
+	}
+	return out
+}
+
+// DetectLocalAgents returns only the local AI agents installed or running on this PC.
+func DetectLocalAgents() []LocalAgent {
+	catalog := CatalogLocalAgents()
 	var found []LocalAgent
-	for _, c := range candidates {
-		if binPath := findLocalBinary(c.bin); binPath != "" {
-			found = append(found, LocalAgent{
-				ID:          c.id,
-				Label:       c.label,
-				Path:        binPath,
-				Description: c.description,
-			})
+	for _, a := range catalog {
+		if a.Installed {
+			found = append(found, a)
 		}
 	}
 	return found
 }
 
-func findLocalBinary(name string) string {
-	if p, err := exec.LookPath(name); err == nil {
-		return p
+// ResolveDefaultLocalAgent returns the effective default local agent ID for this PC.
+func ResolveDefaultLocalAgent(cfgDefault string, detected []LocalAgent) string {
+	pref := strings.ToLower(strings.TrimSpace(os.Getenv("TTS_LOCAL_AGENT")))
+	if pref == "" {
+		pref = strings.ToLower(strings.TrimSpace(cfgDefault))
 	}
+	if pref == "gemini-web" || pref == "none" {
+		return pref
+	}
+	if pref != "" && pref != "auto" {
+		for _, a := range detected {
+			if a.ID == pref {
+				return a.ID
+			}
+		}
+	}
+	if len(detected) > 0 {
+		return detected[0].ID
+	}
+	return ""
+}
+
+func isLocalPortOpen(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, 150*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func findLocalBinary(names ...string) string {
 	home, _ := os.UserHomeDir()
-	extraDirs := []string{
-		filepath.Join(home, ".local", "bin"),
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
+	var extraDirs []string
+	var exts []string
+
+	if runtime.GOOS == "windows" {
+		exts = []string{"", ".exe", ".cmd", ".bat"}
+		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+			extraDirs = append(extraDirs, filepath.Join(appData, "npm"))
+		}
+		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
+			extraDirs = append(extraDirs,
+				filepath.Join(localAppData, "Programs"),
+				filepath.Join(localAppData, "Microsoft", "WindowsApps"),
+			)
+		}
+		if home != "" {
+			extraDirs = append(extraDirs,
+				filepath.Join(home, ".antigravity", "antigravity", "bin"),
+				filepath.Join(home, ".claude", "local"),
+				filepath.Join(home, ".claude", "bin"),
+				filepath.Join(home, ".local", "bin"),
+				filepath.Join(home, ".cargo", "bin"),
+				filepath.Join(home, "go", "bin"),
+				filepath.Join(home, ".bun", "bin"),
+			)
+		}
+	} else {
+		exts = []string{""}
+		if home != "" {
+			extraDirs = append(extraDirs,
+				filepath.Join(home, ".antigravity", "antigravity", "bin"),
+				filepath.Join(home, ".claude", "local"),
+				filepath.Join(home, ".claude", "bin"),
+				filepath.Join(home, ".opencode", "bin"),
+				filepath.Join(home, ".kiro", "bin"),
+				filepath.Join(home, ".local", "bin"),
+				filepath.Join(home, ".npm-global", "bin"),
+				filepath.Join(home, ".bun", "bin"),
+				filepath.Join(home, ".volta", "bin"),
+				filepath.Join(home, ".asdf", "shims"),
+				filepath.Join(home, ".mise", "shims"),
+				filepath.Join(home, ".nodenv", "shims"),
+				filepath.Join(home, ".pyenv", "shims"),
+				filepath.Join(home, ".cargo", "bin"),
+				filepath.Join(home, "go", "bin"),
+				filepath.Join(home, ".nvm", "current", "bin"),
+			)
+			if nvmMatches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin")); err == nil {
+				for i := len(nvmMatches) - 1; i >= 0; i-- {
+					extraDirs = append(extraDirs, nvmMatches[i])
+				}
+			}
+			if fnmMatches, err := filepath.Glob(filepath.Join(home, ".fnm", "node-versions", "*", "installation", "bin")); err == nil {
+				for i := len(fnmMatches) - 1; i >= 0; i-- {
+					extraDirs = append(extraDirs, fnmMatches[i])
+				}
+			}
+		}
+		extraDirs = append(extraDirs,
+			"/opt/homebrew/bin",
+			"/usr/local/bin",
+		)
+		if runtime.GOOS == "darwin" {
+			extraDirs = append(extraDirs,
+				"/Applications/Antigravity.app/Contents/Resources/app/bin",
+				"/Applications/Cursor.app/Contents/Resources/app/bin",
+			)
+		}
 	}
-	for _, dir := range extraDirs {
-		p := filepath.Join(dir, name)
-		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+
+	for _, name := range names {
+		if p, err := exec.LookPath(name); err == nil {
 			return p
+		}
+		for _, dir := range extraDirs {
+			for _, ext := range exts {
+				p := filepath.Join(dir, name+ext)
+				info, err := os.Stat(p)
+				if err != nil || info.IsDir() {
+					continue
+				}
+				if runtime.GOOS == "windows" || info.Mode()&0o111 != 0 {
+					return p
+				}
+			}
 		}
 	}
 	return ""

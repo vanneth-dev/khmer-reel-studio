@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   Eye,
   EyeOff,
   FileCode2,
   Lock,
+  Plus,
   Power,
   RefreshCw,
   Save,
@@ -28,11 +32,13 @@ import {
   installFfmpegAuto,
   saveAppSettings,
   saveRawEnvFile,
+  scanLocalAgents,
   setAppAutoStart,
   testSettingsConnection,
   type AppSettingsResponse,
   type UpdateInfo,
 } from "./api";
+import type { LocalAgentOption } from "../../shared/types/studio";
 
 const VOICE_OPTIONS = [
   { id: "Charon", label: "Charon (Default · Native Phnom Penh Male · Gemini 3.8)" },
@@ -83,18 +89,88 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
   const [envExists, setEnvExists] = useState(false);
   const [envContent, setEnvContent] = useState("");
   const [envExample, setEnvExample] = useState("");
+  const [localAgentCatalog, setLocalAgentCatalog] = useState<LocalAgentOption[]>([]);
+  const [hasScannedAgents, setHasScannedAgents] = useState(false);
+  const [scanningAgents, setScanningAgents] = useState(false);
+  const [savingAgentList, setSavingAgentList] = useState(false);
+  const [showAvailableAgents, setShowAvailableAgents] = useState(false);
 
   const loadSettings = useCallback(async () => {
     try {
       const res = await getAppSettings();
       setData(res);
       setForm(res.values || {});
+      if (res.readiness?.localAgents && res.readiness.localAgents.length > 0) {
+        setLocalAgentCatalog(res.readiness.localAgents);
+      }
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const enabledAgentIds = (form.local_ai_agents_enabled || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const handleScanLocalAgents = async () => {
+    setScanningAgents(true);
+    setError(null);
+    try {
+      const res = await scanLocalAgents();
+      const catalog = res.agents || [];
+      setLocalAgentCatalog(catalog);
+      setHasScannedAgents(true);
+      const cliDetected = catalog.filter(
+        (a) => a.installed && a.category !== "local_llm" && a.supportsVideo !== false,
+      ).length;
+      setNotice(
+        cliDetected > 0
+          ? `Found ${cliDetected} local agentic CLI${cliDetected === 1 ? "" : "s"} on this PC. Click + Add on any agent you want to connect.`
+          : "No local agentic CLIs found on this PC. Gemini Web Session remains ready by default.",
+      );
+    } catch (err) {
+      const msg = extractErrorMessage(err);
+      if (msg.toLowerCase().includes("404") || msg.toLowerCase().includes("not found")) {
+        setError("Local agent scanner endpoint not active on the running server yet — please restart Khmer Reel Studio so the latest binary runs on :8787, then click Reload / Scan.");
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setScanningAgents(false);
+    }
+  };
+
+  const handleToggleAddedAgent = async (agentId: string, add: boolean) => {
+    setSavingAgentList(true);
+    setError(null);
+    const nextSet = new Set(enabledAgentIds);
+    if (add) {
+      nextSet.add(agentId);
+    } else {
+      nextSet.delete(agentId);
+    }
+    const nextCsv = Array.from(nextSet).join(",");
+    const nextValues: Record<string, string> = {
+      ...form,
+      local_ai_agents_enabled: nextCsv,
+    };
+    if (!add && form.local_ai_agent === agentId) {
+      nextValues.local_ai_agent = nextSet.size > 0 ? Array.from(nextSet)[0] : "auto";
+    }
+    try {
+      const res = await saveAppSettings({ values: nextValues });
+      setData(res);
+      setForm(res.values || nextValues);
+      setNotice(add ? `Added ${agentId} to this PC's connected local agents.` : `Removed ${agentId} from connected local agents.`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSavingAgentList(false);
+    }
+  };
 
   useEffect(() => {
     void loadSettings();
@@ -634,10 +710,211 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
         </div>
 
         <div className="studio-card p-4 space-y-3">
+          {(() => {
+            const agenticCatalog = localAgentCatalog.filter(
+              (a) => a.category !== "local_llm" && a.supportsVideo !== false,
+            );
+            const detectedOnPC = agenticCatalog.filter((a) => a.installed);
+            const notInstalledOnPC = agenticCatalog.filter((a) => !a.installed);
+            const addedAgents = enabledAgentIds.map((id) => {
+              const found = agenticCatalog.find((a) => a.id === id);
+              return (
+                found || {
+                  id,
+                  label: id,
+                  installed: true,
+                  supportsVideo: true,
+                }
+              );
+            });
+
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
+                    <Bot className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
+                    2. Local Agentic AI (Optional)
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-indigo-soft)] text-[var(--studio-indigo-ink)] text-[10px] font-semibold">
+                      {addedAgents.length} Added
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={scanningAgents}
+                    onClick={() => void handleScanLocalAgents()}
+                    className="h-7 inline-flex items-center gap-1.5 px-2.5 text-[11px] font-medium rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${scanningAgents ? "animate-spin" : ""}`} />
+                    {scanningAgents ? "Scanning PC..." : "Reload / Scan"}
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-[var(--studio-muted)]">
+                  Optional — click <span className="font-semibold text-[var(--studio-ink)]">Reload / Scan</span> to check local agentic CLIs installed on this PC (Claude Code, Codex, Antigravity <span className="font-mono">agy</span>, Copilot, Gemini CLI, OpenCode, Cursor, Aider, Goose, Qwen, Kiro), then click <span className="font-semibold text-[var(--studio-ink)]">+ Add</span> to connect only the ones you want.
+                </p>
+
+                {addedAgents.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <label className="block">
+                        <span className="text-xs font-medium text-[var(--studio-secondary)]">
+                          Default Local Agent
+                        </span>
+                        <select
+                          value={form.local_ai_agent ?? "auto"}
+                          onChange={(e) => setField("local_ai_agent", e.target.value)}
+                          className="mt-1 w-full h-8 px-2.5 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
+                        >
+                          <option value="auto">Auto (First Added Agent)</option>
+                          <option value="gemini-web">Gemini Web Session Only</option>
+                          {addedAgents.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                        Added Local Agents
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {addedAgents.map((a) => (
+                          <div
+                            key={a.id}
+                            className="p-2.5 rounded-[3px] border border-emerald-200 bg-emerald-50/40 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-ink)] truncate">
+                                <span className="h-2 w-2 rounded-full bg-[#16A34A] shrink-0" />
+                                {a.label}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={savingAgentList}
+                                onClick={() => void handleToggleAddedAgent(a.id, false)}
+                                className="text-[10px] font-medium text-[var(--studio-danger-ink)] hover:underline shrink-0 disabled:opacity-50"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            {a.path && (
+                              <div className="text-[10px] font-mono text-[var(--studio-muted)] truncate" title={a.path}>
+                                {a.path}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {hasScannedAgents || detectedOnPC.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-[var(--studio-secondary)]">
+                      Found on This PC ({detectedOnPC.length})
+                    </div>
+                    {detectedOnPC.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {detectedOnPC.map((a) => {
+                          const isAdded = enabledAgentIds.includes(a.id);
+                          return (
+                            <div
+                              key={a.id}
+                              className="p-2.5 rounded-[3px] border border-[var(--studio-border)] bg-white space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                                  {a.label}
+                                </span>
+                                {isAdded ? (
+                                  <span className="px-1.5 py-0.5 rounded-[2px] bg-emerald-50 border border-emerald-200 text-[10px] font-medium text-emerald-700 shrink-0">
+                                    Added ✓
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={savingAgentList}
+                                    onClick={() => void handleToggleAddedAgent(a.id, true)}
+                                    className="h-6 inline-flex items-center gap-1 px-2 rounded-[3px] bg-[var(--studio-primary)] hover:bg-[var(--studio-primary-hover)] text-white text-[10px] font-medium shrink-0 disabled:opacity-50"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                    Add
+                                  </button>
+                                )}
+                              </div>
+                              <div className="text-[10px] font-mono text-[var(--studio-muted)] truncate" title={a.path}>
+                                {a.path}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] text-[11px] text-[var(--studio-secondary)]">
+                        No local agentic CLIs found on this PC. Gemini Web Session works without any local CLI.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] text-[11px] text-[var(--studio-secondary)]">
+                    Click <span className="font-semibold text-[var(--studio-ink)]">Reload / Scan</span> to detect local agentic CLIs installed on this PC, then click <span className="font-semibold text-[var(--studio-ink)]">+ Add</span>.
+                  </div>
+                )}
+
+                {notInstalledOnPC.length > 0 && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowAvailableAgents((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-primary)] hover:underline"
+                    >
+                      {showAvailableAgents ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                      {showAvailableAgents
+                        ? "Hide Supported Local Agents"
+                        : `Show ${notInstalledOnPC.length} More Supported Local Agentic CLIs (Claude Code, Codex, agy, Copilot...)`}
+                    </button>
+                    {showAvailableAgents && (
+                      <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {notInstalledOnPC.map((a) => (
+                          <div
+                            key={a.id}
+                            className="p-2 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/60 space-y-1"
+                          >
+                            <div className="text-xs font-medium text-[var(--studio-ink)] truncate">
+                              {a.label}
+                            </div>
+                            <div className="text-[10px] text-[var(--studio-muted)]">
+                              {a.description}
+                            </div>
+                            {a.installHint && (
+                              <div className="text-[10px] font-mono text-[var(--studio-secondary)] bg-white px-1.5 py-0.5 rounded-[2px] border border-[var(--studio-border)] truncate" title={a.installHint}>
+                                {a.installHint}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
+
+        <div className="studio-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
               <Lock className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-              2. Optional Publishing & Backup Keys (Encrypted Locally on Your PC)
+              3. Optional Publishing & Backup Keys (Encrypted Locally on Your PC)
             </div>
             <button
               type="button"
@@ -786,7 +1063,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--studio-border)] pb-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-[var(--studio-ink)]">
             <FileCode2 className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-            3. Raw .env Editor (Advanced)
+            4. Raw .env Editor (Advanced)
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {!envOpen ? (

@@ -105,15 +105,19 @@ func (h *Handler) Register(mux *http.ServeMux) {
 }
 
 func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
-	localAgents := config.DetectLocalAgents()
-	defaultAgent := h.cfg.DefaultLocalAgent
-	if defaultAgent == "" && len(localAgents) > 0 {
-		defaultAgent = localAgents[0].ID
+	catalog := config.CatalogLocalAgents()
+	var localAgents []config.LocalAgent
+	for _, a := range catalog {
+		if a.Installed {
+			localAgents = append(localAgents, a)
+		}
 	}
+	defaultAgent := config.ResolveDefaultLocalAgent(h.cfg.DefaultLocalAgent, localAgents)
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"outputDir":         h.cfg.OutputDir,
 		"keyCount":          len(h.cfg.APIKeys),
 		"localAgents":       localAgents,
+		"localAgentCatalog": catalog,
 		"defaultLocalAgent": defaultAgent,
 		"models":            h.cfg.Models,
 		"voices":            h.cfg.Voices,

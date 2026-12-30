@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -34,6 +35,11 @@ var allowedSettings = []settingSpec{
 	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: "Charon"},
 	{Key: "default_style", EnvKey: "", IsSecret: false, Default: "charon-first-take"},
 	{Key: "setup_dismissed", EnvKey: "", IsSecret: false, Default: "false"},
+	{Key: "local_ai_agent", EnvKey: "TTS_LOCAL_AGENT", IsSecret: false, Default: "auto"},
+	{Key: "local_ai_agents_enabled", EnvKey: "TTS_LOCAL_AGENTS_ENABLED", IsSecret: false, Default: ""},
+	{Key: "ollama_model", EnvKey: "TTS_OLLAMA_MODEL", IsSecret: false, Default: ""},
+	{Key: "local_llm_url", EnvKey: "TTS_LOCAL_LLM_URL", IsSecret: false, Default: ""},
+	{Key: "local_llm_model", EnvKey: "TTS_LOCAL_LLM_MODEL", IsSecret: false, Default: ""},
 	{Key: "gemini_api_key", EnvKey: "GEMINI_API_KEY", IsSecret: true},
 	{Key: "facebook_app_id", EnvKey: "FACEBOOK_APP_ID", IsSecret: false},
 	{Key: "facebook_app_secret", EnvKey: "FACEBOOK_APP_SECRET", IsSecret: true},
@@ -65,6 +71,7 @@ func NewHandler(cfg config.AppConfig, socialDB *db.SocialDB, cipher *crypto.Toke
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings", h.handleGet)
 	mux.HandleFunc("PUT /api/settings", h.handleUpdate)
+	mux.HandleFunc("GET /api/settings/local-agents", h.handleListLocalAgents)
 	mux.HandleFunc("GET /api/settings/env", h.handleGetEnv)
 	mux.HandleFunc("PUT /api/settings/env", h.handleSaveEnv)
 	mux.HandleFunc("POST /api/settings/autostart", h.handleAutoStart)
@@ -201,6 +208,14 @@ func (h *Handler) buildSnapshot() map[string]any {
 		}
 	}
 
+	localAgentCatalog := config.CatalogLocalAgents()
+	localAgentsInstalled := 0
+	for _, a := range localAgentCatalog {
+		if a.Installed {
+			localAgentsInstalled++
+		}
+	}
+
 	return map[string]any{
 		"ok":            true,
 		"appVersion":    updater.Version,
@@ -209,28 +224,53 @@ func (h *Handler) buildSnapshot() map[string]any {
 		"maskedSecrets": maskedSecrets,
 		"autostart":     autostart.Status(h.cfg.StudioRoot),
 		"readiness": map[string]any{
-			"browserReady":               browserPath != "",
-			"browserPath":                browserPath,
-			"obscuraReady":               obscuraPath != "",
-			"obscuraPath":                obscuraPath,
-			"geminiReady":                geminiHealthy > 0,
-			"geminiHealthyCount":         geminiHealthy,
-			"geminiTotalCount":           geminiTotal,
-			"ffmpegReady":                ffmpegPath != "",
-			"ffmpegPath":                 ffmpegPath,
-			"dbEncrypted":                h.cipher != nil,
-			"encryptionSource":           encryptionSource,
-			"inDocker":                   dockerErr == nil,
-			"skillDeps":                  skillDeps,
-			"skillRequiredReady":         missingRequired == 0,
-			"skillMissingRequiredCount":  missingRequired,
+			"browserReady":                 browserPath != "",
+			"browserPath":                  browserPath,
+			"obscuraReady":                 obscuraPath != "",
+			"obscuraPath":                  obscuraPath,
+			"geminiReady":                  geminiHealthy > 0,
+			"geminiHealthyCount":           geminiHealthy,
+			"geminiTotalCount":             geminiTotal,
+			"ffmpegReady":                  ffmpegPath != "",
+			"ffmpegPath":                   ffmpegPath,
+			"dbEncrypted":                  h.cipher != nil,
+			"encryptionSource":             encryptionSource,
+			"inDocker":                     dockerErr == nil,
+			"skillDeps":                    skillDeps,
+			"skillRequiredReady":           missingRequired == 0,
+			"skillMissingRequiredCount":    missingRequired,
 			"skillMissingRecommendedCount": missingRecommended,
+			"localAgents":                  localAgentCatalog,
+			"localAgentsInstalledCount":    localAgentsInstalled,
 		},
 	}
 }
 
 func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 	httpjson.Write(w, http.StatusOK, h.buildSnapshot())
+}
+
+func (h *Handler) handleListLocalAgents(w http.ResponseWriter, r *http.Request) {
+	catalog := config.CatalogLocalAgents()
+	var installed []config.LocalAgent
+	videoCapable := 0
+	for _, a := range catalog {
+		if a.Installed {
+			installed = append(installed, a)
+			if a.SupportsVideo {
+				videoCapable++
+			}
+		}
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"agents":            catalog,
+		"installed":         installed,
+		"installedCount":    len(installed),
+		"videoCapableCount": videoCapable,
+		"defaultAgent":      config.ResolveDefaultLocalAgent(h.cfg.DefaultLocalAgent, installed),
+		"platform":          runtime.GOOS,
+	})
 }
 
 func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {

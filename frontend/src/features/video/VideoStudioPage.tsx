@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
+  Bot,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   Film,
   Maximize2,
   Play,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -41,6 +43,7 @@ import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
 } from "../gemini-auth/api";
+import { scanLocalAgents } from "../settings/api";
 import { getStyleIcon, StyleThumbnail } from "./StyleVisualBadge";
 
 const FORMAT_OPTIONS: SelectOption[] = [
@@ -164,10 +167,31 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const [geminiAuth, setGeminiAuth] = useState<GeminiAuthStatus | null>(null);
   const [useWebAuth, setUseWebAuth] = useState(true);
   const [geminiAccountId, setGeminiAccountId] = useState("");
+  const [scannedLocalAgents, setScannedLocalAgents] = useState(config?.localAgents ?? []);
+  const [selectedLocalAgent, setSelectedLocalAgent] = useState("auto");
+  const [scanningLocalAgents, setScanningLocalAgents] = useState(false);
   const [exampleFullscreenOpen, setExampleFullscreenOpen] = useState(false);
   const [exampleResumeTime, setExampleResumeTime] = useState(0);
   const exampleVideoRef = useRef<HTMLVideoElement | null>(null);
   const modalVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (config?.localAgents) {
+      setScannedLocalAgents(config.localAgents);
+    }
+  }, [config?.localAgents]);
+
+  const handleRescanLocalAgents = async () => {
+    setScanningLocalAgents(true);
+    try {
+      const res = await scanLocalAgents();
+      setScannedLocalAgents(res.installed ?? []);
+    } catch {
+      // ignore scan failure; keep previous state
+    } finally {
+      setScanningLocalAgents(false);
+    }
+  };
 
   const openExampleFullscreen = () => {
     const inlineEl = exampleVideoRef.current;
@@ -213,7 +237,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const selectedStyle =
     VIDEO_STYLES.find((s) => s.id === selectedStyleId) ?? VIDEO_STYLES[0];
 
-  const hasLocalAgents = (config?.localAgents?.length ?? 0) > 0;
+  const videoCapableLocalAgents = useMemo(
+    () => (scannedLocalAgents ?? []).filter((a) => a.supportsVideo !== false && a.category !== "local_llm"),
+    [scannedLocalAgents],
+  );
+  const hasLocalAgents = videoCapableLocalAgents.length > 0;
   const hasHealthyWebAuth =
     ((geminiAuth?.obscuraInstalled ?? false) || (geminiAuth?.browserInstalled ?? false)) &&
     (geminiAuth?.healthyCount ?? 0) > 0;
@@ -368,7 +396,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
         theme: "clean",
         voice,
         model,
-        agent: useWebAuth ? "gemini" : (config?.defaultLocalAgent ?? ""),
+        agent: useWebAuth ? "gemini-web" : (selectedLocalAgent || "auto"),
         projectName: projectName.trim(),
         useWebAuth,
         geminiAccountId: useWebAuth ? geminiAccountId : "",
@@ -966,20 +994,62 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           </div>
         </div>
 
-        <div className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={useWebAuth}
-                onChange={(e) => setUseWebAuth(e.target.checked)}
-                className="rounded-[2px]"
-              />
-              <ShieldCheck className="h-3.5 w-3.5 text-[var(--studio-primary)]" />
-              Gemini Web Session (No CLI · No API Key)
-            </label>
+        <div className="p-2.5 rounded-[3px] bg-[var(--studio-surface-subtle)] border border-[var(--studio-border)] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setUseWebAuth(true)}
+                className={`h-7 px-2.5 rounded-[2px] text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  useWebAuth
+                    ? "bg-[var(--studio-primary)] text-white"
+                    : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Gemini Web Session (Default)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseWebAuth(false)}
+                className={`h-7 px-2.5 rounded-[2px] text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  !useWebAuth
+                    ? "bg-[var(--studio-primary)] text-white"
+                    : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                <span>Local Agentic AI (Optional · {videoCapableLocalAgents.length})</span>
+              </button>
+            </div>
 
-            {useWebAuth && (
+            <div className="flex items-center gap-2.5">
+              {!useWebAuth && (
+                <button
+                  type="button"
+                  onClick={() => void handleRescanLocalAgents()}
+                  disabled={scanningLocalAgents}
+                  className="h-7 inline-flex items-center gap-1 px-2 text-[11px] font-medium rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[var(--studio-ink)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${scanningLocalAgents ? "animate-spin" : ""}`} />
+                  Re-scan PC
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate(useWebAuth ? "/gemini-auth" : "/settings")}
+                className="text-xs font-medium text-[var(--studio-primary)] hover:underline"
+              >
+                {useWebAuth ? "Manage Gemini Auth Accounts →" : "Manage Local AI in Settings →"}
+              </button>
+            </div>
+          </div>
+
+          {useWebAuth ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-[var(--studio-muted)]">
+                Works on any PC (no local CLI or API key required):
+              </span>
               <select
                 value={geminiAccountId}
                 onChange={(e) => setGeminiAccountId(e.target.value)}
@@ -994,16 +1064,34 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                   </option>
                 ))}
               </select>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate("/gemini-auth")}
-            className="text-xs font-medium text-[var(--studio-primary)] hover:underline"
-          >
-            Manage Gemini Auth Accounts →
-          </button>
+            </div>
+          ) : videoCapableLocalAgents.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-[var(--studio-muted)]">
+                Connected on this PC:
+              </span>
+              <select
+                value={selectedLocalAgent}
+                onChange={(e) => setSelectedLocalAgent(e.target.value)}
+                className="h-7 px-2 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white text-[var(--studio-ink)]"
+              >
+                <option value="auto">
+                  Auto (Best Connected · {videoCapableLocalAgents[0]?.label})
+                </option>
+                {videoCapableLocalAgents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--studio-secondary)]">
+              <span>
+                No local agentic CLI detected on this PC (optional). Install Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor, Aider, Goose, Copilot, Qwen, or Kiro — or switch back to Gemini Web Session.
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
