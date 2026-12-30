@@ -15,3 +15,21 @@ func TestCleanNewsTextForSpeech(t *testing.T) {
 		t.Fatalf("expected core Khmer news text preserved, got: %q", got)
 	}
 }
+
+func TestBuildNewsVoiceStyleForbidsSFX(t *testing.T) {
+	def := BuildNewsVoiceStyle("")
+	if !strings.Contains(def, "ZERO sound effects") || !strings.Contains(def, "ZERO outro jingles") {
+		t.Fatalf("default news voice style must forbid SFX/jingles, got: %q", def)
+	}
+	if strings.Contains(strings.ToLower(def), "chuckle") && !strings.Contains(def, "ZERO laughter or chuckles") {
+		t.Fatalf("default news voice style should not request chuckles, got: %q", def)
+	}
+
+	custom := BuildNewsVoiceStyle("Speak in a polished broadcast voice.")
+	if strings.Contains(strings.ToLower(custom), "broadcast") {
+		t.Fatalf("expected 'broadcast' trigger word removed, got: %q", custom)
+	}
+	if !strings.Contains(custom, "ZERO sound effects") {
+		t.Fatalf("expected dry-voice rule appended to custom style, got: %q", custom)
+	}
+}

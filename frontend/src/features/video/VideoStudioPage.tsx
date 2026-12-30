@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
@@ -9,11 +9,13 @@ import {
   ChevronUp,
   Copy,
   Film,
+  Maximize2,
   Play,
   Search,
   ShieldCheck,
   Sparkles,
   Square,
+  X,
 } from "lucide-react";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import { useI18n } from "../../shared/i18n/I18nContext";
@@ -162,6 +164,45 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const [geminiAuth, setGeminiAuth] = useState<GeminiAuthStatus | null>(null);
   const [useWebAuth, setUseWebAuth] = useState(true);
   const [geminiAccountId, setGeminiAccountId] = useState("");
+  const [exampleFullscreenOpen, setExampleFullscreenOpen] = useState(false);
+  const [exampleResumeTime, setExampleResumeTime] = useState(0);
+  const exampleVideoRef = useRef<HTMLVideoElement | null>(null);
+  const modalVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const openExampleFullscreen = () => {
+    const inlineEl = exampleVideoRef.current;
+    if (inlineEl) {
+      setExampleResumeTime(inlineEl.currentTime || 0);
+      inlineEl.pause();
+    } else {
+      setExampleResumeTime(0);
+    }
+    setExampleFullscreenOpen(true);
+  };
+
+  const triggerNativeFullscreen = () => {
+    const el = modalVideoRef.current as (HTMLVideoElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+      webkitEnterFullscreen?: () => void;
+    }) | null;
+    if (!el) return;
+    if (typeof el.requestFullscreen === "function") {
+      void el.requestFullscreen().catch(() => {});
+    } else if (typeof el.webkitRequestFullscreen === "function") {
+      void el.webkitRequestFullscreen();
+    } else if (typeof el.webkitEnterFullscreen === "function") {
+      el.webkitEnterFullscreen();
+    }
+  };
+
+  useEffect(() => {
+    if (!exampleFullscreenOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExampleFullscreenOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exampleFullscreenOpen]);
 
   useEffect(() => {
     void getGeminiAuthStatus()
@@ -710,28 +751,52 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
               <span>វីដេអូគំរូ</span>
             </div>
             {activeExample && (
-              <button
-                type="button"
-                onClick={() => navigate(`/projects/${activeExample.slug}`)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-primary)] hover:underline"
-              >
-                បើក Project <ArrowRight className="h-3 w-3" />
-              </button>
+              <div className="flex items-center gap-2.5">
+                {activeExample.videoUrl && (
+                  <button
+                    type="button"
+                    onClick={openExampleFullscreen}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-indigo-soft)] hover:border-[var(--studio-primary)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors"
+                    title={lang === "km" ? "មើលពេញអេក្រង់" : "Watch Fullscreen"}
+                  >
+                    <Maximize2 className="h-3 w-3 text-[var(--studio-primary)]" />
+                    <span>{lang === "km" ? "ពេញអេក្រង់" : "Fullscreen"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate(`/projects/${activeExample.slug}`)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-primary)] hover:underline"
+                >
+                  បើក Project <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
             )}
           </div>
 
           {activeExample && activeExample.videoUrl ? (
             <div className="space-y-2">
-              <div className="rounded-[3px] overflow-hidden border border-[var(--studio-border)] bg-[#0F172A]">
+              <div className="relative group rounded-[3px] overflow-hidden border border-[var(--studio-border)] bg-[#0F172A]">
                 <video
+                  ref={exampleVideoRef}
                   key={activeExample.videoUrl}
                   src={activeExample.videoUrl}
                   poster={activeExample.thumbnailUrl}
                   controls
                   playsInline
                   preload="metadata"
+                  onDoubleClick={openExampleFullscreen}
                   className="w-full max-h-[240px] object-contain bg-[#0F172A]"
                 />
+                <button
+                  type="button"
+                  onClick={openExampleFullscreen}
+                  aria-label={lang === "km" ? "មើលពេញអេក្រង់" : "Watch Fullscreen"}
+                  title={lang === "km" ? "មើលពេញអេក្រង់" : "Watch Fullscreen"}
+                  className="absolute top-2 right-2 h-7 w-7 rounded-[3px] bg-black/65 hover:bg-black/85 text-white inline-flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
               </div>
               {exampleProjects.length > 1 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -1076,6 +1141,70 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                 {job.log || "Waiting for output..."}
               </pre>
             )}
+          </div>
+        </div>
+      )}
+
+      {exampleFullscreenOpen && activeExample && activeExample.videoUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/95 flex flex-col"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeExample.name || activeExample.slug}
+          onClick={() => setExampleFullscreenOpen(false)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-black/70"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 min-w-0 text-white">
+              <Film className="h-4 w-4 text-indigo-400 shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold truncate khmer-safe">
+                {activeExample.name || activeExample.slug}
+              </span>
+              <span className="hidden sm:inline px-1.5 py-0.5 rounded-[2px] bg-white/10 text-[10px] text-white/80">
+                Style {selectedStyle.code}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={triggerNativeFullscreen}
+                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-[3px] border border-white/20 bg-white/10 hover:bg-white/20 text-xs font-medium text-white transition-colors"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>{lang === "km" ? "ពេញអេក្រង់ OS" : "OS Fullscreen"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setExampleFullscreenOpen(false)}
+                aria-label="Close"
+                className="h-8 inline-flex items-center gap-1 px-2.5 rounded-[3px] bg-white/15 hover:bg-white/25 text-xs font-medium text-white transition-colors"
+              >
+                <X className="h-4 w-4" />
+                <span>ESC</span>
+              </button>
+            </div>
+          </div>
+          <div
+            className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <video
+              ref={modalVideoRef}
+              key={`modal-${activeExample.videoUrl}`}
+              src={activeExample.videoUrl}
+              poster={activeExample.thumbnailUrl}
+              controls
+              autoPlay
+              playsInline
+              onLoadedMetadata={(e) => {
+                if (exampleResumeTime > 0) {
+                  e.currentTarget.currentTime = exampleResumeTime;
+                }
+              }}
+              className="max-w-full max-h-full w-auto h-full object-contain rounded-[3px] bg-black shadow-2xl"
+            />
           </div>
         </div>
       )}

@@ -6,6 +6,7 @@ import (
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/deps"
 	"khmer-reel-studio/go/internal/procutil"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,7 @@ func encodeOGGOpusWithFFmpeg(ctx context.Context, studioRoot, wavPath, oggPath s
 	oggArgs := []string{
 		"-nostdin", "-y", "-hide_banner", "-loglevel", "error",
 		"-i", wavPath,
+		"-ar", "48000", "-ac", "1",
 		"-c:a", "libopus",
 		"-b:a", "64k",
 		"-vbr", "on",
@@ -47,7 +49,18 @@ func encodeOGGOpusWithFFmpeg(ctx context.Context, studioRoot, wavPath, oggPath s
 		oggPath,
 	}
 	if out, err := procutil.HideWindow(exec.CommandContext(ctx, ff, oggArgs...)).CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg ogg/opus error: %v (%s)", err, strings.TrimSpace(string(out)))
+		// Retry with FFmpeg native opus encoder if libopus is unavailable
+		nativeArgs := []string{
+			"-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+			"-i", wavPath,
+			"-ar", "48000", "-ac", "1",
+			"-c:a", "opus", "-strict", "-2",
+			"-b:a", "64k",
+			oggPath,
+		}
+		if out2, err2 := procutil.HideWindow(exec.CommandContext(ctx, ff, nativeArgs...)).CombinedOutput(); err2 != nil {
+			return fmt.Errorf("ffmpeg ogg/opus error: %v (%s) | native opus: %v (%s)", err, strings.TrimSpace(string(out)), err2, strings.TrimSpace(string(out2)))
+		}
 	}
 	return nil
 }
@@ -86,6 +99,55 @@ func CleanNewsTextForSpeech(raw string) string {
 	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
+const newsVoiceDryRule = "Pure dry spoken voice ONLY. STRICTLY ZERO sound effects, ZERO background music, ZERO chimes, ZERO outro jingles or stingers, ZERO laughter or chuckles, and ZERO extra sounds after the last word. Stop cleanly immediately after reading the final word."
+
+const newsVoiceDefaultStyle = "Read ONLY the exact Khmer news script below word-for-word without adding, improvising, or repeating any extra lines. Real native Cambodian speaker from Phnom Penh speaking clean, clear modern Phnom Penh Khmer directly into a close studio mic. STRICTLY 100% native non-tonal Phnom Penh Cambodian Khmer pronunciation, flat-syllable stress, authentic Cambodian chest resonance, and smooth same-voice transitions into English tech terms. " + newsVoiceDryRule
+
+// BuildNewsVoiceStyle ensures every News VoiceOver prompt explicitly forbids sound effects,
+// background music, broadcast chimes, and outro jingles.
+func BuildNewsVoiceStyle(styleOverride string) string {
+	style := strings.TrimSpace(styleOverride)
+	if style == "" {
+		return newsVoiceDefaultStyle
+	}
+	// Replace "broadcast" (which can trigger Gemini TTS to hallucinate a TV news outro chime)
+	// and strip chuckle cues when using Studio Default Style.
+	cleaned := strings.ReplaceAll(style, "broadcast", "studio spoken")
+	cleaned = strings.ReplaceAll(cleaned, "Broadcast", "Studio spoken")
+	if idx := strings.Index(cleaned, "After the funniest line"); idx > 0 {
+		cleaned = strings.TrimSpace(cleaned[:idx])
+	}
+	return strings.TrimSpace(cleaned) + " " + newsVoiceDryRule
+}
+
+// applyNewsVoiceTailFade trims dead trailing digital silence from s16le mono PCM
+// and applies a gentle 35ms fade-out so the voiceover ends cleanly without clicks or trailing noise.
+func applyNewsVoiceTailFade(pcm []byte, sampleRate int) []byte {
+	if len(pcm) < 4 || sampleRate <= 0 {
+		return pcm
+	}
+	trimmed, _ := trimPCMLeadTrail(pcm, sampleRate)
+	if len(trimmed) < 4 {
+		return pcm
+	}
+	out := make([]byte, len(trimmed))
+	copy(out, trimmed)
+	numSamples := len(out) / 2
+	fadeSamples := (sampleRate * 35) / 1000
+	if fadeSamples > numSamples/4 {
+		fadeSamples = numSamples / 4
+	}
+	for i := 0; i < fadeSamples; i++ {
+		idx := numSamples - fadeSamples + i
+		gain := float64(fadeSamples-1-i) / float64(fadeSamples)
+		s := int16(uint16(out[idx*2]) | uint16(out[idx*2+1])<<8)
+		faded := int16(float64(s) * gain)
+		out[idx*2] = byte(faded)
+		out[idx*2+1] = byte(uint16(faded) >> 8)
+	}
+	return out
+}
+
 // SynthesizeNewsAudio generates Khmer voiceover audio for a news post using the chosen (or default) Studio TTS voice, style, and format ("ogg" default, "mp3", or "wav").
 // Returns the local audio file path, public /api/audio/<name> URL, and the TTS engine used.
 func (h *Handler) SynthesizeNewsAudio(ctx context.Context, newsText, voiceOverride, styleOverride, formatOverride string) (string, string, string, error) {
@@ -98,16 +160,14 @@ func (h *Handler) SynthesizeNewsAudio(ctx context.Context, newsText, voiceOverri
 	}
 
 	voice, model := config.DefaultVoiceModel(strings.TrimSpace(voiceOverride), "")
-	style := strings.TrimSpace(styleOverride)
-	if style == "" {
-		style = config.ReelStyle
-	}
+	style := BuildNewsVoiceStyle(styleOverride)
 	format := NormalizeNewsAudioFormat(formatOverride)
 
 	pcm, sampleRate, _, usedModel, err := h.synthesizePCMForVoice(ctx, model, voice, style, speech, "")
 	if err != nil {
 		return "", "", usedModel, err
 	}
+	pcm = applyNewsVoiceTailFade(pcm, sampleRate)
 
 	audioDir := h.cfg.OutputDir
 	if strings.TrimSpace(audioDir) == "" {
@@ -141,6 +201,8 @@ func (h *Handler) SynthesizeNewsAudio(ctx context.Context, newsText, voiceOverri
 		if err := encodeOGGOpusWithFFmpeg(ctx, h.cfg.StudioRoot, wavPath, oggPath); err == nil {
 			_ = os.Remove(wavPath)
 			return oggPath, "/api/audio/" + oggName, usedModel, nil
+		} else {
+			log.Printf("[News Voice] OGG/Opus encode failed (%v), falling back to MP3", err)
 		}
 		// Fallback to MP3 if libopus is unavailable in FFmpeg build
 		mp3Name := fmt.Sprintf("news-voice-%s.mp3", stamp)
