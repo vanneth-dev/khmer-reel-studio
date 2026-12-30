@@ -96,5 +96,10 @@ node_modules/
 /studio/animation-engine/stories/
 /studio/animation-engine/out/
 
-# Wails generates Windows .syso resources on build
+# Wails generates Windows .syso resources on build & desktop runtime data
 desktop/*.syso
+/desktop/khmer-reel-studio-desktop
+/desktop/frontend/dist/
+/desktop/studio/
+/desktop/memory.json
+/desktop/memory.json.tmp
