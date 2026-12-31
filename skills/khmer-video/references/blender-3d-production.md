@@ -1,8 +1,8 @@
 # Blender MCP Universal Visual Production (`blender-3d-production.md`)
 
-**UNIVERSAL PRIMARY VISUAL ENGINE (Antigravity & macOS):** The user has Blender + the **Blender MCP plugin installed and connected in Antigravity**. Whenever Blender MCP is connected, **use Blender MCP as the primary visual renderer across ALL visual video styles** (`1–8`, `R1–R9`, `Y1–Y14`, `T1–T2`) — from 3D/2.5D worlds and Pixar/Claymation to stylized 2D/Grease Pencil sitcoms, anime cel-shaded scenes, dark editorial data stages, whiteboard sketches, tech hardware visuals, and ambient audiobook backdrops.
+**UNIVERSAL PRIMARY VISUAL ENGINE (Antigravity & macOS):** The user has Blender + the official **Blender Lab MCP (`blender_blender`)** plugin installed and connected in Antigravity. Whenever Blender MCP is connected, **use Blender MCP as the primary visual renderer across ALL visual video styles** (`1–8`, `R1–R9`, `Y1–Y14`, `N1–N6`, `T1–T2`) — from 3D/2.5D worlds, Pixar characters (Rigify), and product commercials to Netflix-style documentary B-roll, stylized 2D/Grease Pencil sitcoms, anime cel-shaded scenes, dark editorial data stages, whiteboard sketches, tech hardware visuals, and ambient audiobook backdrops.
 
-Only skip Blender for pure camera/raw-footage/multi-cam editing (`T3`, `T7`, `T8`) and audio-only (`T6`). For coding tutorials (`5`, `R7`, `Y6`), use Blender for 3D hooks, hardware/system metaphors, and 3D stage backdrops while compositing pixel-sharp code/UI overlays (`HyperFrames` / `scene.m` / Chromium) cleanly on top.
+Only skip Blender for pure camera/raw-footage/multi-cam editing (`T3`, `T7`, `T8`) and audio-only (`T6`). For coding tutorials (`5`, `R7`, `Y6`) and news (`N1–N6`), use Blender for 3D hooks, hardware/system metaphors, 3D globes/desks, and 3D stage backdrops while compositing pixel-sharp code/UI/chyron overlays (`HyperFrames` / `scene.m` / Chromium) cleanly on top.
 
 ---
 
@@ -11,63 +11,110 @@ Only skip Blender for pure camera/raw-footage/multi-cam editing (`T3`, `T7`, `T8
 | Styles | Blender MCP Visual Approach | Secondary Fallback (Only If Blender Offline) |
 | --- | --- | --- |
 | **`R9` Khmer 2.5D Tales (`ភូមិសប្បាយ`)** | True 3D Cambodian village or Siem Reap night market (red laterite road, golden rice fields, sugar palms, stilt houses, lotus pond, ox-cart, glowing lanterns) + 2D alpha-clipped character cards (`ពូសុខ`, `អាម៉ៅ`) casting real EEVEE Next shadows + golden-hour mist | `cartoon-3d-world.md` (Three.js/Remotion) |
-| **`3`, `8`, `R3` Claymation, `R4` Pixar 3D, `Y7` 3D Isometric, `Y12` What-If 3D Sim, `T2` 3D** | Full 3D characters, miniature rooms, tactile clay/PBR shaders, procedural physics/sims, neon Neo-Phnom Penh, smooth camera orbits | `pixar-keyframes-motion.md` / `moderngl-3d-cartoon.md` |
+| **`3`, `8`, `R3` Claymation, `R4` Pixar 3D, `Y7` 3D Isometric, `Y12` What-If 3D Sim, `T2` 3D** | Full 3D characters (2D ref → 3D mesh import + **Rigify** skeleton & finger bones), miniature rooms, tactile clay/PBR shaders, procedural physics/fluid sims, neon Neo-Phnom Penh, smooth camera orbits | `pixar-keyframes-motion.md` / `moderngl-3d-cartoon.md` |
+| **`4` Product Commercial / Hero 3D Ad (`4`, `R4`, `T2`)** | Minimalist studio pedestal + cyclorama backdrop, dramatic 3-point specular/rim lighting, macro product close-ups, optional fluid/splash simulation, smooth 120-frame camera orbit + floating reveal | `camera-production.md` / `pro-editing-presets.md` |
 | **`1`, `7`, `R1` 2D Sitcom, `R8` Fast Loop, `Y2` Flat Vector, `Y9` 2D Sitcom, `T1` Stickman** | Blender **Grease Pencil** or flat toon-shaded 2D/2.5D character rigs on stylized 3D sets with crisp outlines, bouncy keyframes, and real depth/parallax | `2d-story-video.md` / `stickman-animation.md` |
-| **`2`, `6`, `R2` Anime, `R5` Science/What-If, `R6` Dark Psych, `Y1` Anime Doc, `Y5` Lo-Fi, `Y8` Noir, `Y11` Dark Comic** | EEVEE Next cel/toon shaders (`ShaderToRGB` + `ColorRamp`), moody rim lighting, volumetric rain/fog/neon, 2.5D parallax layers, cinematic camera push-ins | `creative-style-guide.md` / `khmer-omni-video.md` |
-| **`5`, `R7` Tech/AI, `Y3` Whiteboard, `Y4` Dark Editorial, `Y6` Tech Teardown, `Y10` Map Doc** | 3D isometric tech/hardware/data charts, Grease Pencil whiteboard drawings, 3D relief maps & glowing routes — composite crisp code/UI cards (`HyperFrames` / Chromium) over Blender renders where pixel-sharp monospace code is needed | `hyperframes-and-maps.md` / `visual-production.md` |
+| **`2`, `6`, `R2` Anime, `R5` Science/What-If, `R6` Dark Psych, `Y1` Anime Doc, `Y5` Lo-Fi, `Y8` Noir, `Y11` Dark Comic** | EEVEE Next cel/toon shaders (`ShaderToRGB` + `ColorRamp`), Netflix-style 3D documentary B-roll (evidence desks, museum exhibits, volumetric light shafts), moody rim lighting, volumetric rain/fog/neon, cinematic camera push-ins | `creative-style-guide.md` / `khmer-omni-video.md` |
+| **`5`, `R7` Tech/AI, `Y3` Whiteboard, `Y4` Dark Editorial, `Y6` Tech Teardown, `Y10` Map Doc, `N1–N6` News** | 3D isometric tech/hardware/data charts, Grease Pencil whiteboard drawings, 3D relief maps & glowing routes, 3D news desk/globe — composite crisp code/UI/chyron cards (`HyperFrames` / Chromium) over Blender renders where pixel-sharp text is needed | `hyperframes-and-maps.md` / `visual-production.md` |
 | **`Y13` Full Audiobook, `Y14` Source Summary** | Calm looping 3D study desk, Khmer wooden veranda, or twilight library rendered in EEVEE Next with subtle camera drift & warm lamp glow behind synced chapters | `youtube-daily-documentary.md` |
 | **`T3`, `T6`, `T7`, `T8` (Utility / Live Footage)** | **Skip Blender** (use FFmpeg / `pro_auto_edit.py` / `auto_reframe.py` / TTS-only). Optional: use Blender only for a 3D intro card or thumbnail backdrop (`T5`) | Native utility scripts |
 
-> **Automatic Fallback Rule:** Always check the live Blender MCP connection first (`get_scene_info` / `blender_get_scene_info`). If Blender MCP is not connected, try headless `blender -b --python render_blender.py` (`/Applications/Blender.app/Contents/MacOS/Blender`). Only if Blender is unavailable or fails/exceeds budget, automatically fall back to the style's secondary engine in the table above without blocking delivery.
+---
+
+## 2. Official Blender Lab MCP (`blender_blender`) Tool Map & Connection Gate
+
+### Connection & Fallback Gate
+
+1. **Check Live Connection First:** Call `get_blendfile_summary_datablocks` or `get_objects_summary` on `blender_blender`.
+2. **If Offline / Unreachable:**
+   - **Never** run `pip`/`uv` against unrelated PyPI `blender-mcp` or probe ports.
+   - Ask the user to open **Blender** (`blender.org/download/`), confirm **Preferences → System → Network → Allow Online Access** is checked, enable the official **Blender Lab MCP** add-on (`blender.org/lab/mcp-server/`), and press **`N`** in the 3D Viewport to start the MCP server.
+   - For automated/unattended runs when MCP is offline, try headless `blender -b --python render_blender.py` (`/Applications/Blender.app/Contents/MacOS/Blender`), or automatically fall back to the style's secondary engine above without blocking delivery.
+
+### Exact `blender_blender` Tool Map (Use Purpose-Built Tools Before Raw `bpy`)
+
+| Category | Official MCP Tools | When to Use |
+| --- | --- | --- |
+| **Scene Inspection** | `get_blendfile_summary_datablocks`, `get_objects_summary`, `get_object_detail_summary`, `get_blendfile_summary_path_info`, `get_blendfile_summary_missing_files` | Always run first to check active objects, collections, materials, visibility, and render engine — never assume scene state |
+| **Viewport Focus & Visual QA** | `jump_to_view3d_object_by_name`, `jump_to_tab_by_space_type`, `get_screenshot_of_area_as_image` (`area_ui_type="VIEW_3D"`), `get_screenshot_of_window_as_image`, `render_thumbnail_to_path`, `render_viewport_to_path` | Inspect layout, lighting, framing, and test frames BEFORE committing to full batch rendering |
+| **Live API & Manual Docs** | `search_api_docs`, `get_python_api_docs`, `search_manual_docs` | Verify exact Blender 4.x/5.x `bpy` signatures, enums, and shader/EEVEE Next properties before running code |
+| **Python Execution (`bpy`)** | `execute_blender_code` (live session — assign JSON-serializable dict to `result`), `execute_blender_code_for_cli` (headless) | Build geometry, shaders, lighting, Rigify rigs, `timings.json` keyframes, and batch renders when no dedicated tool covers the action |
+
+### Non-Negotiable `bpy` Safety Rules
+
+- **NEVER call `bpy.ops.wm.read_factory_settings()`** — it unloads the MCP add-on and drops the live connection. Clear default startup objects cleanly via `bpy.data.objects.remove(obj, do_unlink=True)` instead.
+- **Capture object references immediately** on creation (`obj = bpy.context.active_object`) — Blender auto-appends `.001`/`.002` on name collisions, so never look up new objects by assumed name.
+- **Explicit mode, active object & selection:** Verify/set `mode` (`OBJECT`/`EDIT`/`POSE`), `view_layer.objects.active`, and `select_set(True)` before every `bpy.ops` call.
+- **Depsgraph, scale & rotation hygiene:** Call `bpy.context.view_layer.update()` before reading `matrix_world`; apply scale (`transform_apply(scale=True)`) before booleans, physics, or rigging; check `obj.rotation_mode` before writing rotations; flush `bmesh` edits back to the mesh.
 
 ---
 
-## 2. Antigravity Blender MCP Execution Protocol (4-Step Loop)
+## 3. Phased Cinematic Workflow (4-Phase Iterative Loop — Never One-Shot)
 
-When running inside **Antigravity** (or Gemini macOS client) with Blender MCP connected:
+Never try to model, shade, rig, animate, and render an entire cinematic scene in one giant script. Split work into **4 clean, verifiable phases** (keeping `execute_blender_code` scripts modular so geometry stays clean and Antigravity usage stays lean):
 
-1. **Inspect & Prepare Scene First:**
-   - Call `get_scene_info` / `blender_get_scene_info` to check active objects, camera, lights, and render engine.
-   - Clean up the default startup Cube/Camera/Light if starting a fresh scene (never leave stray test cubes or scratch probes).
-   - Configure render settings immediately:
-     - Engine: **`BLENDER_EEVEE_NEXT`** (Blender 4.2+; fallback `BLENDER_EEVEE` on 3.x–4.1), Metal GPU, `16–32` render samples, Bloom/Glare + Ambient Occlusion + Soft Shadows enabled.
-     - Resolution: `1080×1920` (`9:16` Reels), `1920×1080` (`16:9` YouTube), or `1080×1080` (`1:1`) at **`30 fps`** (matching `timings.json`).
-2. **Build, Shade & Light via MCP:**
-   - Use structured MCP tools (`create_mesh`, `apply_material`, `setup_lighting`, `frame_camera`) when available, and `execute_blender_code` / `blender_execute_python` for procedural sets, Grease Pencil strokes, Principled/Toon BSDF materials, volumetric/horizon fog, and `timings.json`-locked keyframes.
-   - **Golden-Hour Cambodian Village Preset (`R9` `ភូមិសប្បាយ`):**
-     - Warm low-angle Sun light (`#FFB36B`, elevation ~14°, soft shadow angle) + cool sky fill (`#6E8EC4`) + subtle warm amber world fog/mist (`#F6A45B`) for atmospheric depth.
-     - Ground: red laterite dirt road (`#BA6440`) cutting through golden rice paddies (`#B8A944`) with procedural sugar palms (`ដើមត្នោត`), wooden Khmer stilt houses (`ផ្ទះខ្មែរ`), lotus pond with glossy water (`Roughness 0.08`), and foreground props (`ox_cart`, `remork`).
-     - **2.5D Characters:** Place flat transparent-PNG 2D character cards (`ពូសុខ` in royal-blue jacket + teal krama, `អាម៉ៅ` in ochre polka shirt + straw hat) as alpha-clipped planes facing the camera with subtle bob/tilt/walk keyframes + real cast shadows onto the 3D laterite road.
-   - **Night Market Preset (`cambodia_night_market`):**
-     - Deep indigo night sky (`#11182E`), reflective riverside water, wooden market stalls with warm emissive bulbs, and overhead catenary glowing lantern strings (`Emission` strength `4–8`).
-   - **Toon / Anime / Sitcom Preset (`R1`, `R2`, `R6`, `R8`, `Y1`, `Y2`, `Y8`, `Y9`, `Y11`):**
-     - Use `ShaderNodeShaderToRGB` → `ShaderNodeValToRGB` (`CONSTANT` interpolation) for crisp 2-tone/3-tone cel shading, Freestyle or Grease Pencil Line Art modifier for ink outlines, and high-contrast rim lights.
-3. **Mandatory 3-Panel Style Preview & Filmstrip Contact Sheet QA:**
-   - **Before Full Render:** Call `get_viewport_screenshot` / `blender_viewport_snapshot` on 3 key beats (Character Close-Up, Hero 3D Prop, Wide Set) and present alongside `assets/script_table.md` + clean copy-paste TTS script (`assets/script.txt`, ready for built-in Gemini Speech or free Google AI Studio TTS upload) so the user can approve the look and voice before full rendering.
-   - Check framing inside safe zones (`9:16` `y: 1320–1480` reserved for bold white black-outlined Khmer captions; top-left reserved for the deep-teal & gold `ភូមិសប្បាយ` badge on `R9`) so no character faces or key props are covered.
-   - **After Render:** Generate a 4×4 (16-frame) filmstrip contact sheet (`tmp_contact_sheet.jpg`) via FFmpeg `tile=4x4` and inspect every beat visually before final delivery (delete `tmp_contact_sheet.jpg` after QA).
-4. **Lock to `timings.json` & Batch Render:**
-   - Set `scene.frame_start = 0` and `scene.frame_end = timings["totalFrames"] - 1`.
-   - Drive camera push-ins, character hops/gestures, and focus highlights directly from `timings.json` clause/animation timestamps ("Say A → Animate A").
+### Phase 1 — Inspect & Base Layout Blockout (Geometry First)
+
+1. Call `get_blendfile_summary_datablocks` and `get_objects_summary` to inspect the active `.blend` scene.
+2. Remove default startup Cube/Camera/Light safely with `bpy.data.objects.remove(..., do_unlink=True)` if starting fresh (never `read_factory_settings()`).
+3. Configure target format and frame rate (`1080×1920` `9:16`, `1920×1080` `16:9`, or `1080×1080` `1:1` at **`30 fps`** matching `timings.json`), using real-world meter scale and non-destructive modifiers (`Bevel`, `Subsurf`, `Array`, `Solidify`).
+4. Block out the core set, hero props, and camera framing first, then visually verify with `get_screenshot_of_area_as_image(area_ui_type="VIEW_3D")` before adding materials.
+
+### Phase 2 — Materials, PBR Textures & Cinematic Lighting
+
+1. Apply **Principled BSDF** (realistic/product/Pixar) or **Cel/Toon shaders** (`ShaderNodeShaderToRGB` → `ShaderNodeValToRGB` with `CONSTANT` interpolation + Freestyle/Grease Pencil Line Art for anime/sitcom).
+2. Add deliberate lighting: 3-point studio setup (warm key + cool rim + soft fill), golden-hour sun + sky fill + subtle atmospheric fog/mist, or Poly Haven / procedural HDRI + PBR surface maps.
+3. Inspect the shaded look via `render_thumbnail_to_path` or `get_screenshot_of_area_as_image(area_ui_type="VIEW_3D")` before rigging or animating.
+
+### Phase 3 — Reference-to-3D & Rigify Character Pipeline (Pixar / Hero Models)
+
+For complex organic characters or custom hero objects that raw Blender primitives cannot sculpt cleanly:
+
+1. **2D Reference First:** Start from a locked 2D character/product reference image (`image-generator` / Nano Banana — clean neutral background, zero text) to anchor proportions and silhouette.
+2. **Image-to-3D Mesh (Optional):** Convert the reference into a `.glb`/`.fbx` mesh using free/local **Hunyuan3D-2**, **TRELLIS**, or **TripoSR** (or opt-in paid **Meshy** / **Rodin** only if the user explicitly chooses them), then import cleanly into Blender via `execute_blender_code`.
+3. **Auto-Rig with Blender Rigify (Never Guess Raw Joint Weights):** Enable Blender's built-in `rigify` add-on, add and align a human metarig (`bpy.ops.object.armature_human_metarig_add()`), generate the full control rig with finger bones (`bpy.ops.pose.rigify_generate()`), and bind the character mesh with automatic weights (`ARMATURE_AUTO`) so characters can grip props and gesture cleanly.
+
+### Phase 4 — Camera, Animation & "Don't Render Right Away" Pre-Flight Gate
+
+1. **Lock to `timings.json`:** Set `scene.frame_start = 0` and `scene.frame_end = timings["totalFrames"] - 1`. Drive camera moves (smooth orbits, slow push-ins, dolly tracks), character poses/hops, focus highlights (`Say A → Animate A`), and optional fluid/particle simulations directly from `timings.json` beat timestamps.
+2. **MANDATORY "Don't Render Right Away" Pre-Flight Check (Before Full Batch Render):**
+   - **GPU vs. CPU Hardware Verification:** Always verify GPU acceleration is active before rendering — **never** leave Cycles/EEVEE silently rendering on slow CPU!
+     - **EEVEE Next (Fast Default):** `BLENDER_EEVEE_NEXT` (Blender 4.2+; fallback `BLENDER_EEVEE`), Metal GPU on macOS, `16–32` render samples, Ambient Occlusion + Soft Shadows + Glare/Bloom.
+     - **Cycles (High-End Product/Cinema):** Explicitly set `cycles.preferences.compute_device_type` (`'METAL'` on macOS, `'OPTIX'`/`'CUDA'` on NVIDIA), enable GPU devices, set `scene.cycles.device = 'GPU'`, enable denoising (`use_denoising = True`), and cap samples (`64–128` for animation).
+   - **Inspect 3 Key Beats First:** Scrub `scene.frame_set(...)` to 3 representative beats (Hook / Close-Up, Hero Prop / Action, Wide Set / Climax), inspect via `get_screenshot_of_area_as_image(area_ui_type="VIEW_3D")` and `render_thumbnail_to_path` / `render_viewport_to_path` (checking for clipping, floating geometry, lighting blowout, and safe-zone clearance: `9:16` `y: 1320–1480` clear for captions; top-left clear for `ភូមិសប្បាយ` badge on `R9`). Present the 3-panel style preview alongside `assets/script_table.md` + `assets/script.txt` before committing to full multi-second rendering.
+3. **Batch Render & Filmstrip QA:**
    - Render silent H.264 (`MPEG4` / `H264`, `yuv420p`) or PNG sequence into `cache/blender_raw.mp4` (never overwrite `output/` until audio + Khmer captions are composited).
+   - Optional 3D web repurpose: export clean `.glb` (`bpy.ops.export_scene.gltf(...)`) when reusing a hero 3D asset in a Three.js / HyperFrames interactive showcase.
+   - After render, generate and visually inspect a 4×4 (16-frame) filmstrip contact sheet (`tmp_contact_sheet.jpg` via FFmpeg `tile=4x4`), then delete `tmp_contact_sheet.jpg` after QA.
 
 ---
 
-## 3. Headless Fallback (`blender -b --python render_blender.py`)
+## 4. Reusable Scene & Lighting Presets
 
-If running outside an active MCP session (e.g., automated CLI batch job):
-- Run `/Applications/Blender.app/Contents/MacOS/Blender -b --python render_blender.py` to execute the exact same `bpy` scene script headlessly and export `cache/blender_raw.mp4`.
+- **Golden-Hour Cambodian Village (`R9` `ភូមិសប្បាយ`):** Warm low-angle Sun light (`#FFB36B`, elevation ~14°, soft shadow angle) + cool sky fill (`#6E8EC4`) + subtle warm amber world fog/mist (`#F6A45B`). Red laterite dirt road (`#BA6440`), golden rice paddies (`#B8A944`), procedural sugar palms (`ដើមត្នោត`), wooden Khmer stilt houses (`ផ្ទះខ្មែរ`), lotus pond (`Roughness 0.08`), foreground props (`ox_cart`, `remork`). Place 2D alpha-clipped character cards (`ពូសុខ` in royal-blue jacket + teal krama, `អាម៉ៅ` in ochre polka shirt + straw hat) facing the camera with bob/tilt/walk keyframes + real cast shadows.
+- **Cambodian Night Market (`cambodia_night_market`):** Deep indigo night sky (`#11182E`), reflective riverside water, wooden market stalls with warm emissive bulbs, overhead catenary glowing lantern strings (`Emission` strength `4–8`).
+- **Cinematic Product Commercial (`4`, `R4`, `T2`):** Seamless cyclorama studio backdrop, sleek matte-dark or brushed-metal pedestal, 3-point specular + rim lighting, macro hero close-ups, optional fluid splash/pour simulation, smooth 120-frame camera orbit + gentle product float.
+- **Netflix-Style Documentary B-Roll & 3D Overlays (`Y1`, `Y4`, `Y7`, `Y10`, `N1–N6`):** Moody spotlighted museum exhibit, dramatic evidence/case-file desk, 3D relief map with glowing animated routes, or volumetric light shafts — keeping lower thirds uncluttered for crisp Khmer `Kantumruy Pro` chyron/title overlays composited outside Blender.
+- **Toon / Anime / Sitcom (`R1`, `R2`, `R6`, `R8`, `Y1`, `Y2`, `Y8`, `Y9`, `Y11`):** `ShaderNodeShaderToRGB` → `ShaderNodeValToRGB` (`CONSTANT`) for crisp 2-tone/3-tone cel shading, Freestyle or Grease Pencil Line Art modifier for ink outlines, and high-contrast rim lights.
 
 ---
 
-## 4. Mandatory Sync, Khmer Typography & Final Composite Rules
+## 5. Headless Fallback (`blender -b --python render_blender.py`)
+
+If running outside an active MCP session (e.g., automated CLI batch job or when `execute_blender_code_for_cli` is preferred):
+
+- Run `/Applications/Blender.app/Contents/MacOS/Blender -b --python render_blender.py` to execute the exact same `bpy` scene script headlessly (still enabling GPU and saving a 3-frame preview check first) and export `cache/blender_raw.mp4`.
+
+---
+
+## 6. Mandatory Sync, Khmer Typography & Final Composite Rules
 
 1. **Same Locked Clock (`timings.json`):**
    - Lock `assets/audio/voice.wav` → run `align_captions.py` → verify with `verify_sync.py` **before** keyframing or rendering Blender frames.
 2. **CRITICAL — NEVER Render Khmer Text Inside Blender 3D Text Objects:**
    - Blender's built-in 3D font engine does **not** perform HarfBuzz/CoreText Khmer shaping and breaks `្` subscripts and vowels.
-   - Use Blender **only** for 3D/2.5D worlds, Grease Pencil/toon art, character cards, props, lighting, and short ASCII/code labels (`C++`, `RAM`, `0x1A`).
-   - Composite **all Khmer titles, the top-left `ភូមិសប្បាយ` teal/gold badge, code/UI overlays, and Live Active Captions (`Kantumruy Pro`)** in the final pass via CoreText / HarfBuzz / Chromium / FFmpeg overlay over `cache/blender_raw.mp4`.
+   - Use Blender **only** for 3D/2.5D worlds, Grease Pencil/toon art, character rigs/cards, props, lighting, and short ASCII/code labels (`C++`, `RAM`, `0x1A`).
+   - Composite **all Khmer titles, lower-thirds, the top-left `ភូមិសប្បាយ` teal/gold badge, code/UI overlays, and Live Active Captions (`Kantumruy Pro`)** in the final pass via CoreText / HarfBuzz / Chromium / FFmpeg overlay over `cache/blender_raw.mp4`.
 3. **Final Audio Mix + Mandatory QA:**
    - Mix `assets/audio/voice.wav` (`-16 LUFS`) + `mix.go` SFX/ambience/BGM (`-22` to `-26 dB`) + Khmer overlays into `output/video.mp4` (or `output/reel.mp4`).
    - Run mandatory post-render `verify_sync.py` and `qa_video.py` — **0 errors, 0 warnings** before delivery.
