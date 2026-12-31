@@ -50,10 +50,11 @@ type cdpClient struct {
 }
 
 type cdpTargetInfo struct {
-	TargetID string `json:"targetId"`
-	Type     string `json:"type"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
+	TargetID         string `json:"targetId"`
+	Type             string `json:"type"`
+	Title            string `json:"title"`
+	URL              string `json:"url"`
+	BrowserContextID string `json:"browserContextId,omitempty"`
 }
 
 func isExecutableFile(p string) bool {
@@ -766,7 +767,15 @@ func (c *cdpClient) ListTargets(ctx context.Context) ([]cdpTargetInfo, error) {
 }
 
 func (c *cdpClient) CreateTarget(ctx context.Context, targetURL string) (string, error) {
-	res, err := c.CallBrowser(ctx, "Target.createTarget", map[string]any{"url": targetURL})
+	return c.CreateTargetInContext(ctx, targetURL, "")
+}
+
+func (c *cdpClient) CreateTargetInContext(ctx context.Context, targetURL, browserContextID string) (string, error) {
+	params := map[string]any{"url": targetURL}
+	if strings.TrimSpace(browserContextID) != "" {
+		params["browserContextId"] = strings.TrimSpace(browserContextID)
+	}
+	res, err := c.CallBrowser(ctx, "Target.createTarget", params)
 	if err != nil {
 		return "", err
 	}
@@ -932,9 +941,24 @@ func buildSetCookieParams(ck cdpCookie, nowUnix float64) (map[string]any, bool) 
 		if dom == "" {
 			dom = ".google.com"
 		}
-		params["domain"] = dom
+		host := strings.TrimPrefix(dom, ".")
+		if host != "" {
+			params["url"] = "https://" + host + "/"
+		}
+		if strings.HasPrefix(dom, ".") {
+			params["domain"] = dom
+		}
 	}
 	return params, true
+}
+
+func (c *cdpClient) ClearBrowserCookies(ctx context.Context) error {
+	if c == nil {
+		return nil
+	}
+	_, _ = c.Call(ctx, "Network.enable", nil)
+	_, err := c.Call(ctx, "Network.clearBrowserCookies", nil)
+	return err
 }
 
 func (c *cdpClient) SetCookies(ctx context.Context, cookies []cdpCookie) error {

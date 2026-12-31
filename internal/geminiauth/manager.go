@@ -51,15 +51,16 @@ type Manager struct {
 	httpClient *http.Client
 	authRoot   string
 
-	mu                   sync.Mutex
-	loginSessions        map[string]*LoginSession
-	profileLocks         map[string]*sync.Mutex
-	warmEngines          map[string]*warmEngine
-	studioGeminiTargetID string
-	workerStarted        bool
-	lastSweepAt          string
-	obscuraCDPDisabled   bool
-	obscuraDisabledBin   string
+	mu                 sync.Mutex
+	loginSessions      map[string]*LoginSession
+	profileLocks       map[string]*sync.Mutex
+	warmEngines        map[string]*warmEngine
+	liveTargetIDs      map[string]string
+	liveContextIDs     map[string]string
+	workerStarted      bool
+	lastSweepAt        string
+	obscuraCDPDisabled bool
+	obscuraDisabledBin string
 }
 
 func NewManager(cfg config.AppConfig, socialDB *db.SocialDB, httpClient *http.Client) *Manager {
@@ -69,14 +70,66 @@ func NewManager(cfg config.AppConfig, socialDB *db.SocialDB, httpClient *http.Cl
 	authRoot := filepath.Join(cfg.StudioRoot, "studio", "gemini-auth")
 	_ = os.MkdirAll(authRoot, 0o700)
 	return &Manager{
-		cfg:           cfg,
-		db:            socialDB,
-		httpClient:    httpClient,
-		authRoot:      authRoot,
-		loginSessions: make(map[string]*LoginSession),
-		profileLocks:  make(map[string]*sync.Mutex),
-		warmEngines:   make(map[string]*warmEngine),
+		cfg:            cfg,
+		db:             socialDB,
+		httpClient:     httpClient,
+		authRoot:       authRoot,
+		loginSessions:  make(map[string]*LoginSession),
+		profileLocks:   make(map[string]*sync.Mutex),
+		warmEngines:    make(map[string]*warmEngine),
+		liveTargetIDs:  make(map[string]string),
+		liveContextIDs: make(map[string]string),
 	}
+}
+
+func (m *Manager) getLiveChromeState(accountID string) (targetID, contextID string) {
+	if m == nil || strings.TrimSpace(accountID) == "" {
+		return "", ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.liveTargetIDs[accountID], m.liveContextIDs[accountID]
+}
+
+func (m *Manager) setLiveChromeState(accountID, targetID, contextID string) {
+	if m == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.liveTargetIDs == nil {
+		m.liveTargetIDs = make(map[string]string)
+	}
+	if m.liveContextIDs == nil {
+		m.liveContextIDs = make(map[string]string)
+	}
+	if strings.TrimSpace(targetID) != "" {
+		m.liveTargetIDs[accountID] = strings.TrimSpace(targetID)
+	} else {
+		delete(m.liveTargetIDs, accountID)
+	}
+	if strings.TrimSpace(contextID) != "" {
+		m.liveContextIDs[accountID] = strings.TrimSpace(contextID)
+	}
+}
+
+func (m *Manager) clearLiveChromeTarget(accountID string) {
+	if m == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	m.mu.Lock()
+	delete(m.liveTargetIDs, accountID)
+	m.mu.Unlock()
+}
+
+func (m *Manager) clearLiveChromeState(accountID string) {
+	if m == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	m.mu.Lock()
+	delete(m.liveTargetIDs, accountID)
+	delete(m.liveContextIDs, accountID)
+	m.mu.Unlock()
 }
 
 func (m *Manager) closeWarmEngine(accountID string) {
@@ -113,7 +166,11 @@ func (m *Manager) evictIdleWarmEngines(maxIdle time.Duration) {
 
 // acquireWarmEngine reuses an already-running headless Chrome CDP session for this account
 // so subsequent Gemini Web requests skip the 8-15s cold browser startup.
-func (m *Manager) acquireWarmEngine(ctx context.Context, accountID, profileDir, cookiesFile string) (*cdpClient, string, error) {
+func (m *Manager) acquireWarmEngine(ctx context.Context, acc *db.GeminiAuthAccount, profileDir, cookiesFile string) (*cdpClient, string, error) {
+	accountID := ""
+	if acc != nil {
+		accountID = acc.ID
+	}
 	m.mu.Lock()
 	we := m.warmEngines[accountID]
 	m.mu.Unlock()
@@ -153,7 +210,7 @@ func (m *Manager) acquireWarmEngine(ctx context.Context, accountID, profileDir, 
 	}
 
 	// Launch persistent headless Chrome using a background context so it stays warm across requests
-	cdp, eng, cleanup, err := m.openBrowserEngine(context.Background(), false, true, profileDir, cookiesFile)
+	cdp, eng, cleanup, err := m.openBrowserEngineForAccount(context.Background(), acc, false, true, false, false, profileDir, cookiesFile)
 	if err != nil {
 		return nil, "", err
 	}
@@ -375,6 +432,8 @@ func (m *Manager) DeleteAccount(id string) error {
 		return err
 	}
 	m.CancelLogin(id)
+	m.closeWarmEngine(id)
+	m.clearLiveChromeState(id)
 	if err := m.db.DeleteGeminiAuthAccount(id); err != nil {
 		return err
 	}
@@ -594,35 +653,121 @@ func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bo
 }
 
 func (m *Manager) openBrowserEngineWithImages(ctx context.Context, useObscura, headless, enableImages bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	// Tier 1: Attach to user's live Chrome if CDP is directly reachable (zero extra process).
-	m.mu.Lock()
-	preferredID := m.studioGeminiTargetID
-	m.mu.Unlock()
+	return m.openBrowserEngineForAccount(ctx, nil, useObscura, headless, enableImages, false, profileDir, cookiesFile)
+}
 
-	liveCtx, liveCancel := context.WithTimeout(ctx, 2*time.Second)
-	cdp, _, targetID, targetURL, liveErr := attachOrOpenDedicatedLiveChromeTab(liveCtx, preferredID, geminiAppURL, false)
-	liveCancel()
-	if liveErr == nil && cdp != nil {
-		m.mu.Lock()
-		m.studioGeminiTargetID = targetID
-		m.mu.Unlock()
-
-		trimmedURL := strings.TrimRight(strings.TrimSpace(targetURL), "/")
-		if trimmedURL != geminiAppURL {
-			if navErr := cdp.Navigate(ctx, geminiAppURL); navErr != nil {
-				cdp.Close()
-				goto studioFallback
+func verifyLiveChromeTabAuth(ctx context.Context, cdp *cdpClient, accountEmail string) bool {
+	if cdp == nil {
+		return false
+	}
+	wantEmail := strings.TrimSpace(accountEmail)
+	for i := 0; i < 20; i++ {
+		if ctx.Err() != nil {
+			return false
+		}
+		pageURL, pageEmail, hasComposer := extractPageSessionInfo(ctx, cdp)
+		if strings.Contains(pageURL, "accounts.google.com") {
+			return false
+		}
+		if strings.Contains(pageURL, "gemini.google.com") {
+			if checkGeminiSignedOut(ctx, cdp) {
+				return false
+			}
+			if wantEmail != "" && pageEmail != "" && !strings.EqualFold(pageEmail, wantEmail) {
+				return false
+			}
+			cookies, _ := cdp.GetCookies(ctx)
+			hasAuth, _, _ := evaluateSessionCookies(cookies)
+			if hasAuth && (hasComposer || pageEmail != "") {
+				return true
+			}
+			if hasComposer && !hasAuth && i >= 2 {
+				return false
 			}
 		}
-		return cdp, "live-chrome", func() {
-			cdp.Close()
-		}, nil
+		time.Sleep(300 * time.Millisecond)
+	}
+	return false
+}
+
+func (m *Manager) openBrowserEngineForAccount(ctx context.Context, acc *db.GeminiAuthAccount, useObscura, headless, enableImages, skipLiveChrome bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	accountID := ""
+	accountEmail := ""
+	if acc != nil {
+		accountID = acc.ID
+		accountEmail = acc.Email
+	}
+
+	if !skipLiveChrome {
+		preferredID, preferredCtx := m.getLiveChromeState(accountID)
+
+		liveCtx, liveCancel := context.WithTimeout(ctx, 2*time.Second)
+		tab, liveErr := attachOrOpenDedicatedLiveChromeTabInContext(liveCtx, preferredID, preferredCtx, geminiAppURL, false)
+		liveCancel()
+		if liveErr == nil && tab != nil && tab.CDP != nil {
+			trimmedURL := strings.TrimRight(strings.TrimSpace(tab.TargetURL), "/")
+			if !tab.Created && trimmedURL != geminiAppURL {
+				if navErr := tab.CDP.Navigate(ctx, geminiAppURL); navErr != nil {
+					tab.CDP.Close()
+					goto studioFallback
+				}
+			}
+
+			verifyCtx, verifyCancel := context.WithTimeout(ctx, 7*time.Second)
+			authed := verifyLiveChromeTabAuth(verifyCtx, tab.CDP, accountEmail)
+			verifyCancel()
+			if authed {
+				m.setLiveChromeState(accountID, tab.TargetID, tab.BrowserContextID)
+				return tab.CDP, "live-chrome", func() {
+					tab.CDP.Close()
+				}, nil
+			}
+
+			m.clearLiveChromeTarget(accountID)
+			if tab.Created {
+				closeCtx, closeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				tab.CDP.CloseTarget(closeCtx, tab.TargetID)
+				closeCancel()
+			}
+			tab.CDP.Close()
+			log.Printf("Gemini Web: live Chrome tab was signed out or mismatched for %s — falling back to Studio Chrome with saved cookies", accountEmail)
+		}
 	}
 
 studioFallback:
 	// Tier 2: Zero-TCC automatic Studio Chrome using the saved account profile & cookies.json.
 	// Never requires macOS Full Disk Access and never breaks after app rebuilds/updates.
 	return m.openStudioChromeEngineWithImages(ctx, headless, enableImages, profileDir, cookiesFile)
+}
+
+func (m *Manager) openExistingVerifiedLiveChromeTab(ctx context.Context, acc *db.GeminiAuthAccount) (*cdpClient, string, func(), error) {
+	accountID := ""
+	accountEmail := ""
+	if acc != nil {
+		accountID = acc.ID
+		accountEmail = acc.Email
+	}
+	scanCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tab, err := attachFirstVerifiedLiveChromeGeminiTab(scanCtx, func(vCtx context.Context, cdp *cdpClient) bool {
+		checkCtx, checkCancel := context.WithTimeout(vCtx, 3*time.Second)
+		defer checkCancel()
+		return verifyLiveChromeTabAuth(checkCtx, cdp, accountEmail)
+	})
+	if err != nil || tab == nil || tab.CDP == nil {
+		return nil, "", nil, fmt.Errorf("no signed-in Gemini tab found in Chrome")
+	}
+	trimmedURL := strings.TrimRight(strings.TrimSpace(tab.TargetURL), "/")
+	if trimmedURL != geminiAppURL {
+		if navErr := tab.CDP.Navigate(ctx, geminiAppURL); navErr != nil {
+			tab.CDP.Close()
+			return nil, "", nil, navErr
+		}
+	}
+	m.setLiveChromeState(accountID, tab.TargetID, tab.BrowserContextID)
+	return tab.CDP, "live-chrome-existing", func() {
+		tab.CDP.Close()
+	}, nil
 }
 
 func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
@@ -737,6 +882,9 @@ func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless
 
 	// Always inject saved cookies.json so headless Chrome never falls back to stale/signed-out profile cookies
 	if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
+		if hasAuth, _, _ := evaluateSessionCookies(cookies); hasAuth {
+			_ = cdp.ClearBrowserCookies(runCtx)
+		}
 		_ = cdp.SetCookies(runCtx, cookies)
 	}
 	if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
@@ -832,6 +980,7 @@ func (m *Manager) StartBrowserLogin(id string, chromeProfile ...string) (*LoginS
 func (m *Manager) StartLoginWithMode(id, mode, chromeProfile string) (*LoginSession, error) {
 	// Release any warm CDP handle for this account before starting interactive login
 	m.closeWarmEngine(id)
+	m.clearLiveChromeState(id)
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode != "desktop" {
 		mode = "chrome"
@@ -917,7 +1066,11 @@ func (m *Manager) runStudioChromeLoginFlow(ctx context.Context, cancel context.C
 		m.finishLogin(id, "error", userMsg, userMsg, code)
 		return
 	}
-	args := buildLoginChromeArgs(profileDir, port, mode, nil)
+	var chosenProfile *ChromeProfile
+	if sub := detectProfileDirName(profileDir); sub != "" {
+		chosenProfile = &ChromeProfile{ProfileDir: sub}
+	}
+	args := buildLoginChromeArgs(profileDir, port, mode, chosenProfile)
 	cmd := exec.CommandContext(ctx, browserPath, args...)
 	if err := cmd.Start(); err != nil {
 		userMsg, code := friendlyAuthError(err.Error())
@@ -951,7 +1104,7 @@ func (m *Manager) runStudioChromeLoginFlow(ctx context.Context, cancel context.C
 	cdp.BringToFront(ctx)
 
 	m.updateLoginProgress(id, "waiting_signin", "Sign-in window is open — sign in to your Google account and this screen will connect automatically.", initTarget.URL)
-	m.monitorLiveChromeAuthLoop(ctx, id, cdp)
+	m.monitorLiveChromeAuthLoop(ctx, id, cdp, false, "")
 }
 
 func (m *Manager) runLiveChromeLoginFlow(
@@ -964,17 +1117,17 @@ func (m *Manager) runLiveChromeLoginFlow(
 	defer unlock()
 	defer cancel()
 
-	cdp, ep, _, initialURL, err := attachOrOpenLiveChromeTab(ctx, "gemini.google.com", geminiAppURL, true)
+	tab, err := attachOrOpenLiveChromeTabWithMeta(ctx, "gemini.google.com", geminiAppURL, true)
 	if err != nil {
 		userMsg, code := friendlyAuthError(err.Error())
 		m.finishLogin(id, "error", userMsg, userMsg, code)
 		return
 	}
-	defer cdp.Close()
+	defer tab.CDP.Close()
 
 	browserName := "Google Chrome"
-	if ep != nil && ep.Browser != "" {
-		browserName = ep.Browser
+	if tab.Endpoint != nil && tab.Endpoint.Browser != "" {
+		browserName = tab.Endpoint.Browser
 	} else if liveEp != nil && liveEp.Browser != "" {
 		browserName = liveEp.Browser
 	}
@@ -983,13 +1136,13 @@ func (m *Manager) runLiveChromeLoginFlow(
 		id,
 		"waiting_signin",
 		fmt.Sprintf("Gemini tab is open in your %s — sign in to your Google account and this screen will connect automatically.", browserName),
-		initialURL,
+		tab.TargetURL,
 	)
 
-	m.monitorLiveChromeAuthLoop(ctx, id, cdp)
+	m.monitorLiveChromeAuthLoop(ctx, id, tab.CDP, true, tab.BrowserContextID)
 }
 
-func (m *Manager) monitorLiveChromeAuthLoop(ctx context.Context, id string, cdp *cdpClient) {
+func (m *Manager) monitorLiveChromeAuthLoop(ctx context.Context, id string, cdp *cdpClient, liveChrome bool, browserContextID string) {
 	ticker := time.NewTicker(1200 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -1012,6 +1165,9 @@ func (m *Manager) monitorLiveChromeAuthLoop(ctx context.Context, id string, cdp 
 		if !strings.Contains(pageURL, "gemini.google.com") || strings.Contains(pageURL, "accounts.google.com") {
 			return false
 		}
+		if checkGeminiSignedOut(ctx, cdp) {
+			return false
+		}
 
 		cookies, cErr := cdp.GetCookies(ctx)
 		if cErr != nil {
@@ -1021,6 +1177,10 @@ func (m *Manager) monitorLiveChromeAuthLoop(ctx context.Context, id string, cdp 
 		signedInReady := hasAuth && (hasComposer || email != "" || hasRot)
 		if !signedInReady {
 			return false
+		}
+
+		if liveChrome {
+			m.setLiveChromeState(id, "", browserContextID)
 		}
 
 		activeModel := extractActiveModel(ctx, cdp)
@@ -1134,8 +1294,8 @@ func (m *Manager) CheckAccount(id string, autoRefresh bool) (*db.GeminiAuthAccou
 	return m.checkAccountLocked(id)
 }
 
-func (m *Manager) probeSession(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (pageURL, email, activeModel string, hasComposer, hasAuth, hasRot bool, earliestExp time.Time, cookies []cdpCookie, engine string, err error) {
-	cdp, eng, cleanup, openErr := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+func (m *Manager) probeSession(ctx context.Context, acc *db.GeminiAuthAccount, useObscura bool, profileDir, cookiesFile string) (pageURL, email, activeModel string, hasComposer, hasAuth, hasRot bool, earliestExp time.Time, cookies []cdpCookie, engine string, err error) {
+	cdp, eng, cleanup, openErr := m.openBrowserEngineForAccount(ctx, acc, useObscura, true, false, false, profileDir, cookiesFile)
 	if openErr != nil {
 		return "", "", "", false, false, false, time.Time{}, nil, eng, openErr
 	}
@@ -1197,10 +1357,10 @@ func (m *Manager) checkAccountLocked(id string) (*db.GeminiAuthAccount, error) {
 	var probeErr error
 
 	if m.canUseObscuraCDP() && cookieStatErr == nil {
-		pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, _, probeErr = m.probeSession(ctx, true, profileDir, cookiesFile)
+		pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, _, probeErr = m.probeSession(ctx, acc, true, profileDir, cookiesFile)
 	}
 	if probeErr != nil || !hasComposer {
-		cURL, cEmail, cModel, cComp, cAuth, cRot, cExp, cCookies, _, cErr := m.probeSession(ctx, false, profileDir, cookiesFile)
+		cURL, cEmail, cModel, cComp, cAuth, cRot, cExp, cCookies, _, cErr := m.probeSession(ctx, acc, false, profileDir, cookiesFile)
 		if cErr == nil {
 			pageURL, email, activeModel, hasComposer, hasAuth, hasRot, earliestExp, cookies, probeErr = cURL, cEmail, cModel, cComp, cAuth, cRot, cExp, cCookies, nil
 		} else if probeErr == nil {
@@ -1844,11 +2004,20 @@ func activateGeminiTaskMode(ctx context.Context, cdp *cdpClient, projectPath str
 	)
 }
 
-func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
-	return m.runPromptOnEngineWithMode(ctx, useObscura, headless, false, acc, profileDir, cookiesFile, prompt, projectPath)
+func (m *Manager) runPromptOnExistingLiveChrome(ctx context.Context, acc *db.GeminiAuthAccount, cookiesFile, prompt, projectPath string) (string, error) {
+	cdp, eng, cleanup, err := m.openExistingVerifiedLiveChromeTab(ctx, acc)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	return m.runPromptWithCDP(ctx, cdp, eng, false, false, false, false, acc, cookiesFile, prompt, projectPath)
 }
 
-func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, headless, useTaskMode bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
+func (m *Manager) runPromptOnEngine(ctx context.Context, useObscura, headless bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
+	return m.runPromptOnEngineWithMode(ctx, useObscura, headless, false, false, acc, profileDir, cookiesFile, prompt, projectPath)
+}
+
+func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, headless, useTaskMode, skipLiveChrome bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt, projectPath string) (string, error) {
 	var (
 		cdp       *cdpClient
 		eng       string
@@ -1856,11 +2025,11 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 		err       error
 		usingWarm bool
 	)
-	if !useObscura && headless && runtime.GOOS != "darwin" {
-		cdp, eng, err = m.acquireWarmEngine(ctx, acc.ID, profileDir, cookiesFile)
+	if !useObscura && headless && !skipLiveChrome && runtime.GOOS != "darwin" {
+		cdp, eng, err = m.acquireWarmEngine(ctx, acc, profileDir, cookiesFile)
 		usingWarm = true
 	} else {
-		cdp, eng, cleanup, err = m.openBrowserEngine(ctx, useObscura, headless, profileDir, cookiesFile)
+		cdp, eng, cleanup, err = m.openBrowserEngineForAccount(ctx, acc, useObscura, headless, false, skipLiveChrome, profileDir, cookiesFile)
 	}
 	if err != nil {
 		return "", err
@@ -1868,6 +2037,10 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 	if cleanup != nil {
 		defer cleanup()
 	}
+	return m.runPromptWithCDP(ctx, cdp, eng, useObscura, headless, useTaskMode, usingWarm, acc, cookiesFile, prompt, projectPath)
+}
+
+func (m *Manager) runPromptWithCDP(ctx context.Context, cdp *cdpClient, eng string, useObscura, headless, useTaskMode, usingWarm bool, acc *db.GeminiAuthAccount, cookiesFile, prompt, projectPath string) (string, error) {
 	dropWarmOnErr := func() {
 		if usingWarm {
 			m.closeWarmEngine(acc.ID)
@@ -1878,10 +2051,15 @@ func (m *Manager) runPromptOnEngineWithMode(ctx context.Context, useObscura, hea
 			return nil
 		}
 		const errMsg = "Gemini Web session expired — open Gemini Sign-In and sign in again."
-		acc.Status = "expired"
-		acc.LastError = errMsg
-		if m.db != nil {
-			_ = m.db.UpsertGeminiAuthAccount(*acc)
+		if eng == "live-chrome" {
+			m.clearLiveChromeTarget(acc.ID)
+		}
+		if !headless {
+			acc.Status = "expired"
+			acc.LastError = errMsg
+			if m.db != nil {
+				_ = m.db.UpsertGeminiAuthAccount(*acc)
+			}
 		}
 		dropWarmOnErr()
 		return fmt.Errorf("%s", errMsg)
@@ -2203,7 +2381,7 @@ func checkGeminiSignedOut(ctx context.Context, cdp *cdpClient) bool {
 			return r.width > 0 && r.height > 0;
 		};
 		const hasAccountUI = deepQueryAll(
-			'a[aria-label*="Google Account" i], img[alt*="Google Account" i], button[aria-label*="Google Account" i]'
+			'a[aria-label*="Google Account" i], img[alt*="Google Account" i], button[aria-label*="Google Account" i], a[aria-label*="គណនី Google"], button[aria-label*="គណនី Google"], a[href*="accounts.google.com/SignOutOptions"], a[aria-label*="@"], button[aria-label*="@"], img[alt*="@"]'
 		).some((el) => isVisible(el));
 		const hasSignInLink = deepQueryAll(
 			'a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"]'
@@ -2317,13 +2495,34 @@ func (m *Manager) AskGeminiWeb(ctx context.Context, preferredID, prompt string) 
 		strings.Contains(cErr.Error(), "composer did not load") ||
 		strings.Contains(cErr.Error(), "browser exited before DevTools port") ||
 		strings.Contains(cErr.Error(), "timed out waiting for browser DevTools") {
-		m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
-		winReply, winErr := m.runPromptOnEngine(runCtx, false, false, acc, profileDir, cookiesFile, fullPrompt, projectPath)
+		m.clearLiveChromeTarget(acc.ID)
+		hasValidCookies := false
+		if savedCookies, loadErr := LoadCookiesFile(cookiesFile); loadErr == nil {
+			hasValidCookies, _, _ = evaluateSessionCookies(savedCookies)
+		}
+		if !hasValidCookies {
+			m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
+		}
+		winReply, winErr := m.runPromptOnEngineWithMode(runCtx, false, false, false, true, acc, profileDir, cookiesFile, fullPrompt, projectPath)
 		if winErr == nil {
 			m.recordChatHistory(acc, prompt, winReply, nil)
 			return winReply, acc, nil
 		}
 		cErr = winErr
+		if strings.Contains(strings.ToLower(cErr.Error()), "session expired") {
+			if existingReply, existingErr := m.runPromptOnExistingLiveChrome(runCtx, acc, cookiesFile, fullPrompt, projectPath); existingErr == nil {
+				m.recordChatHistory(acc, prompt, existingReply, nil)
+				return existingReply, acc, nil
+			}
+		}
+	}
+
+	if strings.Contains(strings.ToLower(cErr.Error()), "session expired") {
+		acc.Status = "expired"
+		acc.LastError = cErr.Error()
+		if m.db != nil {
+			_ = m.db.UpsertGeminiAuthAccount(*acc)
+		}
 	}
 
 	m.appendErrorLog("gemini-web-chrome", acc.Email, cErr.Error())

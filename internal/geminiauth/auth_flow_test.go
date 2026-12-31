@@ -345,7 +345,12 @@ func TestFullLoginLifecycle_MockCDP(t *testing.T) {
 	}
 	defer cdp.Close()
 
-	mgr.monitorLiveChromeAuthLoop(ctx, acc.ID, cdp)
+	mgr.monitorLiveChromeAuthLoop(ctx, acc.ID, cdp, true, "ctx-profile-7")
+
+	_, savedCtxID := mgr.getLiveChromeState(acc.ID)
+	if savedCtxID != "ctx-profile-7" {
+		t.Fatalf("expected live chrome context ctx-profile-7 to be recorded, got %q", savedCtxID)
+	}
 
 	sess := mgr.GetLoginSession(acc.ID)
 	if sess == nil || sess.Status != "authenticated" || sess.Stage != "authenticated" {
@@ -548,5 +553,118 @@ func TestGeminiSignedOutSignalDetection(t *testing.T) {
 	}
 	if isSignInControlText("Sign in to another account") || isSignInControlText("Send") {
 		t.Error("unexpected match for non-signin control text")
+	}
+}
+
+func TestResolveDedicatedLiveChromeContext(t *testing.T) {
+	targets := []cdpTargetInfo{
+		{TargetID: "t-default", Type: "page", URL: "https://example.com", BrowserContextID: "ctx-default"},
+		{TargetID: "t-prof7", Type: "page", URL: "https://gemini.google.com/app", BrowserContextID: "ctx-prof7"},
+		{TargetID: "t-saved", Type: "page", URL: "https://gemini.google.com/app/123", BrowserContextID: "ctx-saved"},
+	}
+
+	tid, turl, cid := resolveDedicatedLiveChromeContext(targets, "t-saved", "ctx-prof7", "gemini.google.com")
+	if tid != "t-saved" || turl != "https://gemini.google.com/app/123" || cid != "ctx-saved" {
+		t.Fatalf("expected preferred target reuse, got tid=%q turl=%q cid=%q", tid, turl, cid)
+	}
+
+	tid, turl, cid = resolveDedicatedLiveChromeContext(targets, "missing", "ctx-prof7", "gemini.google.com")
+	if tid != "" || turl != "" || cid != "ctx-prof7" {
+		t.Fatalf("expected preferred context fallback, got tid=%q turl=%q cid=%q", tid, turl, cid)
+	}
+
+	tid, turl, cid = resolveDedicatedLiveChromeContext(targets, "", "", "gemini.google.com")
+	if tid != "" || turl != "" || cid != "ctx-prof7" {
+		t.Fatalf("expected existing Gemini tab context fallback, got tid=%q turl=%q cid=%q", tid, turl, cid)
+	}
+}
+
+func TestListLiveChromeGeminiTargets(t *testing.T) {
+	targets := []cdpTargetInfo{
+		{TargetID: "bg", Type: "background_page", URL: "https://gemini.google.com/app"},
+		{TargetID: "signin", Type: "page", URL: "https://accounts.google.com/ServiceLogin?continue=https://gemini.google.com/app"},
+		{TargetID: "other", Type: "page", URL: "https://gemini.google.com/updates"},
+		{TargetID: "app", Type: "page", URL: "https://gemini.google.com/app/chat-1"},
+	}
+	got := listLiveChromeGeminiTargets(targets)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 gemini page targets, got %d: %+v", len(got), got)
+	}
+	if got[0].TargetID != "app" || got[1].TargetID != "other" {
+		t.Fatalf("expected /app target first, got %+v", got)
+	}
+}
+
+func TestBuildSetCookieParams_HostOnlyAndDomain(t *testing.T) {
+	now := float64(1800000000)
+
+	hostOnly, ok := buildSetCookieParams(cdpCookie{
+		Name:    "NID",
+		Value:   "val",
+		Domain:  "gemini.google.com",
+		Expires: now + 3600,
+	}, now)
+	if !ok {
+		t.Fatal("expected valid host-only cookie")
+	}
+	if hostOnly["url"] != "https://gemini.google.com/" {
+		t.Fatalf("expected host-only url, got %v", hostOnly["url"])
+	}
+	if _, hasDomain := hostOnly["domain"]; hasDomain {
+		t.Fatalf("expected no domain field on host-only cookie, got %v", hostOnly["domain"])
+	}
+
+	domainCookie, ok := buildSetCookieParams(cdpCookie{
+		Name:    "__Secure-1PSID",
+		Value:   "val",
+		Domain:  ".google.com",
+		Expires: now + 3600,
+	}, now)
+	if !ok {
+		t.Fatal("expected valid domain cookie")
+	}
+	if domainCookie["domain"] != ".google.com" || domainCookie["url"] != "https://google.com/" {
+		t.Fatalf("expected domain=.google.com and url=https://google.com/, got %+v", domainCookie)
+	}
+
+	hostPrefix, ok := buildSetCookieParams(cdpCookie{
+		Name:    "__Host-1PLSID",
+		Value:   "val",
+		Domain:  "gemini.google.com",
+		Path:    "/app",
+		Expires: now + 3600,
+	}, now)
+	if !ok {
+		t.Fatal("expected valid __Host- cookie")
+	}
+	if hostPrefix["url"] != "https://gemini.google.com/" || hostPrefix["path"] != "/" || hostPrefix["secure"] != true {
+		t.Fatalf("unexpected __Host- params: %+v", hostPrefix)
+	}
+	if _, hasDomain := hostPrefix["domain"]; hasDomain {
+		t.Fatalf("expected no domain field on __Host- cookie, got %v", hostPrefix["domain"])
+	}
+}
+
+func TestManagerLiveChromeStatePerAccount(t *testing.T) {
+	mgr := &Manager{}
+	mgr.setLiveChromeState("acc-1", "tab-1", "ctx-1")
+	mgr.setLiveChromeState("acc-2", "tab-2", "ctx-2")
+
+	tid1, cid1 := mgr.getLiveChromeState("acc-1")
+	tid2, cid2 := mgr.getLiveChromeState("acc-2")
+	if tid1 != "tab-1" || cid1 != "ctx-1" || tid2 != "tab-2" || cid2 != "ctx-2" {
+		t.Fatalf("unexpected per-account state: acc-1=(%q,%q) acc-2=(%q,%q)", tid1, cid1, tid2, cid2)
+	}
+
+	mgr.clearLiveChromeTarget("acc-1")
+	tid1, cid1 = mgr.getLiveChromeState("acc-1")
+	if tid1 != "" || cid1 != "ctx-1" {
+		t.Fatalf("expected clearLiveChromeTarget to preserve contextID, got (%q,%q)", tid1, cid1)
+	}
+
+	mgr.clearLiveChromeState("acc-1")
+	tid1, cid1 = mgr.getLiveChromeState("acc-1")
+	if tid1 != "" || cid1 != "" {
+		t.Fatalf("expected clearLiveChromeState to clear both, got (%q,%q)", tid1, cid1)
 	}
 }

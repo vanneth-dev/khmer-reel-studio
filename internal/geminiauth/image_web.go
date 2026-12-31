@@ -16,7 +16,7 @@ import (
 )
 
 func (m *Manager) runImageGenOnEngine(ctx context.Context, headless bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, prompt string) ([]byte, string, error) {
-	cdp, _, cleanup, err := m.openBrowserEngineWithImages(ctx, false, headless, true, profileDir, cookiesFile)
+	cdp, _, cleanup, err := m.openBrowserEngineForAccount(ctx, acc, false, headless, true, false, profileDir, cookiesFile)
 	if err != nil {
 		return nil, "", err
 	}

@@ -146,45 +146,77 @@ func selectLiveChromeTarget(targets []cdpTargetInfo, matchSubstr string) *cdpTar
 	return fallback
 }
 
-func attachOrOpenDedicatedLiveChromeTab(ctx context.Context, preferredTargetID, openURL string, activate bool) (*cdpClient, *LiveChromeEndpoint, string, string, error) {
+type liveChromeTab struct {
+	CDP              *cdpClient
+	Endpoint         *LiveChromeEndpoint
+	TargetID         string
+	TargetURL        string
+	BrowserContextID string
+	Created          bool
+}
+
+func resolveDedicatedLiveChromeContext(targets []cdpTargetInfo, preferredTargetID, preferredContextID, matchSubstr string) (targetID, targetURL, contextID string) {
+	if strings.TrimSpace(preferredTargetID) != "" {
+		for i := range targets {
+			if targets[i].Type == "page" && targets[i].TargetID == preferredTargetID {
+				return targets[i].TargetID, targets[i].URL, strings.TrimSpace(targets[i].BrowserContextID)
+			}
+		}
+	}
+	if strings.TrimSpace(preferredContextID) != "" {
+		return "", "", strings.TrimSpace(preferredContextID)
+	}
+	if existing := selectLiveChromeTarget(targets, matchSubstr); existing != nil {
+		return "", "", strings.TrimSpace(existing.BrowserContextID)
+	}
+	return "", "", ""
+}
+
+func attachOrOpenDedicatedLiveChromeTabInContext(ctx context.Context, preferredTargetID, preferredContextID, openURL string, activate bool) (*liveChromeTab, error) {
 	ep, err := DiscoverLiveChrome(ctx)
 	if err != nil {
-		return nil, nil, "", "", err
+		return nil, err
 	}
 	cdp, err := dialCDP(ctx, ep.WSURL)
 	if err != nil {
-		return nil, nil, "", "", ErrLiveChromeUnavailable
+		return nil, ErrLiveChromeUnavailable
 	}
 
 	targets, err := cdp.ListTargets(ctx)
 	if err != nil {
 		cdp.Close()
-		return nil, nil, "", "", ErrLiveChromeUnavailable
+		return nil, ErrLiveChromeUnavailable
 	}
 
-	var targetID, targetURL string
-	if strings.TrimSpace(preferredTargetID) != "" {
-		for i := range targets {
-			if targets[i].Type == "page" && targets[i].TargetID == preferredTargetID {
-				targetID = targets[i].TargetID
-				targetURL = targets[i].URL
-				break
-			}
-		}
-	}
+	targetID, targetURL, contextID := resolveDedicatedLiveChromeContext(targets, preferredTargetID, preferredContextID, "gemini.google.com")
+	created := false
 	if targetID == "" {
-		createdID, cErr := cdp.CreateTarget(ctx, openURL)
+		var createdID string
+		var cErr error
+		if contextID != "" {
+			createdID, cErr = cdp.CreateTargetInContext(ctx, openURL, contextID)
+			if cErr != nil {
+				contextID = ""
+				createdID, cErr = cdp.CreateTarget(ctx, openURL)
+			}
+		} else {
+			createdID, cErr = cdp.CreateTarget(ctx, openURL)
+		}
 		if cErr != nil {
 			cdp.Close()
-			return nil, nil, "", "", fmt.Errorf("failed to open tab in your Chrome: %w", cErr)
+			return nil, fmt.Errorf("failed to open tab in your Chrome: %w", cErr)
 		}
 		targetID = createdID
 		targetURL = openURL
+		created = true
 	}
 
 	if _, err := cdp.AttachToTarget(ctx, targetID); err != nil {
+		if created {
+			cdp.CloseTarget(ctx, targetID)
+		}
 		cdp.Close()
-		return nil, nil, "", "", fmt.Errorf("failed to attach to tab in your Chrome: %w", err)
+		return nil, fmt.Errorf("failed to attach to tab in your Chrome: %w", err)
 	}
 
 	if activate {
@@ -193,42 +225,63 @@ func attachOrOpenDedicatedLiveChromeTab(ctx context.Context, preferredTargetID, 
 		go bringProcessWindowToFront(0, ep.Browser)
 	}
 
-	return cdp, ep, targetID, targetURL, nil
+	return &liveChromeTab{
+		CDP:              cdp,
+		Endpoint:         ep,
+		TargetID:         targetID,
+		TargetURL:        targetURL,
+		BrowserContextID: contextID,
+		Created:          created,
+	}, nil
 }
 
-func attachOrOpenLiveChromeTab(ctx context.Context, matchSubstr, openURL string, activate bool) (*cdpClient, *LiveChromeEndpoint, string, string, error) {
-	ep, err := DiscoverLiveChrome(ctx)
+func attachOrOpenDedicatedLiveChromeTab(ctx context.Context, preferredTargetID, openURL string, activate bool) (*cdpClient, *LiveChromeEndpoint, string, string, error) {
+	tab, err := attachOrOpenDedicatedLiveChromeTabInContext(ctx, preferredTargetID, "", openURL, activate)
 	if err != nil {
 		return nil, nil, "", "", err
 	}
+	return tab.CDP, tab.Endpoint, tab.TargetID, tab.TargetURL, nil
+}
+
+func attachOrOpenLiveChromeTabWithMeta(ctx context.Context, matchSubstr, openURL string, activate bool) (*liveChromeTab, error) {
+	ep, err := DiscoverLiveChrome(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cdp, err := dialCDP(ctx, ep.WSURL)
 	if err != nil {
-		return nil, nil, "", "", ErrLiveChromeUnavailable
+		return nil, ErrLiveChromeUnavailable
 	}
 
 	targets, err := cdp.ListTargets(ctx)
 	if err != nil {
 		cdp.Close()
-		return nil, nil, "", "", ErrLiveChromeUnavailable
+		return nil, ErrLiveChromeUnavailable
 	}
 
-	var targetID, targetURL string
+	var targetID, targetURL, contextID string
+	created := false
 	if existing := selectLiveChromeTarget(targets, matchSubstr); existing != nil {
 		targetID = existing.TargetID
 		targetURL = existing.URL
+		contextID = strings.TrimSpace(existing.BrowserContextID)
 	} else {
 		createdID, cErr := cdp.CreateTarget(ctx, openURL)
 		if cErr != nil {
 			cdp.Close()
-			return nil, nil, "", "", fmt.Errorf("failed to open tab in your Chrome: %w", cErr)
+			return nil, fmt.Errorf("failed to open tab in your Chrome: %w", cErr)
 		}
 		targetID = createdID
 		targetURL = openURL
+		created = true
 	}
 
 	if _, err := cdp.AttachToTarget(ctx, targetID); err != nil {
+		if created {
+			cdp.CloseTarget(ctx, targetID)
+		}
 		cdp.Close()
-		return nil, nil, "", "", fmt.Errorf("failed to attach to tab in your Chrome: %w", err)
+		return nil, fmt.Errorf("failed to attach to tab in your Chrome: %w", err)
 	}
 
 	if activate {
@@ -237,5 +290,82 @@ func attachOrOpenLiveChromeTab(ctx context.Context, matchSubstr, openURL string,
 		go bringProcessWindowToFront(0, ep.Browser)
 	}
 
-	return cdp, ep, targetID, targetURL, nil
+	return &liveChromeTab{
+		CDP:              cdp,
+		Endpoint:         ep,
+		TargetID:         targetID,
+		TargetURL:        targetURL,
+		BrowserContextID: contextID,
+		Created:          created,
+	}, nil
+}
+
+func listLiveChromeGeminiTargets(targets []cdpTargetInfo) []cdpTargetInfo {
+	var appTargets []cdpTargetInfo
+	var otherTargets []cdpTargetInfo
+	for _, t := range targets {
+		if t.Type != "page" || strings.TrimSpace(t.TargetID) == "" {
+			continue
+		}
+		if !strings.Contains(t.URL, "gemini.google.com") || strings.Contains(t.URL, "accounts.google.com") {
+			continue
+		}
+		if strings.Contains(t.URL, "gemini.google.com/app") {
+			appTargets = append(appTargets, t)
+		} else {
+			otherTargets = append(otherTargets, t)
+		}
+	}
+	return append(appTargets, otherTargets...)
+}
+
+func attachFirstVerifiedLiveChromeGeminiTab(
+	ctx context.Context,
+	verifyFn func(ctx context.Context, cdp *cdpClient) bool,
+) (*liveChromeTab, error) {
+	ep, err := DiscoverLiveChrome(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cdp, err := dialCDP(ctx, ep.WSURL)
+	if err != nil {
+		return nil, ErrLiveChromeUnavailable
+	}
+
+	targets, err := cdp.ListTargets(ctx)
+	if err != nil {
+		cdp.Close()
+		return nil, ErrLiveChromeUnavailable
+	}
+
+	candidates := listLiveChromeGeminiTargets(targets)
+	for _, cand := range candidates {
+		sessID, aErr := cdp.AttachToTarget(ctx, cand.TargetID)
+		if aErr != nil {
+			continue
+		}
+		if verifyFn == nil || verifyFn(ctx, cdp) {
+			return &liveChromeTab{
+				CDP:              cdp,
+				Endpoint:         ep,
+				TargetID:         cand.TargetID,
+				TargetURL:        cand.URL,
+				BrowserContextID: strings.TrimSpace(cand.BrowserContextID),
+				Created:          false,
+			}, nil
+		}
+		_, _ = cdp.CallBrowser(ctx, "Target.detachFromTarget", map[string]any{"sessionId": sessID})
+		cdp.sessionID = ""
+	}
+
+	cdp.Close()
+	return nil, fmt.Errorf("no signed-in Gemini tab found in live Chrome")
+}
+
+func attachOrOpenLiveChromeTab(ctx context.Context, matchSubstr, openURL string, activate bool) (*cdpClient, *LiveChromeEndpoint, string, string, error) {
+	tab, err := attachOrOpenLiveChromeTabWithMeta(ctx, matchSubstr, openURL, activate)
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	return tab.CDP, tab.Endpoint, tab.TargetID, tab.TargetURL, nil
 }

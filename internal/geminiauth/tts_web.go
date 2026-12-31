@@ -261,7 +261,7 @@ const clickListenMenuItemJS = `(() => {` + deepQueryAllJS + `
 })()`
 
 func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, scriptText string) ([]byte, string, error) {
-	cdp, _, cleanup, err := m.openHeadlessEngine(ctx, useObscura, profileDir, cookiesFile)
+	cdp, _, cleanup, err := m.openBrowserEngineForAccount(ctx, acc, useObscura, true, false, false, profileDir, cookiesFile)
 	if err != nil {
 		return nil, "", err
 	}
