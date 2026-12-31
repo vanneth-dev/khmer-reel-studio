@@ -312,7 +312,7 @@ func (h *Handler) runNewsVideoPipeline(
 		promptBuilder.WriteString(postText)
 	}
 
-	videoAgent, videoUseWeb, videoDisableWebFallback := autopilotVideoEngineArgs(cfg)
+	videoAgent, videoAgentModel, videoUseWeb, videoDisableWebFallback := autopilotVideoEngineArgs(cfg)
 	job, err := h.video.StartJob(video.VideoGenRequest{
 		Topic:              promptBuilder.String(),
 		VisualStyle:        style,
@@ -320,6 +320,7 @@ func (h *Handler) runNewsVideoPipeline(
 		Duration:           duration,
 		ProjectName:        projectName,
 		Agent:              videoAgent,
+		AgentModel:         videoAgentModel,
 		UseWebAuth:         videoUseWeb,
 		DisableWebFallback: videoDisableWebFallback,
 	})

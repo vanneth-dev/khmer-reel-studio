@@ -35,6 +35,7 @@ type VideoGenRequest struct {
 	Voice              string `json:"voice"`
 	Model              string `json:"model"`
 	Agent              string `json:"agent"`
+	AgentModel         string `json:"agentModel,omitempty"`
 	ProjectName        string `json:"projectName"`
 	UseWebAuth         bool   `json:"useWebAuth"`
 	DisableWebFallback bool   `json:"disableWebFallback,omitempty"`
@@ -240,7 +241,7 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 	} else {
 		prompt := buildFullVideoPrompt(req, projectDir, hasVoiceover)
 		prompt += fmt.Sprintf("Studio root: %q. Use skills/khmer-video and .video-template under that root.\n", h.cfg.StudioRoot)
-		go h.runVideoJobProcess(ctx, job, chosen, projectDir, prompt)
+		go h.runVideoJobProcess(ctx, job, chosen, req.AgentModel, projectDir, prompt)
 	}
 
 	cp := *job
@@ -605,73 +606,100 @@ func ffmpegHasFilter(ffmpegPath, filterName string) bool {
 	return false
 }
 
-func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent config.LocalAgent, projectDir, prompt string) {
+func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent config.LocalAgent, agentModel, projectDir, prompt string) {
 	defer func() {
 		if job.cancel != nil {
 			job.cancel()
 		}
 	}()
 
+	model := strings.TrimSpace(agentModel)
+	if strings.EqualFold(model, "auto") {
+		model = ""
+	}
+
 	var cmd *exec.Cmd
 	switch agent.ID {
 	case "agy":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+		args := []string{
 			"--dangerously-skip-permissions",
 			"--output-format", "text",
-			"-p", prompt,
-		))
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "codex":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+		args := []string{
 			"exec",
 			"--dangerously-bypass-approvals-and-sandbox",
 			"--skip-git-repo-check",
-			"-",
-		))
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-")
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		cmd.Stdin = strings.NewReader(prompt)
 	case "claude":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+		args := []string{
 			"--dangerously-skip-permissions",
 			"-p",
 			"--output-format", "text",
-		))
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		cmd.Stdin = strings.NewReader(prompt)
 	case "gemini":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
-			"--yolo",
-			"-p", prompt,
-		))
+		args := []string{"--yolo"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "opencode":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
-			"run", prompt,
-		))
+		args := []string{"run"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "cursor-agent":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
-			"-p",
-			"--force",
-			"--output-format", "text",
-			prompt,
-		))
+		args := []string{"-p", "--force", "--output-format", "text"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "aider":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
-			"--yes-always",
-			"--no-auto-commits",
-			"--message", prompt,
-		))
+		args := []string{"--yes-always", "--no-auto-commits"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "--message", prompt)
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "goose":
 		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"run",
 			"--text", prompt,
 		))
 	case "copilot":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
-			"-p", prompt,
-			"--allow-all-tools",
-		))
+		args := []string{}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt, "--allow-all-tools")
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "qwen":
-		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
-			"--yolo",
-			"-p", prompt,
-		))
+		args := []string{"--yolo"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 	case "kiro-cli":
 		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
 			"chat",

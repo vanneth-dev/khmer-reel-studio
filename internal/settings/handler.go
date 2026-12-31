@@ -20,6 +20,7 @@ import (
 	"khmer-reel-studio/go/internal/deps"
 	"khmer-reel-studio/go/internal/geminiauth"
 	"khmer-reel-studio/go/internal/httpjson"
+	"khmer-reel-studio/go/internal/memory"
 	"khmer-reel-studio/go/internal/updater"
 )
 
@@ -93,6 +94,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/settings", h.handleGet)
 	mux.HandleFunc("PUT /api/settings", h.handleUpdate)
 	mux.HandleFunc("GET /api/settings/local-agents", h.handleListLocalAgents)
+	mux.HandleFunc("GET /api/settings/local-agents/models", h.handleListLocalAgentModels)
 	mux.HandleFunc("GET /api/settings/env", h.handleGetEnv)
 	mux.HandleFunc("PUT /api/settings/env", h.handleSaveEnv)
 	mux.HandleFunc("POST /api/settings/autostart", h.handleAutoStart)
@@ -307,6 +309,20 @@ func (h *Handler) handleListLocalAgents(w http.ResponseWriter, r *http.Request) 
 		"videoCapableCount": videoCapable,
 		"defaultAgent":      config.ResolveDefaultLocalAgent(h.cfg.DefaultLocalAgent, installed),
 		"platform":          runtime.GOOS,
+	})
+}
+
+func (h *Handler) handleListLocalAgentModels(w http.ResponseWriter, r *http.Request) {
+	requested := strings.TrimSpace(r.URL.Query().Get("agent"))
+	agentID, agentLabel, models := memory.ListLocalAgentModels(r.Context(), h.cfg, requested)
+	if models == nil {
+		models = []memory.LocalAgentModel{}
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"agentId":    agentID,
+		"agentLabel": agentLabel,
+		"models":     models,
 	})
 }
 

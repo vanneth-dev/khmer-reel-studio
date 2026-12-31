@@ -119,6 +119,7 @@ func (h *Handler) handleGenerateDevNewsPost(w http.ResponseWriter, r *http.Reque
 		UseGeminiWeb *bool  `json:"useGeminiWeb"`
 		AIEngine     string `json:"aiEngine"`
 		LocalAIAgent string `json:"localAiAgent"`
+		LocalAIModel string `json:"localAiModel"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 
@@ -146,7 +147,7 @@ func (h *Handler) handleGenerateDevNewsPost(w http.ResponseWriter, r *http.Reque
 		topics = "Software engineering, AI/LLM coding agents, cybersecurity CVEs, and developer hardware"
 	}
 	savedCfg, _ := h.socialDB.GetAutomationConfig()
-	aiEngine, localAgent := resolveAutopilotAIEngine(req.AIEngine, req.LocalAIAgent, req.UseGeminiWeb, savedCfg)
+	aiEngine, localAgent, localModel := resolveAutopilotAIEngine(req.AIEngine, req.LocalAIAgent, req.LocalAIModel, req.UseGeminiWeb, savedCfg)
 
 	var recentTitles []string
 	for i := 0; i < len(history) && i < 6; i++ {
@@ -175,7 +176,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 	var sourceLabel string
 	var aiErr error
 
-	reply, srcLabel, err := h.askAutopilotAI(r.Context(), aiEngine, localAgent, "news_text_research", prompt)
+	reply, srcLabel, err := h.askAutopilotAI(r.Context(), aiEngine, localAgent, localModel, "news_text_research", prompt)
 	if err == nil && strings.TrimSpace(reply) != "" {
 		postText = strings.TrimSpace(reply)
 		sourceLabel = srcLabel
@@ -194,7 +195,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 
 	// Run Deep Multi-Pass QA (3 to 4 passes: Cleanliness → Native Khmer → Grammar → Final Gate)
 	qaRes := deepQANewsPost(r.Context(), postText, func(qCtx context.Context, qPrompt string) (string, error) {
-		qReply, _, qErr := h.askAutopilotAI(qCtx, aiEngine, localAgent, "news_text_qa", qPrompt)
+		qReply, _, qErr := h.askAutopilotAI(qCtx, aiEngine, localAgent, localModel, "news_text_qa", qPrompt)
 		return qReply, qErr
 	}, loadKhmerStyleGuide(h.cfg.StudioRoot))
 	postText = qaRes.PostText
@@ -815,8 +816,8 @@ Use this exact @devnewskh layout (under 3,500 characters):
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	aiEngine, localAgent := resolveAutopilotAIEngine(cfg.AIEngine, cfg.LocalAIAgent, nil, cfg)
-	reply, _, err := h.askAutopilotAI(ctx, aiEngine, localAgent, "news_text_auto_post", prompt)
+	aiEngine, localAgent, localModel := resolveAutopilotAIEngine(cfg.AIEngine, cfg.LocalAIAgent, cfg.LocalAIModel, nil, cfg)
+	reply, _, err := h.askAutopilotAI(ctx, aiEngine, localAgent, localModel, "news_text_auto_post", prompt)
 	if err != nil || strings.TrimSpace(reply) == "" {
 		errMsg := "Autopilot AI returned empty news post"
 		if err != nil {
@@ -864,7 +865,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 	}
 	// Guard 4: Deep Multi-Pass QA (3-4 passes: Cleanliness → 100% Native Khmer → Khmer Grammar → Final Gate)
 	qaRes := deepQANewsPost(ctx, postText, func(qCtx context.Context, qPrompt string) (string, error) {
-		qReply, _, qErr := h.askAutopilotAI(qCtx, aiEngine, localAgent, "news_text_qa", qPrompt)
+		qReply, _, qErr := h.askAutopilotAI(qCtx, aiEngine, localAgent, localModel, "news_text_qa", qPrompt)
 		return qReply, qErr
 	}, loadKhmerStyleGuide(h.cfg.StudioRoot))
 	if !qaRes.Passed {

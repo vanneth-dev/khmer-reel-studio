@@ -10,7 +10,7 @@ import (
 	"khmer-reel-studio/go/internal/memory"
 )
 
-func resolveAutopilotAIEngine(reqEngine, reqLocalAgent string, reqUseGeminiWeb *bool, cfg db.AutomationConfig) (engine string, localAgent string) {
+func resolveAutopilotAIEngine(reqEngine, reqLocalAgent, reqLocalModel string, reqUseGeminiWeb *bool, cfg db.AutomationConfig) (engine string, localAgent string, localModel string) {
 	localAgent = strings.TrimSpace(reqLocalAgent)
 	if localAgent == "" {
 		localAgent = strings.TrimSpace(cfg.LocalAIAgent)
@@ -19,47 +19,64 @@ func resolveAutopilotAIEngine(reqEngine, reqLocalAgent string, reqUseGeminiWeb *
 		localAgent = "auto"
 	}
 
+	localModel = strings.TrimSpace(reqLocalModel)
+	if localModel == "" {
+		localModel = strings.TrimSpace(cfg.LocalAIModel)
+	}
+	if strings.EqualFold(localModel, "auto") {
+		localModel = ""
+	}
+
 	if strings.TrimSpace(reqEngine) != "" {
 		engine = db.NormalizeAutomationAIEngine(reqEngine, true)
-		return engine, localAgent
+		return engine, localAgent, localModel
 	}
 	if reqUseGeminiWeb != nil {
 		if !*reqUseGeminiWeb {
-			return "local_agent", localAgent
+			return "local_agent", localAgent, localModel
 		}
 		saved := db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
 		if saved == "gemini_web" {
-			return "gemini_web", localAgent
+			return "gemini_web", localAgent, localModel
 		}
-		return "auto", localAgent
+		return "auto", localAgent, localModel
 	}
-	return db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb), localAgent
+	return db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb), localAgent, localModel
 }
 
-func autopilotVideoEngineArgs(cfg db.AutomationConfig) (agent string, useWebAuth bool, disableWebFallback bool) {
+func autopilotVideoEngineArgs(cfg db.AutomationConfig) (agent string, agentModel string, useWebAuth bool, disableWebFallback bool) {
 	engine := db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
 	localAgent := strings.TrimSpace(cfg.LocalAIAgent)
 	if localAgent == "" {
 		localAgent = "auto"
 	}
+	localModel := strings.TrimSpace(cfg.LocalAIModel)
+	if strings.EqualFold(localModel, "auto") {
+		localModel = ""
+	}
 	switch engine {
 	case "gemini_web":
-		return "gemini-web", true, false
+		return "gemini-web", "", true, false
 	case "local_agent":
-		return localAgent, false, true
+		return localAgent, localModel, false, true
 	default:
-		return localAgent, false, false
+		return localAgent, localModel, false, false
 	}
 }
 
-func formatLocalAgentSourceLabel(agent config.LocalAgent) string {
-	if strings.TrimSpace(agent.Label) != "" {
-		return "Local AI (" + strings.TrimSpace(agent.Label) + ")"
+func formatLocalAgentSourceLabel(agent config.LocalAgent, model string) string {
+	base := strings.TrimSpace(agent.Label)
+	if base == "" {
+		base = strings.TrimSpace(agent.ID)
 	}
-	if strings.TrimSpace(agent.ID) != "" {
-		return "Local AI (" + strings.TrimSpace(agent.ID) + ")"
+	if base == "" {
+		base = "Local AI Agent"
 	}
-	return "Local AI Agent"
+	m := strings.TrimSpace(model)
+	if m != "" && !strings.EqualFold(m, "auto") {
+		return fmt.Sprintf("Local AI (%s · %s)", base, m)
+	}
+	return "Local AI (" + base + ")"
 }
 
 func (h *Handler) recordLocalAgentHistory(category, prompt, reply, sourceLabel, agentID string, callErr error) {
@@ -96,19 +113,19 @@ func (h *Handler) recordLocalAgentHistory(category, prompt, reply, sourceLabel, 
 	})
 }
 
-func (h *Handler) askAutopilotAI(ctx context.Context, engine, localAgent, category, prompt string) (string, string, error) {
+func (h *Handler) askAutopilotAI(ctx context.Context, engine, localAgent, localModel, category, prompt string) (string, string, error) {
 	normEngine := db.NormalizeAutomationAIEngine(engine, true)
 	if strings.TrimSpace(category) == "" {
 		category = "autopilot_ai"
 	}
 
 	tryLocal := func() (string, string, error) {
-		reply, usedAgent, err := memory.AskLocalAgentText(ctx, h.cfg, localAgent, prompt)
+		reply, usedAgent, err := memory.AskLocalAgentTextWithModel(ctx, h.cfg, localAgent, localModel, prompt)
 		if err != nil {
 			h.recordLocalAgentHistory(category, prompt, "", "Local AI Agent", localAgent, err)
 			return "", "", err
 		}
-		label := formatLocalAgentSourceLabel(usedAgent)
+		label := formatLocalAgentSourceLabel(usedAgent, localModel)
 		h.recordLocalAgentHistory(category, prompt, reply, label, usedAgent.ID, nil)
 		return reply, label, nil
 	}

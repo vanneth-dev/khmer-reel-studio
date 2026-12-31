@@ -192,13 +192,13 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 		niche = "Khmer tech, AI tools, coding comedy & digital safety for Cambodia"
 	}
 
-	aiEngine, localAgent := resolveAutopilotAIEngine(cfg.AIEngine, cfg.LocalAIAgent, nil, cfg)
-	log.Printf("[Auto-Video Worker] Starting (%s) topic research (newsMode=%v, aiEngine=%s, localAgent=%s) for: %s",
-		trigger, cfg.NewsResearchEnabled, aiEngine, localAgent, niche)
+	aiEngine, localAgent, localModel := resolveAutopilotAIEngine(cfg.AIEngine, cfg.LocalAIAgent, cfg.LocalAIModel, nil, cfg)
+	log.Printf("[Auto-Video Worker] Starting (%s) topic research (newsMode=%v, aiEngine=%s, localAgent=%s, localModel=%s) for: %s",
+		trigger, cfg.NewsResearchEnabled, aiEngine, localAgent, localModel, niche)
 
 	// Step 1: Pick a fresh Cambodia topic/news story via configured Autopilot AI engine
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	ideas, _ := h.generateCambodiaTopicsWithEngine(ctx, niche, cfg.NewsResearchEnabled, aiEngine, localAgent)
+	ideas, _ := h.generateCambodiaTopicsWithEngine(ctx, niche, cfg.NewsResearchEnabled, aiEngine, localAgent, localModel)
 	cancel()
 
 	recentRuns, _ := h.socialDB.ListAutomationRuns(30)
@@ -257,7 +257,7 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 	})
 
 	// Step 2: Launch video generation job using configured Autopilot AI engine
-	videoAgent, videoUseWeb, videoDisableWebFallback := autopilotVideoEngineArgs(cfg)
+	videoAgent, videoAgentModel, videoUseWeb, videoDisableWebFallback := autopilotVideoEngineArgs(cfg)
 	job, err := h.video.StartJob(video.VideoGenRequest{
 		Topic:              topicPrompt,
 		VisualStyle:        style,
@@ -265,6 +265,7 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 		Duration:           duration,
 		ProjectName:        projectName,
 		Agent:              videoAgent,
+		AgentModel:         videoAgentModel,
 		UseWebAuth:         videoUseWeb,
 		DisableWebFallback: videoDisableWebFallback,
 	})
@@ -499,8 +500,8 @@ func nextCambodiaSlotRFC3339(times []string) string {
 	return now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
 }
 
-func (h *Handler) generateCambodiaTopicsWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]ResearchTopicIdea, string) {
-	if topics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent); err == nil && len(topics) > 0 {
+func (h *Handler) generateCambodiaTopicsWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent, localModel string) ([]ResearchTopicIdea, string) {
+	if topics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent, localModel); err == nil && len(topics) > 0 {
 		ideas := make([]ResearchTopicIdea, 0, len(topics))
 		for _, t := range topics {
 			ideas = append(ideas, ResearchTopicIdea{

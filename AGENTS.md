@@ -24,6 +24,7 @@ Read and enforce these rules **before** starting any task, editing code, or runn
 - Target users are non-technical creators who do not use a terminal or edit config files.
 - Keep install, setup, daily usage, and updates one-click with safe defaults, live connection tests, progress bars, and helpful empty states.
 - Show plain-language errors explaining **what happened** and **how to fix it**, hiding technical logs behind **"Show details"**.
+- For any new select box / option picker in the UI, use SweetAlert2 via `openSelectPickerSwal` (`frontend/src/shared/utils/swal.ts`, see `.agents/rules/ui-select-sw2.md`) instead of native `<select>` elements.
 - Updates must back up user data first, verify downloads, and roll back automatically on failure.
 
 ## 4. Bilingual Khmer & English UI

@@ -305,6 +305,30 @@ export async function scanLocalAgents(): Promise<LocalAgentsScanResponse> {
   return data;
 }
 
+export interface LocalAgentModelItem {
+  id: string;
+  label: string;
+  badge?: string;
+  description?: string;
+}
+
+export interface LocalAgentModelsResponse {
+  ok: boolean;
+  agentId: string;
+  agentLabel: string;
+  models: LocalAgentModelItem[];
+}
+
+export async function listLocalAgentModels(
+  agent: string,
+): Promise<LocalAgentModelsResponse> {
+  const { data } = await publicApi.get<LocalAgentModelsResponse>(
+    "/settings/local-agents/models",
+    { params: { agent }, timeout: 15000 },
+  );
+  return data;
+}
+
 export interface RestartAppResponse {
   ok: boolean;
   restarting: boolean;

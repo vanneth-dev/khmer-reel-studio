@@ -97,14 +97,31 @@ func (h *Handler) callLocalAgentJSON(ctx context.Context, requestedAgent, prompt
 }
 
 func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt string) (string, error) {
+	return runLocalAgentCLIWithModel(ctx, agent, "", prompt)
+}
+
+func normalizeLocalAgentModel(raw string) string {
+	m := strings.TrimSpace(raw)
+	if strings.EqualFold(m, "auto") {
+		return ""
+	}
+	return m
+}
+
+func runLocalAgentCLIWithModel(ctx context.Context, agent config.LocalAgent, model, prompt string) (string, error) {
+	model = normalizeLocalAgentModel(model)
 	switch agent.ID {
 	case "agy":
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+		args := []string{
 			"--disable-slash-commands",
 			"--effort", "low",
 			"--output-format", "text",
-			"-p", prompt,
-		))
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -130,14 +147,17 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		tmpFile.Close()
 		defer os.Remove(tmpPath)
 
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+		args := []string{
 			"exec",
 			"--ephemeral",
 			"--skip-git-repo-check",
 			"--sandbox", "read-only",
-			"-o", tmpPath,
-			"-",
-		))
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-o", tmpPath, "-")
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		cmd.Stdin = strings.NewReader(prompt)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
@@ -163,10 +183,14 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		return out, nil
 
 	case "claude":
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path,
+		args := []string{
 			"-p",
 			"--output-format", "text",
-		))
+		}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		cmd.Stdin = strings.NewReader(prompt)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
@@ -185,7 +209,12 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		return out, nil
 
 	case "gemini":
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, "-p", prompt))
+		args := []string{}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -203,7 +232,9 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		return out, nil
 
 	case "ollama":
-		model := strings.TrimSpace(os.Getenv("TTS_OLLAMA_MODEL"))
+		if model == "" {
+			model = strings.TrimSpace(os.Getenv("TTS_OLLAMA_MODEL"))
+		}
 		if model == "" {
 			if listOut, err := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, "list")).Output(); err == nil {
 				lines := strings.Split(strings.TrimSpace(string(listOut)), "\n")
@@ -234,28 +265,53 @@ func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt strin
 		return out, nil
 
 	case "opencode":
-		return runSimpleCLI(ctx, agent.Path, []string{"run", prompt}, "")
+		args := []string{"run"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+		return runSimpleCLI(ctx, agent.Path, args, "")
 
 	case "cursor-agent":
-		return runSimpleCLI(ctx, agent.Path, []string{"-p", "--output-format", "text", prompt}, "")
+		args := []string{"-p", "--output-format", "text"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, prompt)
+		return runSimpleCLI(ctx, agent.Path, args, "")
 
 	case "aider":
-		return runSimpleCLI(ctx, agent.Path, []string{"--no-auto-commits", "--no-git", "--yes-always", "--message", prompt}, "")
+		args := []string{"--no-auto-commits", "--no-git", "--yes-always"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "--message", prompt)
+		return runSimpleCLI(ctx, agent.Path, args, "")
 
 	case "goose":
 		return runSimpleCLI(ctx, agent.Path, []string{"run", "--text", prompt}, "")
 
 	case "copilot":
-		return runSimpleCLI(ctx, agent.Path, []string{"-p", prompt}, "")
+		args := []string{}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		return runSimpleCLI(ctx, agent.Path, args, "")
 
 	case "qwen":
-		return runSimpleCLI(ctx, agent.Path, []string{"-p", prompt}, "")
+		args := []string{}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		args = append(args, "-p", prompt)
+		return runSimpleCLI(ctx, agent.Path, args, "")
 
 	case "kiro-cli":
 		return runSimpleCLI(ctx, agent.Path, []string{"chat", "--no-interactive", prompt}, "")
 
 	case "omlx":
-		return callLocalOpenAICompatible(ctx, agent.Path, prompt)
+		return callLocalOpenAICompatibleWithModel(ctx, agent.Path, model, prompt)
 
 	default:
 		return "", fmt.Errorf("unsupported local agent %q", agent.ID)
@@ -285,6 +341,10 @@ func runSimpleCLI(ctx context.Context, binPath string, args []string, stdinText 
 }
 
 func callLocalOpenAICompatible(ctx context.Context, detectedPath, prompt string) (string, error) {
+	return callLocalOpenAICompatibleWithModel(ctx, detectedPath, "", prompt)
+}
+
+func callLocalOpenAICompatibleWithModel(ctx context.Context, detectedPath, modelOverride, prompt string) (string, error) {
 	base := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_URL"))
 	if base == "" && strings.HasPrefix(strings.ToLower(detectedPath), "http") {
 		base = detectedPath
@@ -296,7 +356,10 @@ func callLocalOpenAICompatible(ctx context.Context, detectedPath, prompt string)
 	if !strings.HasSuffix(base, "/chat/completions") {
 		base += "/chat/completions"
 	}
-	model := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_MODEL"))
+	model := normalizeLocalAgentModel(modelOverride)
+	if model == "" {
+		model = strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_MODEL"))
+	}
 	if model == "" {
 		model = "default"
 	}
@@ -519,7 +582,18 @@ func ResolveLocalAgentQueue(cfg config.AppConfig, requested string) ([]config.Lo
 	return h.ResolveLocalAgentQueue(requested)
 }
 
+type LocalAgentModel struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Badge       string `json:"badge,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
 func AskLocalAgentText(ctx context.Context, cfg config.AppConfig, requestedAgent, prompt string) (string, config.LocalAgent, error) {
+	return AskLocalAgentTextWithModel(ctx, cfg, requestedAgent, "", prompt)
+}
+
+func AskLocalAgentTextWithModel(ctx context.Context, cfg config.AppConfig, requestedAgent, model, prompt string) (string, config.LocalAgent, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return "", config.LocalAgent{}, errors.New("prompt cannot be empty")
@@ -530,7 +604,7 @@ func AskLocalAgentText(ctx context.Context, cfg config.AppConfig, requestedAgent
 	}
 	var errs []string
 	for _, agent := range queue {
-		raw, runErr := runLocalAgentCLI(ctx, agent, prompt)
+		raw, runErr := runLocalAgentCLIWithModel(ctx, agent, model, prompt)
 		if runErr != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", agent.ID, runErr))
 			continue
@@ -543,4 +617,180 @@ func AskLocalAgentText(ctx context.Context, cfg config.AppConfig, requestedAgent
 		return trimmed, agent, nil
 	}
 	return "", config.LocalAgent{}, errors.New("local AI agent failed: " + strings.Join(errs, " | "))
+}
+
+func ListLocalAgentModels(ctx context.Context, cfg config.AppConfig, requestedAgent string) (string, string, []LocalAgentModel) {
+	queue, err := ResolveLocalAgentQueue(cfg, requestedAgent)
+	if err != nil || len(queue) == 0 {
+		id := strings.ToLower(strings.TrimSpace(requestedAgent))
+		return id, id, curatedModelsForAgent(id)
+	}
+	agent := queue[0]
+	var live []LocalAgentModel
+	switch agent.ID {
+	case "agy":
+		live = fetchAgyCLIModels(ctx, agent.Path)
+	case "ollama":
+		live = fetchOllamaModels(ctx, agent.Path)
+	case "omlx":
+		live = fetchOpenAICompatModels(ctx, agent.Path)
+	}
+	if len(live) > 0 {
+		return agent.ID, agent.Label, live
+	}
+	return agent.ID, agent.Label, curatedModelsForAgent(agent.ID)
+}
+
+func parseAgyModelsOutput(raw string) []LocalAgentModel {
+	var out []LocalAgentModel
+	seen := map[string]bool{}
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(strings.ToLower(line), "fetching") {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 2)
+		if len(parts) < 2 {
+			continue
+		}
+		id := strings.TrimSpace(parts[0])
+		label := strings.TrimSpace(parts[1])
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		badge := "Antigravity"
+		if strings.HasPrefix(id, "byom/") || strings.Contains(strings.ToUpper(label), "[FREE") {
+			badge = "BYOM / Free"
+		}
+		out = append(out, LocalAgentModel{
+			ID:          id,
+			Label:       label,
+			Badge:       badge,
+			Description: id,
+		})
+	}
+	return out
+}
+
+func fetchAgyCLIModels(ctx context.Context, binPath string) []LocalAgentModel {
+	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := procutil.HideWindow(exec.CommandContext(tctx, binPath, "models")).CombinedOutput()
+	if err != nil && len(out) == 0 {
+		return nil
+	}
+	return parseAgyModelsOutput(string(out))
+}
+
+func fetchOllamaModels(ctx context.Context, binPath string) []LocalAgentModel {
+	tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	raw, err := procutil.HideWindow(exec.CommandContext(tctx, binPath, "list")).Output()
+	if err != nil {
+		return nil
+	}
+	var out []LocalAgentModel
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	for i := 1; i < len(lines); i++ {
+		fields := strings.Fields(lines[i])
+		if len(fields) == 0 {
+			continue
+		}
+		name := strings.TrimSpace(fields[0])
+		if name == "" {
+			continue
+		}
+		out = append(out, LocalAgentModel{
+			ID:          name,
+			Label:       name,
+			Badge:       "Ollama",
+			Description: "Installed local Ollama model",
+		})
+	}
+	return out
+}
+
+func fetchOpenAICompatModels(ctx context.Context, detectedPath string) []LocalAgentModel {
+	base := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_URL"))
+	if base == "" && strings.HasPrefix(strings.ToLower(detectedPath), "http") {
+		base = detectedPath
+	}
+	if base == "" {
+		base = (&url.URL{Scheme: "http", Host: "127.0.0.1:8000", Path: "/v1"}).String()
+	}
+	base = strings.TrimRight(base, "/")
+	base = strings.TrimSuffix(base, "/chat/completions")
+	modelsURL := base + "/models"
+
+	tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(tctx, http.MethodGet, modelsURL, nil)
+	if err != nil {
+		return nil
+	}
+	if apiKey := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_API_KEY")); apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	var parsed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return nil
+	}
+	var out []LocalAgentModel
+	for _, item := range parsed.Data {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			continue
+		}
+		out = append(out, LocalAgentModel{
+			ID:          id,
+			Label:       id,
+			Badge:       "Local LLM",
+			Description: modelsURL,
+		})
+	}
+	return out
+}
+
+func curatedModelsForAgent(agentID string) []LocalAgentModel {
+	switch strings.ToLower(strings.TrimSpace(agentID)) {
+	case "claude":
+		return []LocalAgentModel{
+			{ID: "sonnet", Label: "Claude Sonnet", Badge: "Balanced", Description: "Fast and high-quality default Claude Code model"},
+			{ID: "opus", Label: "Claude Opus", Badge: "Deep", Description: "Best reasoning and writing quality"},
+			{ID: "haiku", Label: "Claude Haiku", Badge: "Fast", Description: "Fastest lightweight Claude model"},
+		}
+	case "codex":
+		return []LocalAgentModel{
+			{ID: "gpt-5.4", Label: "GPT-5.4", Badge: "Balanced", Description: "General-purpose OpenAI model"},
+			{ID: "gpt-5.3-codex", Label: "GPT-5.3 Codex", Badge: "Coding", Description: "Agentic coding specialist"},
+			{ID: "o4-mini", Label: "o4-mini", Badge: "Fast", Description: "Fast reasoning model"},
+		}
+	case "gemini":
+		return []LocalAgentModel{
+			{ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro", Badge: "Pro", Description: "High-accuracy Gemini CLI model"},
+			{ID: "gemini-2.5-flash", Label: "Gemini 2.5 Flash", Badge: "Fast", Description: "Fast low-latency Gemini CLI model"},
+		}
+	case "copilot":
+		return []LocalAgentModel{
+			{ID: "claude-sonnet-4.6", Label: "Claude Sonnet 4.6", Badge: "Balanced", Description: "GitHub Copilot Claude Sonnet"},
+			{ID: "gpt-5.4", Label: "GPT-5.4", Badge: "General", Description: "GitHub Copilot GPT-5.4"},
+			{ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro", Badge: "Pro", Description: "GitHub Copilot Gemini Pro"},
+		}
+	default:
+		return nil
+	}
 }

@@ -60,12 +60,22 @@ import {
   getNewsVideoStyleOption,
   openNewsStylePickerSwal,
 } from "./NewsStylePickerSwal";
-import { showErrorAlert, showSuccessToast } from "../../shared/utils/swal";
+import {
+  openSelectPickerSwal,
+  showErrorAlert,
+  showSuccessToast,
+  studioSwal,
+  type SelectPickerOption,
+} from "../../shared/utils/swal";
 import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
 } from "../gemini-auth/api";
-import { scanLocalAgents } from "../settings/api";
+import {
+  listLocalAgentModels,
+  scanLocalAgents,
+  type LocalAgentModelItem,
+} from "../settings/api";
 import {
   getVoiceCatalog,
   voicePreviewUrl,
@@ -209,6 +219,8 @@ export const AutomationPage: React.FC = () => {
   const [geminiStatus, setGeminiStatus] = useState<GeminiAuthStatus | null>(null);
   const [localAgents, setLocalAgents] = useState<LocalAgentOption[]>([]);
   const [defaultLocalAgent, setDefaultLocalAgent] = useState<string>("");
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelCache, setModelCache] = useState<Record<string, LocalAgentModelItem[]>>({});
   const [testingNews, setTestingNews] = useState(false);
   const [loadingDevNews, setLoadingDevNews] = useState(false);
   const [postingNewsText, setPostingNewsText] = useState(false);
@@ -562,6 +574,7 @@ export const AutomationPage: React.FC = () => {
           topics: config.newsResearchTopics || "Software engineering, AI, cybersecurity & dev hardware",
           aiEngine: activeEngine,
           localAiAgent: config.localAiAgent || "auto",
+          localAiModel: config.localAiModel || "",
           useGeminiWeb: activeEngine !== "local_agent",
         });
         textToPost = gen.postText;
@@ -631,6 +644,7 @@ export const AutomationPage: React.FC = () => {
         topics: query,
         aiEngine: activeEngine,
         localAiAgent: config.localAiAgent || "auto",
+        localAiModel: config.localAiModel || "",
         useGeminiWeb: activeEngine !== "local_agent",
       });
       setNewsDraftText(res.postText);
@@ -747,6 +761,189 @@ export const AutomationPage: React.FC = () => {
     } finally {
       setStoppingEmergency(false);
     }
+  };
+
+  const activeLocalAgentLabel = useMemo(() => {
+    const current = config?.localAiAgent || "auto";
+    if (current === "auto") {
+      if (defaultLocalAgent) {
+        return `${t("auto.aiLocalAgentDefault")} · ${defaultLocalAgent}`;
+      }
+      return t("auto.aiLocalAgentDefault");
+    }
+    const matched = localAgents.find((a) => a.id === current);
+    if (matched) {
+      return matched.label;
+    }
+    return current;
+  }, [config?.localAiAgent, defaultLocalAgent, localAgents, t]);
+
+  const handlePickLocalAgent = async () => {
+    if (!config) return;
+    const isKm = lang === "km";
+    const defaultLabel = defaultLocalAgent
+      ? `${t("auto.aiLocalAgentDefault")} · ${defaultLocalAgent}`
+      : t("auto.aiLocalAgentDefault");
+
+    const options: SelectPickerOption[] = [
+      {
+        value: "auto",
+        code: "AUTO",
+        label: defaultLabel,
+        description: isKm
+          ? "ប្រើ Local AI Agent លំនាំដើមពី Settings ឬរើស Agent ដែលបានដំឡើងដោយស្វ័យប្រវត្តិ។"
+          : "Uses your default Local AI Agent from Settings or the first installed agent automatically.",
+        badge: isKm ? "ណែនាំ" : "Recommended",
+      },
+    ];
+
+    for (const agent of localAgents) {
+      let badge = "Text";
+      if (agent.supportsVideo) {
+        badge = isKm ? "វីដេអូ + អត្ថបទ" : "Video + Text";
+      } else if (isKm) {
+        badge = "អត្ថបទ";
+      }
+      options.push({
+        value: agent.id,
+        code: agent.id.toUpperCase(),
+        label: agent.label,
+        description: agent.description || agent.path || undefined,
+        badge,
+      });
+    }
+
+    const picked = await openSelectPickerSwal({
+      title: isKm ? "ជ្រើសរើស Local AI Agent" : "Choose Local AI Agent",
+      subtitle: isKm
+        ? "រើស Agent លើកុំព្យូទ័រសម្រាប់ដំណើរការការងារ Autopilot ទាំងអស់។"
+        : "Pick which local AI agent on this computer powers your Autopilot jobs.",
+      currentValue: config.localAiAgent || "auto",
+      options,
+      lang,
+    });
+    if (picked !== null) {
+      const changed = picked !== (config.localAiAgent || "auto");
+      setConfig({
+        ...config,
+        localAiAgent: picked,
+        localAiModel: changed ? "" : config.localAiModel || "",
+      });
+    }
+  };
+
+  const activeLocalModelLabel = useMemo(() => {
+    const current = (config?.localAiModel || "").trim();
+    if (!current) {
+      return t("auto.aiLocalModelDefault");
+    }
+    const agentKey = config?.localAiAgent || "auto";
+    const cached = modelCache[agentKey] ?? [];
+    const matched = cached.find((m) => m.id === current);
+    if (matched) {
+      return matched.label;
+    }
+    return current;
+  }, [config?.localAiModel, config?.localAiAgent, modelCache, t]);
+
+  const handlePickLocalModel = async () => {
+    if (!config || loadingModels) return;
+    const isKm = lang === "km";
+    const agentKey = config.localAiAgent || "auto";
+    let models = modelCache[agentKey];
+    let resolvedAgentLabel = activeLocalAgentLabel;
+
+    if (!models) {
+      setLoadingModels(true);
+      try {
+        const res = await listLocalAgentModels(agentKey);
+        models = res.models ?? [];
+        if (res.agentLabel) {
+          resolvedAgentLabel = res.agentLabel;
+        }
+        setModelCache((prev) => ({ ...prev, [agentKey]: models ?? [] }));
+      } catch {
+        models = [];
+      } finally {
+        setLoadingModels(false);
+      }
+    }
+
+    const currentModel = (config.localAiModel || "").trim();
+    const options: SelectPickerOption[] = [
+      {
+        value: "",
+        code: "AUTO",
+        label: t("auto.aiLocalModelDefault"),
+        description: isKm
+          ? "ប្រើម៉ូដែលលំនាំដើមរបស់ Agent ដោយស្វ័យប្រវត្តិ។"
+          : "Let the selected Local AI Agent choose its default model automatically.",
+        badge: isKm ? "ណែនាំ" : "Recommended",
+      },
+    ];
+
+    for (const item of models) {
+      options.push({
+        value: item.id,
+        label: item.label || item.id,
+        description: item.description || item.id,
+        badge: item.badge,
+      });
+    }
+
+    if (currentModel && !models.some((m) => m.id === currentModel)) {
+      options.push({
+        value: currentModel,
+        code: "CUSTOM",
+        label: currentModel,
+        description: isKm ? "ម៉ូដែលផ្ទាល់ខ្លួនដែលកំពុងប្រើ" : "Current custom model",
+      });
+    }
+
+    options.push({
+      value: "__custom__",
+      code: "EDIT",
+      label: isKm ? "បញ្ចូលឈ្មោះម៉ូដែលផ្ទាល់ខ្លួន..." : "Enter custom model ID...",
+      description: isKm
+        ? "វាយឈ្មោះម៉ូដែលផ្ទាល់ (ឧ. sonnet, gpt-5.4, qwen3:14b)"
+        : "Type any exact model ID supported by your agent (e.g. sonnet, gpt-5.4, qwen3:14b).",
+    });
+
+    const picked = await openSelectPickerSwal({
+      title: isKm ? "ជ្រើសរើសម៉ូដែល AI" : "Choose AI Model",
+      subtitle: isKm
+        ? `ជ្រើសរើសម៉ូដែលសម្រាប់ ${resolvedAgentLabel}`
+        : `Pick a model for ${resolvedAgentLabel}`,
+      currentValue: currentModel,
+      options,
+      lang,
+      width: "560px",
+    });
+    if (picked === null) return;
+
+    if (picked === "__custom__") {
+      const customResult = await studioSwal.fire({
+        title: isKm ? "បញ្ចូលឈ្មោះម៉ូដែល" : "Enter Model ID",
+        input: "text",
+        inputValue: currentModel,
+        inputPlaceholder: "e.g. sonnet, gpt-5.4, gemini-4-neon-high",
+        showCancelButton: true,
+        confirmButtonText: isKm ? "ប្រើម៉ូដែលនេះ" : "Use Model",
+        cancelButtonText: isKm ? "បោះបង់" : "Cancel",
+      });
+      if (customResult.isConfirmed) {
+        setConfig({
+          ...config,
+          localAiModel: String(customResult.value ?? "").trim(),
+        });
+      }
+      return;
+    }
+
+    setConfig({
+      ...config,
+      localAiModel: picked,
+    });
   };
 
   const filteredRuns = useMemo(() => {
@@ -927,35 +1124,38 @@ export const AutomationPage: React.FC = () => {
               </div>
 
               {(config.aiEngine || "auto") !== "gemini_web" && (
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="autopilot-local-agent"
-                    className="text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe"
-                  >
-                    {t("auto.aiLocalAgentLabel")}:
-                  </label>
-                  <select
-                    id="autopilot-local-agent"
-                    value={config.localAiAgent || "auto"}
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        localAiAgent: e.target.value,
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
-                  >
-                    <option value="auto">
-                      {defaultLocalAgent
-                        ? `${t("auto.aiLocalAgentDefault")} · ${defaultLocalAgent}`
-                        : t("auto.aiLocalAgentDefault")}
-                    </option>
-                    {localAgents.map((agent) => (
-                      <option key={agent.id} value={agent.id}>
-                        {agent.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
+                      {t("auto.aiLocalAgentLabel")}:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handlePickLocalAgent()}
+                      className="h-8 inline-flex items-center gap-2 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] khmer-safe"
+                    >
+                      <span>{activeLocalAgentLabel}</span>
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--studio-muted)] shrink-0" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe">
+                      {t("auto.aiLocalModelLabel")}:
+                    </span>
+                    <button
+                      type="button"
+                      disabled={loadingModels}
+                      onClick={() => void handlePickLocalModel()}
+                      className="h-8 inline-flex items-center gap-2 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] disabled:opacity-60 text-xs font-medium text-[var(--studio-ink)] khmer-safe"
+                    >
+                      {loadingModels && (
+                        <Loader2 className="h-3 w-3 animate-spin text-[var(--studio-primary)] shrink-0" />
+                      )}
+                      <span className="max-w-[220px] truncate">{activeLocalModelLabel}</span>
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--studio-muted)] shrink-0" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
