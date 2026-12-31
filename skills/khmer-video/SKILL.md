@@ -95,7 +95,7 @@ Keep context lean by loading only the reference modules needed for the current t
 - **Primary Default (`gemini-3.8-flash-tts` / Built-in Gemini Speech):** `language_code: "km-KH"`, voice **`Charon`** (`1.0×` continuous take for `45s–4m`; split `5–120m+` at chapter boundaries only). Apply the Phnom Penh style direction in [khmer-voice-and-script.md](references/khmer-voice-and-script.md).
 - **Voice Pacing & Code-Switching Gate:** Keep delivery calm and unhurried (`1.0×`, never `> 1.05×` on code-switched scripts), use one clear tone without stacking multiple comedic stage directions on the same line, insert a brief comma/micro-pause before English commands or tool names (`GitHub`, `Docker`, `API`, `KHQR`), and apply active `memory.json` pronunciation fixes (`autoApply: true`).
 - **STRICT GUARDRAIL:** NEVER use `gemini-2.5-flash-preview-tts` (foreign tonal accent drift) and NEVER silently fall back to `edge-tts` on rate limits — wait and retry with backoff. Stage at `48 kHz` mono PCM WAV (`assets/audio/voice.wav`).
-- **Opt-In Alternatives Only:** ElevenLabs v4 (`km`), Azure/`edge-tts`, or user's own `.wav`/`.mp3` recording only when explicitly requested.
+- **Opt-In Alternatives Only:** Free Google AI Studio TTS copy-paste flow (output `assets/script_table.md` + clean `assets/script.txt` alongside a 3-panel style preview `assets/preview_3panel.png`, let user generate/upload `.wav` in Google AI Studio `Gemini Flash TTS`), ElevenLabs v4 (`km`), Azure/`edge-tts`, or user's own `.wav`/`.mp3` recording when requested.
 
 ### Step 3 — 100% Audio-Verified Alignment & Mix
 - Never run `silenceremove` on voiceover. Level voice to `-16 LUFS` (`<= -1.5 dBTP`).
@@ -123,7 +123,7 @@ Keep context lean by loading only the reference modules needed for the current t
    ```sh
    python3 "$SKILL/scripts/qa_video.py" --video output/video.mp4 --audio assets/audio/voice.wav --timings timings.json --srt output/captions.srt
    ```
-2. **Visual & Cut-Boundary Inspection:** Inspect scene peak frames + `output/thumbnail.png`, and generate cut-boundary filmstrip + waveform strips via:
+2. **Visual & Cut-Boundary Inspection:** Inspect 3-panel style preview (`assets/preview_3panel.png` before full render on 2D-in-3D/3D shorts), a 4×4 full-video contact sheet (`tmp_contact_sheet.jpg` via `--contact-sheet` or FFmpeg `tile=4x4`), `output/thumbnail.png`, and cut-boundary filmstrip + waveform strips via:
    ```sh
    python3 "$SKILL/scripts/timeline_view.py" --video output/video.mp4 --timings timings.json --out tmp_cuts.png
    ```

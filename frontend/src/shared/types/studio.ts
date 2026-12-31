@@ -359,20 +359,47 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     accentColor: "#0F766E",
     name: "Khmer 2.5D Tales",
     khmerLabel: "ភូមិសប្បាយ 2.5D (រឿងខ្លីខ្មែរ)",
-    engine: "2D Card-in-3D World (Mac)",
+    engine: "Blender MCP / 3D Kit ($0)",
     summary:
-      "Original 2D Khmer characters (Po Sok & A Mao) inside painted 3D Cambodian village & night-market worlds with golden-hour lighting.",
+      "Original 2D Khmer characters (Po Sok & A Mao) inside 3D Cambodian village & night-market worlds with twilight/golden-hour lighting, 3-panel style preview, and 4×4 QA.",
     khmerSummary:
-      "តួអង្គ 2D ងាយចាំ (ពូសុខ, អាម៉ៅ) ដើរនិយាយក្នុងពិភព 3D ជនបទខ្មែរ (ផ្លូវដីក្រហម ដើមត្នោត ផ្ទះខ្មែរ ស្រះឈូក រទេះគោ ឬផ្សាររាត្រី) ពន្លឺថ្ងៃលិច Golden Hour និងផ្លាក «ភូមិសប្បាយ» ពណ៌បៃតងគែមមាស ($0 Local)។",
+      "តួអង្គ 2D ងាយចាំ (ពូសុខ, អាម៉ៅ) ដើរនិយាយក្នុងពិភព 3D ជនបទខ្មែរ (ផ្លូវដីក្រហម ដើមត្នោត ផ្ទះខ្មែរភ្លើងបង្អួចពណ៌លឿង ស្រះឈូក រទេះគោ ឬផ្សាររាត្រី) មាន 3-Panel Preview + 4×4 Contact-Sheet QA ($0 Local)។",
     bestFor: "Original Khmer village comedy, short tales, daily life skits",
     khmerBestFor: "រឿងកំប្លែងជនបទខ្មែរ, ភូមិសប្បាយ, ឈុតជីវិតប្រចាំថ្ងៃ និងរឿងអប់រំខ្លីៗ",
     visualPreviewHint:
-      "ផ្លូវដីក្រហម + ដើមត្នោត + ផ្ទះខ្មែរ · ពន្លឺ Golden Hour · ផ្លាក «ភូមិសប្បាយ» គែមមាស",
+      "ផ្លូវដីក្រហម + ផ្ទះខ្មែរភ្លើងលឿង + ដើមត្នោត · 3-Panel Preview · 4×4 QA",
     speedHint: "Local 3D ($0)",
     exampleTopics: [
       "ពូសុខទិញទូរស័ព្ទថ្មីឱ្យប្រពន្ធ... តែចុងក្រោយអ្នកភ័យគឺពូសុខខ្លួនឯង",
       "ភូមិសប្បាយ៖ អាម៉ៅជិះរ៉ឺម៉ក់ទៅផ្សាររាត្រី ទើបនឹកឃើញភ្លេចកាបូបលុយនៅផ្ទះ",
       "អាម៉ៅអួតថាស្គាល់ផ្លូវច្បាស់ តែនាំពូសុខវង្វេងដល់វាលស្រែ",
+    ],
+    exampleProjectSlugs: [],
+  },
+  {
+    id: "cartoon-3d-world",
+    number: 10,
+    code: "R10",
+    category: "reels",
+    defaultFormat: "9:16",
+    defaultDuration: "45-60s",
+    accentColor: "#F59E0B",
+    name: "3D Animated Shorts Kit (2D-in-3D)",
+    khmerLabel: "គំនូរជីវចល 3D Shorts Kit (2D ក្នុងពិភព 3D)",
+    engine: "Three.js + Remotion / Blender ($0)",
+    summary:
+      "Outlined 2D cartoon characters inside a low-poly 3D twilight-to-dawn world with chunky 3D props, comic popups (Zzz/clock), 3-panel preview + script table, free TTS, and 4×4 QA.",
+    khmerSummary:
+      "តួអង្គគំនូរ 2D មានគែមខ្មៅច្បាស់ដើរក្នុងពិភព 3D (ផ្ទះឈើភ្លើងបង្អួចលឿង ព្រះច័ន្ទពេញវង់ របងឈើ និង Prop 3D ដូចមាន់រងាវ/នាឡិកា/Zzz) មាន 3-Panel Preview + តារាង Script ជូនមុន Render និង 4×4 QA ($0 Free)។",
+    bestFor: "Viral Khmer comedy shorts, funny neighborhood stories, folktale twists",
+    khmerBestFor: "រឿងកំប្លែងខ្លីៗ Viral, រឿងអ្នកជិតខាង, រឿងមាន់រងាវម៉ោង ៣ ទៀបភ្លឺ និងរឿងអប់រំកំប្លែង",
+    visualPreviewHint:
+      "តួអង្គ 2D គែមខ្មៅ + ពិភព 3D ពេលយប់/ព្រលឹម · Prop 3D + Zzz/Clock · 3-Panel Preview + 4×4 QA",
+    speedHint: "Free 3D Kit ($0)",
+    exampleTopics: [
+      "បុរសម្នាក់ភ្ញាក់មុនមាន់ ដើម្បីទៅដាស់មាន់អ្នកជិតខាងវិញម៉ោង ៣ ទៀបភ្លឺ",
+      "សុំខ្ចីឆ្នាំងសាកអ្នកជិតខាង តែចុងក្រោយភ្លេចផ្ដល់វិញពេញមួយខែ",
+      "រៀនកូដដល់ម៉ោង ២ យប់ តែកុំព្យូទ័រ Update Windows ដោយខ្លួនឯង",
     ],
     exampleProjectSlugs: [],
   },

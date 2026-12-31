@@ -42,9 +42,10 @@ When running inside **Antigravity** (or Gemini macOS client) with Blender MCP co
      - Deep indigo night sky (`#11182E`), reflective riverside water, wooden market stalls with warm emissive bulbs, and overhead catenary glowing lantern strings (`Emission` strength `4–8`).
    - **Toon / Anime / Sitcom Preset (`R1`, `R2`, `R6`, `R8`, `Y1`, `Y2`, `Y8`, `Y9`, `Y11`):**
      - Use `ShaderNodeShaderToRGB` → `ShaderNodeValToRGB` (`CONSTANT` interpolation) for crisp 2-tone/3-tone cel shading, Freestyle or Grease Pencil Line Art modifier for ink outlines, and high-contrast rim lights.
-3. **Mandatory Viewport Snapshot QA Before Rendering:**
-   - Call `get_viewport_screenshot` / `blender_viewport_snapshot` on key beats (e.g., Hero Hook frame, Mid-scene frame, Twist frame) and inspect visually before committing to a full animation render.
-   - Check framing inside safe zones (`9:16` `y: 1320–1480` reserved for Khmer captions; top-left reserved for the deep-teal & gold `ភូមិសប្បាយ` badge on `R9`) so no character faces or key props are covered.
+3. **Mandatory 3-Panel Style Preview & Filmstrip Contact Sheet QA:**
+   - **Before Full Render:** Call `get_viewport_screenshot` / `blender_viewport_snapshot` on 3 key beats (Character Close-Up, Hero 3D Prop, Wide Set) and present alongside `assets/script_table.md` + clean copy-paste TTS script (`assets/script.txt`, ready for built-in Gemini Speech or free Google AI Studio TTS upload) so the user can approve the look and voice before full rendering.
+   - Check framing inside safe zones (`9:16` `y: 1320–1480` reserved for bold white black-outlined Khmer captions; top-left reserved for the deep-teal & gold `ភូមិសប្បាយ` badge on `R9`) so no character faces or key props are covered.
+   - **After Render:** Generate a 4×4 (16-frame) filmstrip contact sheet (`tmp_contact_sheet.jpg`) via FFmpeg `tile=4x4` and inspect every beat visually before final delivery (delete `tmp_contact_sheet.jpg` after QA).
 4. **Lock to `timings.json` & Batch Render:**
    - Set `scene.frame_start = 0` and `scene.frame_end = timings["totalFrames"] - 1`.
    - Drive camera push-ins, character hops/gestures, and focus highlights directly from `timings.json` clause/animation timestamps ("Say A → Animate A").

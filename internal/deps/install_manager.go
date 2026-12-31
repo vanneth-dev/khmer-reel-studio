@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+type installProgressKey struct{}
+
+// InstallProgressFunc receives live progress updates during a single dependency install.
+// subPct is 0..100 within the current dependency (negative means leave percent unchanged).
+type InstallProgressFunc func(stage, line string, subPct int)
+
+func withInstallProgress(ctx context.Context, fn InstallProgressFunc) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, installProgressKey{}, fn)
+}
+
+func reportInstallProgress(ctx context.Context, stage, line string, subPct int) {
+	if ctx == nil {
+		return
+	}
+	if fn, ok := ctx.Value(installProgressKey{}).(InstallProgressFunc); ok && fn != nil {
+		fn(stage, line, subPct)
+	}
+}
+
 // InstallJobSnapshot represents the live state of a background smart installation.
 type InstallJobSnapshot struct {
 	ID             string             `json:"id"`
@@ -14,7 +36,10 @@ type InstallJobSnapshot struct {
 	Mode           string             `json:"mode,omitempty"`
 	CurrentDepID   string             `json:"currentDepId,omitempty"`
 	CurrentDepName string             `json:"currentDepName,omitempty"`
+	Stage          string             `json:"stage,omitempty"`
 	Detail         string             `json:"detail,omitempty"`
+	Logs           []string           `json:"logs,omitempty"`
+	ElapsedSec     int                `json:"elapsedSec"`
 	StepIndex      int                `json:"stepIndex"`
 	TotalSteps     int                `json:"totalSteps"`
 	Percent        int                `json:"percent"`
@@ -27,10 +52,11 @@ type InstallJobSnapshot struct {
 // InstallManager runs dependency installations asynchronously in the background
 // so HTTP requests return immediately and never hit client/proxy timeouts.
 type InstallManager struct {
-	mu      sync.Mutex
-	job     InstallJobSnapshot
-	cancel  context.CancelFunc
-	running bool
+	mu        sync.Mutex
+	job       InstallJobSnapshot
+	startedAt time.Time
+	cancel    context.CancelFunc
+	running   bool
 }
 
 // NewInstallManager creates a new smart background installer manager.
@@ -45,8 +71,14 @@ func (m *InstallManager) Status() InstallJobSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	snap := m.job
+	if m.running && !m.startedAt.IsZero() {
+		snap.ElapsedSec = int(time.Since(m.startedAt).Seconds())
+	}
 	if len(m.job.Results) > 0 {
 		snap.Results = append([]InstallDepResult(nil), m.job.Results...)
+	}
+	if len(m.job.Logs) > 0 {
+		snap.Logs = append([]string(nil), m.job.Logs...)
 	}
 	return snap
 }
@@ -129,23 +161,29 @@ func (m *InstallManager) Start(studioRoot, browserPath string, ids []string, inc
 		return snap
 	}
 
+	now := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	m.cancel = cancel
 	m.running = true
+	m.startedAt = now
 	m.job = InstallJobSnapshot{
-		ID:             fmt.Sprintf("inst-%d", time.Now().UnixMilli()),
+		ID:             fmt.Sprintf("inst-%d", now.UnixMilli()),
 		Status:         "running",
 		Mode:           mode,
 		CurrentDepID:   queue[0].ID,
 		CurrentDepName: queue[0].Name,
+		Stage:          "preparing",
 		Detail:         fmt.Sprintf("Preparing to install %s...", queue[0].Name),
+		Logs:           []string{fmt.Sprintf("Preparing to install %s...", queue[0].Name)},
+		ElapsedSec:     0,
 		StepIndex:      1,
 		TotalSteps:     len(queue),
 		Percent:        5,
 		Results:        make([]InstallDepResult, 0, len(queue)),
-		StartedAt:      time.Now().Format(time.RFC3339),
+		StartedAt:      now.Format(time.RFC3339),
 	}
 	snap := m.job
+	snap.Logs = append([]string(nil), m.job.Logs...)
 	m.mu.Unlock()
 
 	go m.runQueue(ctx, studioRoot, queue)
@@ -178,20 +216,50 @@ func (m *InstallManager) runQueue(ctx context.Context, studioRoot string, queue 
 			return
 		}
 
-		pct := int(float64(i) / float64(total) * 100)
-		if pct < 8 {
-			pct = 8
+		stepStartPct := int(float64(i) / float64(total) * 100)
+		stepEndPct := int(float64(i+1) / float64(total) * 100)
+		if stepStartPct < 8 {
+			stepStartPct = 8
+		}
+		if stepEndPct <= stepStartPct {
+			stepEndPct = 98
 		}
 		m.mu.Lock()
 		m.job.CurrentDepID = dep.ID
 		m.job.CurrentDepName = dep.Name
+		m.job.Stage = "downloading"
 		m.job.StepIndex = i + 1
 		m.job.TotalSteps = total
-		m.job.Percent = pct
+		m.job.Percent = stepStartPct
 		m.job.Detail = fmt.Sprintf("Installing %s (%d/%d)...", dep.Name, i+1, total)
+		m.appendLogLocked(m.job.Detail)
 		m.mu.Unlock()
 
-		res, err := InstallSkillDependency(ctx, studioRoot, dep.ID)
+		stepCtx := withInstallProgress(ctx, func(stage, line string, subPct int) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.job.Status != "running" {
+				return
+			}
+			if stage != "" {
+				m.job.Stage = stage
+			}
+			if line != "" {
+				m.appendLogLocked(line)
+			}
+			if subPct >= 0 {
+				if subPct > 98 {
+					subPct = 98
+				}
+				span := stepEndPct - stepStartPct
+				mapped := stepStartPct + (span*subPct)/100
+				if mapped > m.job.Percent && mapped < 100 {
+					m.job.Percent = mapped
+				}
+			}
+		})
+
+		res, err := InstallSkillDependency(stepCtx, studioRoot, dep.ID)
 
 		// Smart verification: on Windows winget sometimes exits non-zero even after installing.
 		if err != nil && verifyDepReadyAfterAttempt(studioRoot, dep.ID) {
@@ -204,10 +272,12 @@ func (m *InstallManager) runQueue(ctx context.Context, studioRoot string, queue 
 		// Smart 1-time retry on transient failure (if not cancelled).
 		if err != nil && ctx.Err() == nil {
 			m.mu.Lock()
+			m.job.Stage = "retrying"
 			m.job.Detail = fmt.Sprintf("Retrying %s (%d/%d)...", dep.Name, i+1, total)
+			m.appendLogLocked(m.job.Detail)
 			m.mu.Unlock()
 			time.Sleep(2 * time.Second)
-			res, err = InstallSkillDependency(ctx, studioRoot, dep.ID)
+			res, err = InstallSkillDependency(stepCtx, studioRoot, dep.ID)
 			if err != nil && verifyDepReadyAfterAttempt(studioRoot, dep.ID) {
 				res.OK = true
 				res.Error = ""
@@ -222,6 +292,9 @@ func (m *InstallManager) runQueue(ctx context.Context, studioRoot string, queue 
 
 		m.mu.Lock()
 		m.job.Results = append(m.job.Results, res)
+		if res.Message != "" {
+			m.appendLogLocked(res.Message)
+		}
 		m.job.Percent = int(float64(i+1) / float64(total) * 100)
 		m.mu.Unlock()
 	}
@@ -230,7 +303,11 @@ func (m *InstallManager) runQueue(ctx context.Context, studioRoot string, queue 
 	if m.job.Status == "running" {
 		m.job.CurrentDepID = ""
 		m.job.CurrentDepName = ""
+		m.job.Stage = ""
 		m.job.Percent = 100
+		if !m.startedAt.IsZero() {
+			m.job.ElapsedSec = int(time.Since(m.startedAt).Seconds())
+		}
 		m.job.FinishedAt = time.Now().Format(time.RFC3339)
 		if len(failed) > 0 {
 			m.job.Status = "error"
@@ -242,6 +319,20 @@ func (m *InstallManager) runQueue(ctx context.Context, studioRoot string, queue 
 		}
 	}
 	m.mu.Unlock()
+}
+
+func (m *InstallManager) appendLogLocked(line string) {
+	if line == "" {
+		return
+	}
+	const maxLogs = 25
+	if n := len(m.job.Logs); n > 0 && m.job.Logs[n-1] == line {
+		return
+	}
+	m.job.Logs = append(m.job.Logs, line)
+	if len(m.job.Logs) > maxLogs {
+		m.job.Logs = m.job.Logs[len(m.job.Logs)-maxLogs:]
+	}
 }
 
 func verifyDepReadyAfterAttempt(studioRoot, id string) bool {

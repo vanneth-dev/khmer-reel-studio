@@ -1,6 +1,8 @@
 package deps
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -746,6 +749,139 @@ func findBrew() string {
 	return ""
 }
 
+var (
+	ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+	pctTokenRe   = regexp.MustCompile(`(\d{1,3})%`)
+	mbRatioRe    = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(MB|GB|KB)\s*/\s*(\d+(?:\.\d+)?)\s*(MB|GB|KB)`)
+)
+
+func cleanInstallLine(raw string) string {
+	s := ansiEscapeRe.ReplaceAllString(raw, "")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	// Skip spinner-only or bar-only lines (e.g. "-", "\", "|", "/", "████")
+	hasAlnum := false
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			hasAlnum = true
+			break
+		}
+	}
+	if !hasAlnum {
+		return ""
+	}
+	if len(s) > 160 {
+		s = s[:160] + "..."
+	}
+	return s
+}
+
+func parseInstallProgress(line string) (stage string, subPct int) {
+	lower := strings.ToLower(line)
+	subPct = -1
+
+	if m := mbRatioRe.FindStringSubmatch(line); len(m) == 5 {
+		cur, err1 := strconv.ParseFloat(m[1], 64)
+		tot, err2 := strconv.ParseFloat(m[3], 64)
+		unitScale := func(u string) float64 {
+			switch strings.ToUpper(u) {
+			case "GB":
+				return 1024
+			case "KB":
+				return 1.0 / 1024.0
+			default:
+				return 1
+			}
+		}
+		if err1 == nil && err2 == nil && tot > 0 {
+			ratio := (cur * unitScale(m[2])) / (tot * unitScale(m[4]))
+			if ratio >= 0 && ratio <= 1 {
+				return "downloading", 20 + int(ratio*50)
+			}
+		}
+	}
+
+	if m := pctTokenRe.FindStringSubmatch(line); len(m) == 2 {
+		if v, err := strconv.Atoi(m[1]); err == nil && v >= 0 && v <= 100 {
+			return "downloading", 20 + (v*50)/100
+		}
+	}
+
+	switch {
+	case strings.Contains(lower, "successfully installed") || strings.Contains(lower, "already installed"):
+		return "verifying", 96
+	case strings.Contains(lower, "starting package install") || strings.Contains(lower, "installing") || strings.Contains(lower, "unpacking") || strings.Contains(lower, "pouring"):
+		return "installing", 82
+	case strings.Contains(lower, "verified installer") || strings.Contains(lower, "verifying") || strings.Contains(lower, "checksum"):
+		return "verifying", 74
+	case strings.Contains(lower, "downloading") || strings.Contains(lower, "fetching") || strings.Contains(lower, "http"):
+		return "downloading", 30
+	case strings.Contains(lower, "found "):
+		return "downloading", 15
+	}
+	return "", -1
+}
+
+func runStreamingCommand(ctx context.Context, cmd *exec.Cmd) (string, error) {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		out, runErr := cmd.CombinedOutput()
+		return string(out), runErr
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		out, runErr := cmd.CombinedOutput()
+		return string(out), runErr
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+
+	var buf bytes.Buffer
+	var bufMu sync.Mutex
+	splitLines := func(data []byte, atEOF bool) (advance int, token []byte, err error) {
+		if atEOF && len(data) == 0 {
+			return 0, nil, nil
+		}
+		if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+			return i + 1, data[:i], nil
+		}
+		if atEOF {
+			return len(data), data, nil
+		}
+		return 0, nil, nil
+	}
+
+	readPipe := func(r io.Reader) {
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 0, 16*1024), 256*1024)
+		sc.Split(splitLines)
+		for sc.Scan() {
+			raw := sc.Text()
+			cleaned := cleanInstallLine(raw)
+			if cleaned == "" {
+				continue
+			}
+			bufMu.Lock()
+			buf.WriteString(cleaned)
+			buf.WriteByte('\n')
+			bufMu.Unlock()
+			stage, subPct := parseInstallProgress(cleaned)
+			reportInstallProgress(ctx, stage, cleaned, subPct)
+		}
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); readPipe(stdout) }()
+	go func() { defer wg.Done(); readPipe(stderr) }()
+	wg.Wait()
+	waitErr := cmd.Wait()
+	return buf.String(), waitErr
+}
+
 func installViaPackageManager(ctx context.Context, wingetID, brewPkg, linuxPkg string) error {
 	switch runtime.GOOS {
 	case "windows":
@@ -753,6 +889,7 @@ func installViaPackageManager(ctx context.Context, wingetID, brewPkg, linuxPkg s
 		if wg == "" {
 			return errors.New("Windows Package Manager (winget) is not available on this PC")
 		}
+		reportInstallProgress(ctx, "downloading", fmt.Sprintf("Running winget install %s...", wingetID), 12)
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, wg,
 			"install", "-e", "--id", wingetID,
 			"--accept-package-agreements", "--accept-source-agreements",
@@ -760,13 +897,13 @@ func installViaPackageManager(ctx context.Context, wingetID, brewPkg, linuxPkg s
 			"--silent",
 		))
 		cmd.Stdin = strings.NewReader("")
-		out, err := cmd.CombinedOutput()
+		out, err := runStreamingCommand(ctx, cmd)
 		if err != nil {
-			lower := strings.ToLower(string(out))
+			lower := strings.ToLower(out)
 			if strings.Contains(lower, "already installed") || strings.Contains(lower, "no available upgrade") {
 				return nil
 			}
-			return fmt.Errorf("winget install %s failed: %s", wingetID, truncateOutput(string(out)))
+			return fmt.Errorf("winget install %s failed: %s", wingetID, truncateOutput(out))
 		}
 		return nil
 
@@ -781,19 +918,21 @@ func installViaPackageManager(ctx context.Context, wingetID, brewPkg, linuxPkg s
 		} else {
 			args = []string{"install", brewPkg}
 		}
+		reportInstallProgress(ctx, "downloading", fmt.Sprintf("Running brew %s...", strings.Join(args, " ")), 12)
 		cmd := exec.CommandContext(ctx, brew, args...)
-		out, err := cmd.CombinedOutput()
+		out, err := runStreamingCommand(ctx, cmd)
 		if err != nil {
-			return fmt.Errorf("brew %s failed: %s", strings.Join(args, " "), truncateOutput(string(out)))
+			return fmt.Errorf("brew %s failed: %s", strings.Join(args, " "), truncateOutput(out))
 		}
 		return nil
 
 	default:
 		if apt, err := exec.LookPath("apt-get"); err == nil {
+			reportInstallProgress(ctx, "downloading", fmt.Sprintf("Running apt-get install -y %s...", linuxPkg), 12)
 			cmd := exec.CommandContext(ctx, apt, "install", "-y", linuxPkg)
-			out, err := cmd.CombinedOutput()
+			out, err := runStreamingCommand(ctx, cmd)
 			if err != nil {
-				return fmt.Errorf("apt-get install %s failed: %s", linuxPkg, truncateOutput(string(out)))
+				return fmt.Errorf("apt-get install %s failed: %s", linuxPkg, truncateOutput(out))
 			}
 			return nil
 		}

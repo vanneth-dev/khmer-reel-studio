@@ -45,6 +45,7 @@ const STYLE_ICON_MAP: Record<string, LucideIcon> = {
   R7: MonitorSmartphone,
   R8: Repeat,
   R9: Sparkles,
+  R10: Clapperboard,
   Y1: Sunrise,
   Y2: PieChart,
   Y3: PenTool,

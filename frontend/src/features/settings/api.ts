@@ -196,7 +196,10 @@ export interface InstallJobSnapshot {
   mode?: string;
   currentDepId?: string;
   currentDepName?: string;
+  stage?: string;
   detail?: string;
+  logs?: string[];
+  elapsedSec?: number;
   stepIndex: number;
   totalSteps: number;
   percent: number;

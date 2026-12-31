@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   Loader2,
   RefreshCw,
   ShieldCheck,
+  Terminal,
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
@@ -39,9 +42,57 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
   const { lang, t } = useI18n();
   const [activeJob, setActiveJob] = useState<InstallJobSnapshot | null>(null);
   const [starting, setStarting] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorText, setErrorText] = useState("");
   const lastCompletedIdRef = useRef<string>("");
+
+  const formatElapsed = (sec?: number): string => {
+    const s = Math.max(0, Math.floor(sec ?? 0));
+    const mm = String(Math.floor(s / 60)).padStart(2, "0");
+    const ss = String(s % 60).padStart(2, "0");
+    return `${mm}:${ss}`;
+  };
+
+  const getDetailsToggleLabel = (): string => {
+    if (showDetails) {
+      return lang === "km" ? "លាក់លម្អិត" : "Hide details";
+    }
+    return lang === "km" ? "បង្ហាញលម្អិត" : "Show details";
+  };
+
+  const getStageLabel = (stage?: string): string => {
+    if (lang === "km") {
+      switch (stage) {
+        case "preparing":
+          return "កំពុងរៀបចំ";
+        case "downloading":
+          return "កំពុងទាញយក";
+        case "verifying":
+          return "កំពុងផ្ទៀងផ្ទាត់";
+        case "installing":
+          return "កំពុងដំឡើង";
+        case "retrying":
+          return "កំពុងសាកល្បងម្ដងទៀត";
+        default:
+          return "កំពុងដំណើរការ";
+      }
+    }
+    switch (stage) {
+      case "preparing":
+        return "Preparing";
+      case "downloading":
+        return "Downloading";
+      case "verifying":
+        return "Verifying";
+      case "installing":
+        return "Installing";
+      case "retrying":
+        return "Retrying";
+      default:
+        return "Processing";
+    }
+  };
 
   const skillDeps: SkillDependencyStatus[] = settings?.readiness?.skillDeps ?? [];
   const requiredDeps = skillDeps.filter((d) => d.category === "required");
@@ -194,13 +245,21 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
     return (
       <div
         key={dep.id}
-        className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white"
+        className={`flex items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+          isInstallingThis ? "bg-indigo-50/60" : "bg-white"
+        }`}
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <p className="text-[13px] font-medium text-slate-900 khmer-safe truncate">
               {lang === "km" ? dep.nameKm : dep.name}
             </p>
+            {isInstallingThis && (
+              <span className="inline-flex items-center gap-1 rounded-[2px] bg-indigo-100 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700 khmer-safe">
+                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                {getStageLabel(activeJob?.stage)} · {activeJob?.percent ?? 0}%
+              </span>
+            )}
             {dep.ready && dep.version && (
               <span className="text-[11px] font-mono text-slate-400 truncate">
                 {dep.version}
@@ -337,9 +396,9 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
       </div>
 
       {activeJob?.status === "running" && (
-        <div className="rounded-[3px] border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 space-y-1.5">
+        <div className="rounded-[3px] border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2 text-[12px] text-indigo-900 font-medium khmer-safe">
-            <span className="inline-flex items-center gap-2 min-w-0 truncate">
+            <span className="inline-flex items-center gap-2 min-w-0">
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#4F46E5]" />
               <span className="truncate">
                 {activeJob.detail ||
@@ -347,10 +406,13 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
                     ? `កំពុងដំឡើង (${activeJob.stepIndex}/${activeJob.totalSteps})...`
                     : `Installing (${activeJob.stepIndex}/${activeJob.totalSteps})...`)}
               </span>
+              <span className="shrink-0 rounded-[2px] bg-white/90 border border-indigo-200 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-700">
+                {getStageLabel(activeJob.stage)}
+              </span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-[11px] font-mono text-indigo-700">
-                {activeJob.percent}%
+                {activeJob.percent}% · {formatElapsed(activeJob.elapsedSec)}
               </span>
               <button
                 type="button"
@@ -364,12 +426,43 @@ export const SkillRequirementsPanel: React.FC<SkillRequirementsPanelProps> = ({
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-200/70">
             <div
-              className="h-full bg-[#4F46E5] transition-all duration-300"
+              className="h-full bg-[#4F46E5] transition-all duration-300 animate-pulse"
               style={{
                 width: `${Math.max(8, Math.min(100, activeJob.percent))}%`,
               }}
             />
           </div>
+          {activeJob.logs && activeJob.logs.length > 0 && (
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-indigo-800/80">
+              <span className="inline-flex items-center gap-1.5 min-w-0 font-mono truncate">
+                <Terminal className="h-3 w-3 shrink-0 text-indigo-500" />
+                <span className="truncate">
+                  {activeJob.logs[activeJob.logs.length - 1]}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowDetails((prev) => !prev)}
+                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-indigo-700 hover:text-indigo-900 khmer-safe"
+              >
+                <span>{getDetailsToggleLabel()}</span>
+                {showDetails ? (
+                  <ChevronUp className="h-3 w-3" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" />
+                )}
+              </button>
+            </div>
+          )}
+          {showDetails && activeJob.logs && activeJob.logs.length > 0 && (
+            <div className="max-h-32 overflow-y-auto rounded-[2px] border border-indigo-200/80 bg-slate-950 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-200 space-y-0.5">
+              {activeJob.logs.map((line, idx) => (
+                <div key={`${idx}-${line.slice(0, 16)}`} className="break-all">
+                  {line}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

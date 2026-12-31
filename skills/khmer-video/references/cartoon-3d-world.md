@@ -10,19 +10,46 @@ Supports both **tech/office skits** and the original **Khmer 2.5D Tales (`ភូ
 
 ## 1. Project Folder Layout (Matches Your Studio)
 ```text
-studio/projects/<topic-slug>/
+studio/projects/<parent>/<topic-slug>/
 ├── assets/
-│   ├── script.txt
+│   ├── script.txt            ← Clean copy-paste TTS script (zero stage directions)
+│   ├── script_table.md       ← Scene-by-scene table (Scene #, Action, Spoken Khmer)
+│   ├── preview_3panel.png    ← 3-panel style preview (Close-Up | Hero Prop | Wide Set)
 │   ├── audio/voice.wav
 │   └── subtitles/captions.srt
 ├── timings.json
-├── storyboard.json        ← Easy JSON control (world, cast, props, scenes, camera, poses)
+├── storyboard.json           ← Easy JSON control (world, cast, props, scenes, camera, poses)
 └── output/
     ├── video.mp4
     ├── captions.srt
     ├── thumbnail.png
     └── post.txt
 ```
+
+---
+
+## 1.5 Animated Shorts Kit Workflow (Preview-First & 100% Free)
+
+Follow this exact 4-stage loop for viral 2D-character-in-3D-world Khmer story shorts (modeled after `animated-shorts-kit` / `3d-stickman-animation-engine`):
+
+1. **2-Question Quick Start (when topic/audio not given):**
+   - **Q1 (Story):** Offer 3–4 punchy Khmer comedy/folktale/everyday story ideas (or custom idea).
+   - **Q2 (Audio — 100% Free):**
+     - **Auto Built-in Khmer TTS (Recommended):** `Charon` `km-KH` automatically.
+     - **Google AI Studio Free TTS (Manual Upload):** Deliver `script_table.md` + clean copy-paste TTS block so the user pastes into Google AI Studio (`Gemini Flash TTS`), downloads `.wav`, and drops it in before full render.
+     - **Silent / Own Mic Recording.**
+2. **Style Preview + Script Gate (Before Full Render):**
+   - Build `storyboard.json` and render a **3-panel side-by-side preview** (`assets/preview_3panel.png`: Character Close-Up | Hero 3D Prop/Animal | Wide 3D Set) via `render_cartoon3d.py --preview-3panel`.
+   - Write `assets/script_table.md` (Scene #, Visual Action, Spoken Khmer) + `assets/script.txt` (clean copy-paste TTS text with zero stage-direction prefixes).
+   - Show the 3-panel preview + script to the user. If using Google AI Studio Free TTS, wait for the user's `.wav` upload; once audio is locked, align `timings.json` and render full video.
+3. **Visual Style Blueprint (Viral 2D-in-3D Khmer Comedy Look):**
+   - **3D Low-Poly / Stylized Set:** Deep indigo twilight-to-dawn sky + glowing full moon transitioning to warm sunrise, warm terracotta dirt ground, wooden Khmer stilt houses with **warm glowing yellow square windows (`#FFD166`)**, wooden plank fences, wooden stump pedestals, and tall sugar palms.
+   - **2D-Card Characters:** Crisp dark-outlined 2D cartoon characters (round bright head, expressive brows/eyes/mouth, distinct hair/glasses for young vs. elder cast, simple colored tunics + dark pants + articulated walking legs & gesturing arms) that pop cleanly against the 3D set.
+   - **3D Hero Props & Comic Popups:** Chunky colorful stylized 3D focal props (e.g., rooster on wooden stump) + animated comic overlays (`Zzz` sleep particles, red alarm clock popup `3:00 AM`, sweat drops, exclamation/sound-burst rings).
+   - **Clean Outlined Khmer Captions:** Bold white `Kantumruy Pro` text with crisp black outline/stroke centered in the lower third (`y: 1320–1480`, inside `9:16` safe zone) — readable on mobile without heavy boxy backgrounds.
+4. **Full Filmstrip Contact-Sheet Visual QA Gate:**
+   - Render with `--contact-sheet tmp_contact_sheet.jpg` (generates a 4×4 16-frame grid across the entire short).
+   - Visually inspect `tmp_contact_sheet.jpg` via `read_file` to catch lighting flaws, character clipping, framing issues, or broken Khmer captions; fix and re-render before deleting `tmp_contact_sheet.jpg` and delivering `output/video.mp4`.
 
 ---
 
@@ -154,23 +181,25 @@ To give your village shorts crisp comedic pacing:
 > - When local shell tools are available, **run these commands yourself end-to-end** (`render_cartoon3d.py` → `qa_video.py` → inspect frames). NEVER stop after writing `storyboard.json` and ask the user to run the render command in their terminal.
 
 1. **Pre-render Khmer voice + alignment** (Steps 1–3 in `SKILL.md` → `assets/audio/voice.wav` + `timings.json`).
-2. **Fast single-frame preview (`--still` + `--draft`):**
+2. **Fast 3-panel style preview (`--preview-3panel` + `--draft`):**
    ```sh
    python3 "$SKILL/scripts/render_cartoon3d.py" \
      --storyboard storyboard.json \
      --timings timings.json \
-     --still 45 --draft \
-     --out output/preview_f45.png
+     --preview-3panel --draft \
+     --out assets/preview_3panel.png
    ```
-3. **Full `1080×1920` render + audio mux:**
+   *(Or `--still 45 --draft --out assets/preview_f45.png` for a single frame.)*
+3. **Full `1080×1920` render + audio mux + 4×4 QA contact sheet:**
    ```sh
    python3 "$SKILL/scripts/render_cartoon3d.py" \
      --storyboard storyboard.json \
      --timings timings.json \
      --audio assets/audio/voice.wav \
+     --contact-sheet tmp_contact_sheet.jpg \
      --out output/video.mp4
    ```
-   *(Add `--draft` for fast `540×960` test MP4; use `--gl swangle --concurrency 1` if GPU WebGL fails; add `--no-captions` for clean render.)*
+   *(Inspect `tmp_contact_sheet.jpg` visually, then delete it before final handoff. Add `--draft` for fast `540×960` test MP4; use `--gl swangle --concurrency 1` if GPU WebGL fails; add `--no-captions` for clean render.)*
 4. **Mandatory QA gate:**
    ```sh
    python3 "$SKILL/scripts/qa_video.py" \
