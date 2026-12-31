@@ -284,13 +284,6 @@ func (m *Manager) syncAccountChromeProfile(accountID, email, profileDir string) 
 	}
 }
 
-func (m *Manager) disableObscuraCDP(bin string) {
-	m.mu.Lock()
-	m.obscuraCDPDisabled = true
-	m.obscuraDisabledBin = bin
-	m.mu.Unlock()
-}
-
 func saveProfileDirName(profileDir, name string) {
 	name = strings.TrimSpace(name)
 	marker := filepath.Join(profileDir, ".profile-dir")
@@ -644,18 +637,6 @@ func (m *Manager) ensureProfileDir(acc *db.GeminiAuthAccount) string {
 	return dir
 }
 
-func (m *Manager) openHeadlessEngine(ctx context.Context, useObscura bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	return m.openBrowserEngineWithImages(ctx, useObscura, true, false, profileDir, cookiesFile)
-}
-
-func (m *Manager) openBrowserEngine(ctx context.Context, useObscura, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	return m.openBrowserEngineWithImages(ctx, useObscura, headless, false, profileDir, cookiesFile)
-}
-
-func (m *Manager) openBrowserEngineWithImages(ctx context.Context, useObscura, headless, enableImages bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	return m.openBrowserEngineForAccount(ctx, nil, useObscura, headless, enableImages, false, profileDir, cookiesFile)
-}
-
 func verifyLiveChromeTabAuth(ctx context.Context, cdp *cdpClient, accountEmail string) bool {
 	if cdp == nil {
 		return false
@@ -690,7 +671,7 @@ func verifyLiveChromeTabAuth(ctx context.Context, cdp *cdpClient, accountEmail s
 	return false
 }
 
-func (m *Manager) openBrowserEngineForAccount(ctx context.Context, acc *db.GeminiAuthAccount, useObscura, headless, enableImages, skipLiveChrome bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+func (m *Manager) openBrowserEngineForAccount(ctx context.Context, acc *db.GeminiAuthAccount, _ /* useObscura */, headless, enableImages, skipLiveChrome bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
 	accountID := ""
 	accountEmail := ""
 	if acc != nil {
@@ -768,10 +749,6 @@ func (m *Manager) openExistingVerifiedLiveChromeTab(ctx context.Context, acc *db
 	return tab.CDP, "live-chrome-existing", func() {
 		tab.CDP.Close()
 	}, nil
-}
-
-func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
-	return m.openStudioChromeEngineWithImages(ctx, headless, false, profileDir, cookiesFile)
 }
 
 func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless, enableImages bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {

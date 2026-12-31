@@ -468,10 +468,6 @@ func fetchCDPNewTarget(ctx context.Context, port int, targetURL string) *cdpTarg
 	return nil
 }
 
-func waitForPageTarget(ctx context.Context, port int) (*cdpTarget, error) {
-	return waitForPageTargetWithExit(ctx, port, 20*time.Second, nil)
-}
-
 func waitForPageTargetWithExit(ctx context.Context, port int, timeout time.Duration, procDone <-chan error) (*cdpTarget, error) {
 	if timeout <= 0 {
 		timeout = 20 * time.Second

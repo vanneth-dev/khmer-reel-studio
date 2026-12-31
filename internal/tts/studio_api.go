@@ -551,6 +551,26 @@ func resamplePCMTo24k(ctx context.Context, studioRoot string, pcm []byte, rate i
 	return os.ReadFile(outPath)
 }
 
+// studioVoiceMasterFilter applies the Khmer Reel Studio skill mastering chain:
+// 80Hz high-pass, subtle warm close-mic EQ for phone speakers, light vocal compression,
+// -16 LUFS / -1.5 dBTP loudness normalization, and 48 kHz resampling (zero silenceremove).
+func studioVoiceMasterFilter(speed float64) string {
+	filters := make([]string, 0, 8)
+	if speed > 0 && speed != 1.0 {
+		filters = append(filters, fmt.Sprintf("atempo=%.2f", speed))
+	}
+	filters = append(filters,
+		"highpass=f=80",
+		"equalizer=f=180:t=q:w=1.1:g=1.4",
+		"equalizer=f=3000:t=q:w=1.3:g=1.2",
+		"equalizer=f=7000:t=q:w=1.8:g=-1.2",
+		"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
+		"loudnorm=I=-16:TP=-1.5:LRA=9",
+		"aresample=48000",
+	)
+	return strings.Join(filters, ",")
+}
+
 func encodeWAVWithFFmpeg(ctx context.Context, studioRoot string, pcm []byte, rate int, speed float64, wavPath string) error {
 	ff := deps.FindFFmpeg(studioRoot)
 	if ff == "" {
@@ -568,13 +588,27 @@ func encodeWAVWithFFmpeg(ctx context.Context, studioRoot string, pcm []byte, rat
 	}
 	tmpPCM.Close()
 
-	wavArgs := []string{"-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", tmpPath}
-	if speed != 1.0 {
-		wavArgs = append(wavArgs, "-filter:a", fmt.Sprintf("atempo=%.2f", speed))
+	masterFilter := studioVoiceMasterFilter(speed)
+	wavArgs := []string{
+		"-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+		"-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", tmpPath,
+		"-filter:a", masterFilter,
+		"-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le",
+		wavPath,
 	}
-	wavArgs = append(wavArgs, wavPath)
 	if out, err := procutil.HideWindow(exec.CommandContext(ctx, ff, wavArgs...)).CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg wav error: %v (%s)", err, strings.TrimSpace(string(out)))
+		// Graceful fallback if a stripped FFmpeg build lacks loudnorm/equalizer filters
+		fallbackArgs := []string{
+			"-nostdin", "-y", "-hide_banner", "-loglevel", "error",
+			"-f", "s16le", "-ar", strconv.Itoa(rate), "-ac", "1", "-i", tmpPath,
+		}
+		if speed > 0 && speed != 1.0 {
+			fallbackArgs = append(fallbackArgs, "-filter:a", fmt.Sprintf("atempo=%.2f", speed))
+		}
+		fallbackArgs = append(fallbackArgs, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", wavPath)
+		if out2, err2 := procutil.HideWindow(exec.CommandContext(ctx, ff, fallbackArgs...)).CombinedOutput(); err2 != nil {
+			return fmt.Errorf("ffmpeg wav error: %v (%s) | fallback: %v (%s)", err, strings.TrimSpace(string(out)), err2, strings.TrimSpace(string(out2)))
+		}
 	}
 	return nil
 }
@@ -584,7 +618,7 @@ func encodeMP3WithFFmpeg(ctx context.Context, studioRoot, wavPath, mp3Path strin
 	if ff == "" {
 		ff = "ffmpeg"
 	}
-	mp3Args := []string{"-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
+	mp3Args := []string{"-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", wavPath, "-ar", "48000", "-codec:a", "libmp3lame", "-b:a", "192k", mp3Path}
 	if out, err := procutil.HideWindow(exec.CommandContext(ctx, ff, mp3Args...)).CombinedOutput(); err != nil {
 		return fmt.Errorf("ffmpeg mp3 error: %v (%s)", err, strings.TrimSpace(string(out)))
 	}

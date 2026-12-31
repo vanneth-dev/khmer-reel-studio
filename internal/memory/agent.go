@@ -439,10 +439,6 @@ func runSimpleCLI(ctx context.Context, binPath string, args []string, stdinText 
 	return out, nil
 }
 
-func callLocalOpenAICompatible(ctx context.Context, detectedPath, prompt string) (string, error) {
-	return callLocalOpenAICompatibleWithModel(ctx, detectedPath, "", prompt)
-}
-
 func callLocalOpenAICompatibleWithModel(ctx context.Context, detectedPath, modelOverride, prompt string) (string, error) {
 	base := strings.TrimSpace(os.Getenv("TTS_LOCAL_LLM_URL"))
 	if base == "" && strings.HasPrefix(strings.ToLower(detectedPath), "http") {

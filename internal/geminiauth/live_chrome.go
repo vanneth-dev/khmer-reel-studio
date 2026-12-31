@@ -235,14 +235,6 @@ func attachOrOpenDedicatedLiveChromeTabInContext(ctx context.Context, preferredT
 	}, nil
 }
 
-func attachOrOpenDedicatedLiveChromeTab(ctx context.Context, preferredTargetID, openURL string, activate bool) (*cdpClient, *LiveChromeEndpoint, string, string, error) {
-	tab, err := attachOrOpenDedicatedLiveChromeTabInContext(ctx, preferredTargetID, "", openURL, activate)
-	if err != nil {
-		return nil, nil, "", "", err
-	}
-	return tab.CDP, tab.Endpoint, tab.TargetID, tab.TargetURL, nil
-}
-
 func attachOrOpenLiveChromeTabWithMeta(ctx context.Context, matchSubstr, openURL string, activate bool) (*liveChromeTab, error) {
 	ep, err := DiscoverLiveChrome(ctx)
 	if err != nil {
