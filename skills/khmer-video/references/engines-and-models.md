@@ -23,16 +23,16 @@ Always match the user's topic to the **single best-fit package** below and expla
 
 ---
 
-## 2. 3D Video Engine Routing
+## 2. Smart Best-Fit Video Engine Routing
 
-Apply the [quality criteria](../SKILL.md) before choosing a renderer. Treat rankings as style suggestions. Preserve approved footage.
+Pick the **best-fit engine for each video/shot** (never force one engine on every video; hybrid mixes are allowed). Preserve approved footage and always print the `Engine Remark` line.
 
-| Priority | Engine | Best For | Reference / Script |
+| Lane | Engine | Best Fit When... | Reference / Script |
 | --- | --- | --- | --- |
-| **1 (`$0` Free)** | **Official Blender Lab MCP (`blender_blender`) — 3D / 2.5D / Toon Universal Engine** | **Default primary renderer across ALL visual styles** (phased Layout → Shade → Ref-to-3D + Rigify + optional **Sculta** `wrong-nebula/sculta` `<2 MB` Rust solid-prop `.glb` import → GPU-verified viewport pre-flight before batch render; 3D/2.5D worlds, product commercials, Netflix-style documentary B-roll, Grease Pencil/cel-toon, PBR lighting). Composite Khmer captions outside Blender (`Kantumruy Pro`). | [blender-3d-production.md](blender-3d-production.md) · `blender_blender` MCP / `sculta-3d` / `blender -b` |
-| **2 (`$0` Free)** | **Pixar 3D Character-Locked Keyframes + Cinematic Cocoa Motion** | 100% free local fallback for character-locked 3D storytelling with zero video API credits. | [pixar-keyframes-motion.md](pixar-keyframes-motion.md) · `scripts/render_pixar.m` |
-| **3 (`$0` Free)** | **Code-Driven 3D & 2D Motion Graphics** | 100% free precision motion graphics via HyperFrames, Remotion + Three.js, ModernGL, or Swift SceneKit (`Chibi.swift` / `CartoonLead.swift` / `AnimeLead.swift`). | [camera-production.md](camera-production.md) · [hyperframes-and-maps.md](hyperframes-and-maps.md) |
-| **4 (Paid Opt-In Only)** | **Cloud AI Video (Veo 3.1 / Kling 4.0 / MiniMax H3 / Seedance 2.6)** | **Never default.** Use ONLY when the user explicitly requests a paid cloud video model and approves spend. Never install local AI video servers (Phosphene, WanGP, ComfyUI) and NEVER recommend discontinued Sora. | [video-models-reference.md](video-models-reference.md) · `scripts/generate_ai_video.py` |
+| **3D / Props (`$0` Local)** | **Blender App (`blender_blender` MCP) + Sculta (`sculta`)** | Video needs **3D/2.5D worlds, product commercials, 3D isometric/tactical stages, Rigify characters, Grease Pencil/toon sets, or solid hardware `.glb` props** (Sculta builds solid `.glb` → Blender shades/lights/animates). Composite Khmer captions outside Blender. | [blender-3d-production.md](blender-3d-production.md) · `blender_blender` MCP / `sculta` / `blender -b` |
+| **2D / Code / Maps (`$0` Local)** | **HyperFrames / Remotion / Cocoa / MapLibre / 2D Kits** | Video needs **pixel-sharp code, UI, data charts, newspaper highlighters, animated maps, or clean 2D infographics/sitcoms** where 2D is sharper and faster than 3D. | [hyperframes-and-maps.md](hyperframes-and-maps.md) · [camera-production.md](camera-production.md) · [pixar-keyframes-motion.md](pixar-keyframes-motion.md) |
+| **Cloud AI Render (Paid — Confirm $ First)** | **Veo 3.1 / Kling 4.0 / Seedance 2.6 / Gemini Omni / InVideo MCP** | Video needs **photorealistic humans, natural facial acting/lip-sync, cinematic live-action B-roll, fluid organic motion, or licensed stock ads** that local 3D/2D cannot match. **Always ask & confirm paid credits first** (and offer `$0` local fallback). Never recommend discontinued Sora or install local AI video servers. | [video-models-reference.md](video-models-reference.md) · [invideo-mcp.md](invideo-mcp.md) · `scripts/generate_ai_video.py` |
+| **Footage / Audio (`$0` Local)** | **FFmpeg / `auto_reframe.py` / `pro_auto_edit.py`** | Editing **real camera footage, screen + face-cam recordings, auto-reframe, or audio-only** (`T3`, `T6`, `T7`, `T8`). Skip Blender, Sculta, and Cloud AI. | [raw-footage-editing.md](raw-footage-editing.md) · [pro-auto-editor.md](pro-auto-editor.md) |
 
 ### Guided Mode Khmer Prompt for 3D Customization
 

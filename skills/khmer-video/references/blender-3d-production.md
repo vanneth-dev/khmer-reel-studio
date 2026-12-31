@@ -1,15 +1,15 @@
-# Blender MCP Universal Visual Production (`blender-3d-production.md`)
+# Blender App + Sculta 3D Production (`blender-3d-production.md`)
 
-**UNIVERSAL PRIMARY VISUAL ENGINE (Antigravity & macOS):** The user has Blender + the official **Blender Lab MCP (`blender_blender`)** plugin installed and connected in Antigravity. Whenever Blender MCP is connected, **use Blender MCP as the primary visual renderer across ALL visual video styles** (`1–8`, `R1–R9`, `Y1–Y14`, `N1–N6`, `T1–T2`) — from 3D/2.5D worlds, Pixar characters (Rigify), and product commercials to Netflix-style documentary B-roll, stylized 2D/Grease Pencil sitcoms, anime cel-shaded scenes, dark editorial data stages, whiteboard sketches, tech hardware visuals, and ambient audiobook backdrops.
+**SMART BEST-FIT 3D ENGINE (Antigravity & macOS):** The user has **Blender** (`/Applications/Blender.app` + official `blender_blender` MCP) and **Sculta** (`sculta` / `sculta-mcp`) installed locally. Use **Blender + Sculta whenever 3D/2.5D worlds, custom solid 3D props, product commercials, tactical 3D boards, or Grease Pencil/toon sets are the best fit** — do **not** force Blender when crisp **2D/HyperFrames/MapLibre** (code, UI, charts, articles) or **Cloud AI Video** (photoreal humans, live-action cinema — confirm paid credits first) or **FFmpeg** (`T3`, `T7`, `T8`) is clearly better for the video.
 
-Only skip Blender for pure camera/raw-footage/multi-cam editing (`T3`, `T7`, `T8`) and audio-only (`T6`). For coding tutorials (`5`, `R7`, `Y6`) and news (`N1–N6`), use Blender for 3D hooks, hardware/system metaphors, 3D globes/desks, and 3D stage backdrops while compositing pixel-sharp code/UI/chyron overlays (`HyperFrames` / `scene.m` / Chromium) cleanly on top.
+Hybrid mixes are encouraged: e.g., **Sculta** builds solid hardware `.glb` props → **Blender App** lights and animates the 3D scene → **HyperFrames/CoreText** composites pixel-sharp Khmer `Kantumruy Pro` captions, code, and chyrons on top (or splice approved **Cloud AI** shots for photoreal B-roll).
 
 ---
 
 ## 1. All-Style Blender App + Sculta Preset Matrix
 
 > **Mandatory Agent Remark:** At the start and end of every video run, print:
-> `Engine Remark: Style <CODE> | Blender App: <Yes (MCP/CLI) / No (reason)> | Sculta: <Yes (props .glb) / No (reason)>`
+> `Engine Remark: Style <CODE> | Best-Fit: <Engine> | Blender App: <Yes/No> | Sculta: <Yes/No> | Cloud AI: <Yes (model) / No> | Why: <short reason>`
 
 | Styles | Blender App (`blender_blender` MCP) | Sculta (`sculta` CLI/MCP) | Secondary Fallback (Only If Blender Offline) |
 | --- | --- | --- | --- |
