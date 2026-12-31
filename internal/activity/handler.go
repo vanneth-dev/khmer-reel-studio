@@ -62,11 +62,58 @@ func (h *Handler) handleListPublishLogs(w http.ResponseWriter, r *http.Request) 
 type statusCaptureWriter struct {
 	http.ResponseWriter
 	status int
+	errBuf []byte
 }
 
 func (w *statusCaptureWriter) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCaptureWriter) Write(p []byte) (int, error) {
+	if w.status >= 400 && len(w.errBuf) < 2048 {
+		remain := 2048 - len(w.errBuf)
+		if len(p) > remain {
+			w.errBuf = append(w.errBuf, p[:remain]...)
+		} else {
+			w.errBuf = append(w.errBuf, p...)
+		}
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *statusCaptureWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func extractResponseErrorMessage(raw []byte, studioRoot string) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return ""
+	}
+	var obj struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+		Detail  string `json:"detail"`
+	}
+	msg := trimmed
+	if json.Unmarshal(raw, &obj) == nil {
+		if strings.TrimSpace(obj.Error) != "" {
+			msg = strings.TrimSpace(obj.Error)
+		} else if strings.TrimSpace(obj.Message) != "" {
+			msg = strings.TrimSpace(obj.Message)
+		} else if strings.TrimSpace(obj.Detail) != "" {
+			msg = strings.TrimSpace(obj.Detail)
+		}
+	}
+	msg = sanitizeActivityText(msg, studioRoot)
+	msg = strings.Join(strings.Fields(msg), " ")
+	if len(msg) > 400 {
+		msg = msg[:397] + "..."
+	}
+	return msg
 }
 
 func (h *Handler) WithLogging(next http.Handler) http.Handler {
@@ -85,6 +132,14 @@ func (h *Handler) WithLogging(next http.Handler) http.Handler {
 		actor := detectRequestActor(r)
 		feature := mapPathToFeature(path)
 		action := r.Method + " " + normalizeAPIPath(path)
+		metaJSON := "{}"
+		if cw.status >= 400 {
+			if errMsg := extractResponseErrorMessage(cw.errBuf, h.cfg.StudioRoot); errMsg != "" {
+				if b, err := json.Marshal(map[string]string{"error": errMsg}); err == nil {
+					metaJSON = string(b)
+				}
+			}
+		}
 
 		go func() {
 			_ = h.socialDB.InsertActivity(db.ActivityLogEntry{
@@ -96,7 +151,7 @@ func (h *Handler) WithLogging(next http.Handler) http.Handler {
 				Method:     r.Method,
 				StatusCode: cw.status,
 				DurationMs: dur,
-				MetaJSON:   "{}",
+				MetaJSON:   metaJSON,
 			})
 		}()
 	})

@@ -300,8 +300,32 @@ export const AuditLogsPage: React.FC = () => {
         </tr>
       );
     }
+    const extractActivityError = (metaJson?: string): string => {
+      if (!metaJson || metaJson === "{}") return "";
+      try {
+        const parsed = JSON.parse(metaJson) as {
+          error?: unknown;
+          message?: unknown;
+          detail?: unknown;
+        };
+        if (typeof parsed.error === "string" && parsed.error.trim()) {
+          return parsed.error.trim();
+        }
+        if (typeof parsed.message === "string" && parsed.message.trim()) {
+          return parsed.message.trim();
+        }
+        if (typeof parsed.detail === "string" && parsed.detail.trim()) {
+          return parsed.detail.trim();
+        }
+      } catch {
+        return "";
+      }
+      return "";
+    };
+
     return state.activityLogs.map((item) => {
       const isError = item.statusCode >= 400;
+      const errDetail = isError ? extractActivityError(item.metaJson) : "";
       return (
         <tr
           key={item.id}
@@ -322,7 +346,12 @@ export const AuditLogsPage: React.FC = () => {
             {item.eventType}
           </td>
           <td className="px-4 py-2.5 font-mono text-xs text-[var(--studio-ink)]">
-            {item.action}
+            <div>{item.action}</div>
+            {isError && errDetail && (
+              <div className="mt-1 font-sans text-[11px] text-[var(--studio-danger-ink)] break-words khmer-safe">
+                {`${t("logs.publish.errorPrefix")}: ${errDetail}`}
+              </div>
+            )}
           </td>
           <td className="px-4 py-2.5 text-right font-mono text-xs whitespace-nowrap tabular-nums">
             <span

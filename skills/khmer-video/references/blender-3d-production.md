@@ -6,18 +6,21 @@ Only skip Blender for pure camera/raw-footage/multi-cam editing (`T3`, `T7`, `T8
 
 ---
 
-## 1. All-Style Blender MCP Preset Matrix
+## 1. All-Style Blender App + Sculta Preset Matrix
 
-| Styles | Blender MCP Visual Approach | Secondary Fallback (Only If Blender Offline) |
-| --- | --- | --- |
-| **`R9` Khmer 2.5D Tales (`ភូមិសប្បាយ`)** | True 3D Cambodian village or Siem Reap night market (red laterite road, golden rice fields, sugar palms, stilt houses, lotus pond, ox-cart, glowing lanterns) + 2D alpha-clipped character cards (`ពូសុខ`, `អាម៉ៅ`) casting real EEVEE Next shadows + golden-hour mist | `cartoon-3d-world.md` (Three.js/Remotion) |
-| **`3`, `8`, `R3` Claymation, `R4` Pixar 3D, `Y7` 3D Isometric, `Y12` What-If 3D Sim, `T2` 3D** | Full 3D characters (2D ref → 3D mesh import + **Rigify** skeleton & finger bones), miniature rooms, tactile clay/PBR shaders, procedural physics/fluid sims, neon Neo-Phnom Penh, smooth camera orbits | `pixar-keyframes-motion.md` / `moderngl-3d-cartoon.md` |
-| **`4` Product Commercial / Hero 3D Ad (`4`, `R4`, `T2`)** | Minimalist studio pedestal + cyclorama backdrop, dramatic 3-point specular/rim lighting, macro product close-ups, optional fluid/splash simulation, smooth 120-frame camera orbit + floating reveal | `camera-production.md` / `pro-editing-presets.md` |
-| **`1`, `7`, `R1` 2D Sitcom, `R8` Fast Loop, `Y2` Flat Vector, `Y9` 2D Sitcom, `T1` Stickman** | Blender **Grease Pencil** or flat toon-shaded 2D/2.5D character rigs on stylized 3D sets with crisp outlines, bouncy keyframes, and real depth/parallax | `2d-story-video.md` / `stickman-animation.md` |
-| **`2`, `6`, `R2` Anime, `R5` Science/What-If, `R6` Dark Psych, `Y1` Anime Doc, `Y5` Lo-Fi, `Y8` Noir, `Y11` Dark Comic** | EEVEE Next cel/toon shaders (`ShaderToRGB` + `ColorRamp`), Netflix-style 3D documentary B-roll (evidence desks, museum exhibits, volumetric light shafts), moody rim lighting, volumetric rain/fog/neon, cinematic camera push-ins | `creative-style-guide.md` / `khmer-omni-video.md` |
-| **`5`, `R7` Tech/AI, `R11` Game/eFootball Tactics, `Y3` Whiteboard, `Y4` Dark Editorial, `Y6` Tech Teardown, `Y10` Map Doc, `N1–N6` News** | 3D isometric tech/hardware/data charts, **3D emerald stadium tactical pitch / game board (`R11`)**, Grease Pencil whiteboard drawings, 3D relief maps & glowing routes, 3D news desk/globe — composite crisp code/UI/tactical-arrow/chyron cards (`HyperFrames` / Chromium) over Blender renders where pixel-sharp text is needed | `game-tactics-explainer.md` / `hyperframes-and-maps.md` / `visual-production.md` |
-| **`Y13` Full Audiobook, `Y14` Source Summary** | Calm looping 3D study desk, Khmer wooden veranda, or twilight library rendered in EEVEE Next with subtle camera drift & warm lamp glow behind synced chapters | `youtube-daily-documentary.md` |
-| **`T3`, `T6`, `T7`, `T8` (Utility / Live Footage)** | **Skip Blender** (use FFmpeg / `pro_auto_edit.py` / `auto_reframe.py` / TTS-only). Optional: use Blender only for a 3D intro card or thumbnail backdrop (`T5`) | Native utility scripts |
+> **Mandatory Agent Remark:** At the start and end of every video run, print:
+> `Engine Remark: Style <CODE> | Blender App: <Yes (MCP/CLI) / No (reason)> | Sculta: <Yes (props .glb) / No (reason)>`
+
+| Styles | Blender App (`blender_blender` MCP) | Sculta (`sculta` CLI/MCP) | Secondary Fallback (Only If Blender Offline) |
+| --- | --- | --- | --- |
+| **`R9` Khmer 2.5D Tales (`ភូមិសប្បាយ`)** | **Yes** — True 3D Cambodian village or Siem Reap night market (red laterite road, golden rice fields, sugar palms, stilt houses, lotus pond, ox-cart, glowing lanterns) + 2D alpha-clipped character cards (`ពូសុខ`, `អាម៉ៅ`) casting real EEVEE Next shadows + golden-hour mist | **Optional** (solid props like carts/lantern bases) | `cartoon-3d-world.md` (Three.js/Remotion) |
+| **`3`, `8`, `R3` Claymation, `R4` Pixar 3D, `R10` 3D Shorts Kit, `Y7` 3D Isometric, `Y12` What-If 3D Sim, `T2` 3D** | **Yes** — Full 3D characters (2D ref → 3D mesh import + **Rigify** skeleton & finger bones), miniature rooms, tactile clay/PBR shaders, procedural physics/fluid sims, neon Neo-Phnom Penh, smooth camera orbits | **Yes** — Fast solid/hard-surface props (`.glb` imported into Blender) | `pixar-keyframes-motion.md` / `moderngl-3d-cartoon.md` |
+| **`4` Product Commercial / Hero 3D Ad (`4`, `R4`, `T2`)** | **Yes** — Minimalist studio pedestal + cyclorama backdrop, dramatic 3-point specular/rim lighting, macro product close-ups, optional fluid/splash simulation, smooth 120-frame camera orbit + floating reveal | **Yes** — Solid product shells, pedestals, enclosures, mugs, hardware (`.glb`) | `camera-production.md` / `pro-editing-presets.md` |
+| **`1`, `7`, `R1` 2D Sitcom, `R8` Fast Loop, `Y2` Flat Vector, `Y9` 2D Sitcom, `T1` Stickman** | **Yes** — Blender **Grease Pencil** or flat toon-shaded 2D/2.5D character rigs on stylized 3D sets with crisp outlines, bouncy keyframes, and real depth/parallax | **Optional** (hard-surface background props only) | `2d-story-video.md` / `stickman-animation.md` |
+| **`2`, `6`, `R2` Anime, `R5` Science/What-If, `R6` Dark Psych, `Y1` Anime Doc, `Y5` Lo-Fi, `Y8` Noir, `Y11` Dark Comic** | **Yes** — EEVEE Next cel/toon shaders (`ShaderToRGB` + `ColorRamp`), Netflix-style 3D documentary B-roll (evidence desks, museum exhibits, volumetric light shafts), moody rim lighting, volumetric rain/fog/neon, cinematic camera push-ins | **Optional** (solid exhibit/desk props) | `creative-style-guide.md` / `khmer-omni-video.md` |
+| **`5`, `R7` Tech/AI, `R11` Game/eFootball Tactics, `Y3` Whiteboard, `Y4` Dark Editorial, `Y6` Tech Teardown, `Y10` Map Doc, `N1–N6` News** | **Yes** — 3D isometric tech/hardware/data charts, **3D emerald stadium tactical pitch / game board (`R11`)**, Grease Pencil whiteboard drawings, 3D relief maps & glowing routes, 3D news desk/globe — composite crisp code/UI/tactical-arrow/chyron cards (`HyperFrames` / Chromium) over Blender renders | **Yes** (`5`, `R7`, `R11`, `Y6`, `N3` — servers, chips, routers, 3D tactical discs/podiums `.glb`) · **No** (others) | `game-tactics-explainer.md` / `hyperframes-and-maps.md` / `visual-production.md` |
+| **`Y13` Full Audiobook, `Y14` Source Summary** | **Yes** — Calm looping 3D study desk, Khmer wooden veranda, or twilight library rendered in EEVEE Next with subtle camera drift & warm lamp glow behind synced chapters | **Optional** (desk lamp/book stand props) | `youtube-daily-documentary.md` |
+| **`T3`, `T6`, `T7`, `T8` (Utility / Live Footage)** | **No (Skip)** — Use FFmpeg / `pro_auto_edit.py` / `auto_reframe.py` / TTS-only (optional 3D intro/thumbnail `T5` only) | **No (Skip)** | Native utility scripts |
 
 ---
 
@@ -66,13 +69,29 @@ Never try to model, shade, rig, animate, and render an entire cinematic scene in
 2. Add deliberate lighting: 3-point studio setup (warm key + cool rim + soft fill), golden-hour sun + sky fill + subtle atmospheric fog/mist, or Poly Haven / procedural HDRI + PBR surface maps.
 3. Inspect the shaded look via `render_thumbnail_to_path` or `get_screenshot_of_area_as_image(area_ui_type="VIEW_3D")` before rigging or animating.
 
-### Phase 3 — Reference-to-3D & Rigify Character Pipeline (Pixar / Hero Models)
+### Phase 3 — Reference-to-3D, Sculta Solid Props & Rigify Character Pipeline
 
 For complex organic characters or custom hero objects that raw Blender primitives cannot sculpt cleanly:
 
 1. **2D Reference First:** Start from a locked 2D character/product reference image (`image-generator` / Nano Banana — clean neutral background, zero text) to anchor proportions and silhouette.
 2. **Image-to-3D Mesh (Optional):** Convert the reference into a `.glb`/`.fbx` mesh using free/local **Hunyuan3D-2**, **TRELLIS**, or **TripoSR** (or opt-in paid **Meshy** / **Rodin** only if the user explicitly chooses them), then import cleanly into Blender via `execute_blender_code`.
-3. **Auto-Rig with Blender Rigify (Never Guess Raw Joint Weights):** Enable Blender's built-in `rigify` add-on, add and align a human metarig (`bpy.ops.object.armature_human_metarig_add()`), generate the full control rig with finger bones (`bpy.ops.pose.rigify_generate()`), and bind the character mesh with automatic weights (`ARMATURE_AUTO`) so characters can grip props and gesture cleanly.
+3. **Hard-Surface / Solid 3D Props via Sculta (`wrong-nebula/sculta` — Agent Usage Rules):**
+   - **Division of Labor:** Use **Sculta** for precision hard-surface/solid 3D props (servers, microchips, enclosures, pedestals, brackets, mugs, hardware objects for styles `4`, `5`, `8`, `R4`, `R7`, `Y6`, `Y7`, `N3`) where raw `bpy` face-index scripting breaks after cuts. Use **Blender App (`blender_blender` MCP)** for everything else: scene assembly, PBR/toon materials, lighting, organic/Rigify characters, Grease Pencil, camera motion, and final renders.
+   - **Run Command (Auto-Detect):** Use native `sculta` if installed (`which sculta`), else run zero-install via `npx -y sculta-3d` (or use `sculta` MCP tools `eval` / `inspect` / `tx` / `export` if connected).
+   - **Step-by-Step Agent Flow:**
+     1. Read syntax once via `sculta spec` (or `npx -y sculta-3d spec`).
+     2. Write declarative Sculta-Pipe using semantic edge/face selectors (`vertical`, `top_rim`) — Sculta auto-checks manifold geometry and rolls back broken steps.
+     3. Build `.glb` + zero-GPU preview image in one command:
+        ```sh
+        npx -y sculta-3d eval --out assets/models/prop.glb --render tmp_prop.png assets/models/prop.sculta
+        ```
+        *(Replace `npx -y sculta-3d` with `sculta` if the native binary is installed.)*
+     4. Inspect `tmp_prop.png` visually, delete `tmp_prop.png`, then import into the live Blender App via `execute_blender_code`:
+        ```python
+        bpy.ops.import_scene.gltf(filepath="/abs/path/to/assets/models/prop.glb")
+        ```
+     5. Apply scale (`transform_apply(scale=True)`) and continue with Phase 2/4 materials, lighting, and `timings.json` animation in Blender.
+4. **Auto-Rig with Blender Rigify (Never Guess Raw Joint Weights):** Enable Blender's built-in `rigify` add-on, add and align a human metarig (`bpy.ops.object.armature_human_metarig_add()`), generate the full control rig with finger bones (`bpy.ops.pose.rigify_generate()`), and bind the character mesh with automatic weights (`ARMATURE_AUTO`) so characters can grip props and gesture cleanly.
 
 ### Phase 4 — Camera, Animation & "Don't Render Right Away" Pre-Flight Gate
 

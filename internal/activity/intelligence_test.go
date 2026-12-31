@@ -482,3 +482,14 @@ func TestMapPathToFeature(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractResponseErrorMessage(t *testing.T) {
+	got := extractResponseErrorMessage([]byte(`{"error":"Gemini API quota exceeded (429)"}`), "/Users/dev/project")
+	if got != "Gemini API quota exceeded (429)" {
+		t.Fatalf("unexpected error extraction: %q", got)
+	}
+	sanitized := extractResponseErrorMessage([]byte(`{"message":"missing file /Users/dev/project/studio/foo.db"}`), "/Users/dev/project")
+	if strings.Contains(sanitized, "/Users/dev/project") {
+		t.Fatalf("expected studioRoot sanitized, got %q", sanitized)
+	}
+}
