@@ -18,10 +18,16 @@ Use this block at the top of every keyframe and video prompt so characters never
 - World & Lighting Lock: Modern Phnom Penh developer room at dusk, warm sunset key light from left slatted wooden window (#F59E0B), cool cyan rim light from right dual monitors (#38BDF8), walnut desk, clean uncluttered background.
 ```
 
-### Multi-Angle Turnaround Sheet Prompt (For FLUX.2 `[pro]` / Nano Banana Pro / Kling 4.0 / Seedance 2.6)
+### Multi-Angle Turnaround Sheet Prompt (For FLUX.2 `[pro]` / Nano Banana 2 / Kling 4.0 / Seedance 2.6)
 ```text
 Character turnaround reference sheet of [PASTE CHARACTER BIBLE], clean neutral light-gray studio background, 4 consistent views side-by-side: front full-body, 3/4 view, side profile, and close-up facial expression set (neutral, laughing, shocked, focused). Identical proportions, exact wardrobe stitching, consistent lighting, ultra-crisp details, zero text, no labels, no watermarks.
 ```
+
+### Opt-In Free Google Flow Stickman Workflow (`Nano Banana 2` + `Omni Flash 1.1`)
+When the user wants AI-animated stickman/2D story clips via **Google Flow** (free tier = 3 clips/day per account; default unlimited local stickman stays `P1` / Remotion / HyperFrames):
+1. **Lock Exact Hex Color Codes Per Character:** Assign every character a locked palette (e.g., `Farmer: dark brown hat #4A2C1D, straw tunic #D4A373`, `Soldier: olive coat #4B5320, slate helmet #475569`) and generate one **Character Sheet** per character in **Google Flow (`Nano Banana 2`)**.
+2. **Upload Reference Sheets to Flow AI Agent:** Attach every character sheet image to the Flow AI Agent session before generating scenes so character proportions and hex colors stay locked across every clip.
+3. **Batch Prompts in 3-Clip Groups (`Omni Flash 1.1`, `16:9` or `9:16`):** Split the storyboard into 3-clip batches (fitting the free 3-clip daily cap), always appending `Silent video only, zero text, no watermarks` so narration stays locked to **Gemini Text-to-Speech (`Charon`, `km-KH`)** and Khmer `Kantumruy Pro` captions.
 
 ---
 
