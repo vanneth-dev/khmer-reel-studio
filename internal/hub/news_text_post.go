@@ -150,18 +150,13 @@ func (h *Handler) handleGenerateDevNewsPost(w http.ResponseWriter, r *http.Reque
 	savedCfg, _ := h.socialDB.GetAutomationConfig()
 	aiOpts := resolveAutopilotAIOptions(req.AIEngine, req.LocalAIAgent, req.LocalAIModel, req.LocalAIEffort, req.UseGeminiWeb, savedCfg)
 
-	var recentTitles []string
-	for i := 0; i < len(history) && i < 6; i++ {
-		recentTitles = append(recentTitles, "- "+history[i].Title)
-	}
-	dedupBlock := ""
-	if len(recentTitles) > 0 {
-		dedupBlock = "\nDo NOT repeat any of these recently posted stories:\n" + strings.Join(recentTitles, "\n") + "\n"
-	}
+	recentRecords := h.collectRecentNewsRecords(history)
+	dedupBlock := buildNewsDedupPromptBlock(recentRecords)
 
 	todayICT := time.Now().In(time.FixedZone("ICT", 7*3600)).Format("02 Jan 2006")
-	prompt := fmt.Sprintf(`Act as the lead Cambodian tech editor for @devnewskh — an original, credible Khmer IT developer, AI & dev-hardware newsletter.
-Research 1 genuinely important, fresh, verified developer/AI/cybersecurity/hardware news story about: %s (today is %s).%s
+	buildPrompt := func(extraNote string) string {
+		return fmt.Sprintf(`Act as the lead Cambodian tech editor for @devnewskh — an original, credible Khmer IT developer, AI & dev-hardware newsletter.
+Research 1 genuinely important, fresh, verified developer/AI/cybersecurity/hardware news story about: %s (today is %s).%s%s
 Write ONLY the final ready-to-post plain text message in clean, easy-to-read Cambodian Khmer (keep key English tech terms intact). NO Markdown symbols (no **, no *, no #, no backticks), NO intro or explanation before/after the post.
 Use this exact @devnewskh layout (under 3,500 characters):
 (1) One category emoji + sharp, authoritative Khmer headline
@@ -171,18 +166,36 @@ Use this exact @devnewskh layout (under 3,500 characters):
 (5) Blank line + '💡 សម្រាប់អ្នកអភិវឌ្ឍន៍' followed on the next line by 2-3 concrete actionable sentences
 (6) Blank line + '🔗 <Source Name> — <Direct verified URL>'
 (7) '🗓 <Verified date in Khmer>'
-(8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock)
+(8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock, extraNote)
+	}
 
 	var postText string
 	var sourceLabel string
 	var aiErr error
-
-	reply, srcLabel, err := h.askAutopilotAI(r.Context(), aiOpts, "news_text_research", prompt)
-	if err == nil && strings.TrimSpace(reply) != "" {
-		postText = strings.TrimSpace(reply)
+	extraNote := ""
+	for attempt := 0; attempt < 2; attempt++ {
+		reply, srcLabel, err := h.askAutopilotAI(r.Context(), aiOpts, "news_text_research", buildPrompt(extraNote))
+		if err != nil || strings.TrimSpace(reply) == "" {
+			aiErr = err
+			break
+		}
+		candText := strings.TrimSpace(reply)
+		candTitle := candText
+		if idx := strings.IndexByte(candText, '\n'); idx > 0 {
+			candTitle = strings.TrimSpace(candText[:idx])
+		}
+		candURL := ""
+		if m := urlExtractRE.FindString(candText); m != "" {
+			candURL = strings.TrimRight(m, ".,)")
+		}
+		if dupRec, dupReason, isDup := findDuplicateNewsStory(candTitle, candURL, candText, recentRecords); isDup && attempt == 0 {
+			log.Printf("[News Research] Duplicate meaning detected (%s vs %q); retrying for a fresh story...", dupReason, dupRec.Title)
+			extraNote = fmt.Sprintf("\nREJECTED DUPLICATE: Your previous answer repeated the same event as %q (%s). Pick a COMPLETELY DIFFERENT news story/topic!\n", dupRec.Title, dupReason)
+			continue
+		}
+		postText = candText
 		sourceLabel = srcLabel
-	} else {
-		aiErr = err
+		break
 	}
 
 	if postText == "" {
@@ -775,34 +788,14 @@ func (h *Handler) runAutoNewsTextPipeline(cfg db.AutomationConfig) {
 	}
 
 	history := readDevNewsHistory(8)
-	var recentTitles []string
-	for i := 0; i < len(history) && i < 6; i++ {
-		recentTitles = append(recentTitles, "- "+history[i].Title)
-	}
-	// Include recent auto-posted titles for strict dedup
-	seenNorm := map[string]bool{}
-	for i := 0; i < len(history) && i < 12; i++ {
-		seenNorm[strings.ToLower(strings.TrimSpace(history[i].Title))] = true
-	}
-	if recentRuns, rErr := h.socialDB.ListAutomationRuns(40); rErr == nil {
-		for _, rr := range recentRuns {
-			if rr.RunType == "news_text_auto_post" && rr.Status == "completed" && strings.TrimSpace(rr.Topic) != "" {
-				seenNorm[strings.ToLower(strings.TrimSpace(rr.Topic))] = true
-				if len(recentTitles) < 10 {
-					recentTitles = append(recentTitles, "- "+strings.TrimSpace(rr.Topic))
-				}
-			}
-		}
-	}
-	dedupBlock := ""
-	if len(recentTitles) > 0 {
-		dedupBlock = "\nDo NOT repeat any of these recently posted stories:\n" + strings.Join(recentTitles, "\n") + "\n"
-	}
+	recentRecords := h.collectRecentNewsRecords(history)
+	dedupBlock := buildNewsDedupPromptBlock(recentRecords)
 	todayICT := time.Now().In(time.FixedZone("ICT", 7*3600)).Format("02 Jan 2006")
-	prompt := fmt.Sprintf(`Act as the lead Cambodian tech editor for @devnewskh — an original, credible Khmer IT developer, AI & dev-hardware newsletter.
+	buildAutoPrompt := func(extraNote string) string {
+		return fmt.Sprintf(`Act as the lead Cambodian tech editor for @devnewskh — an original, credible Khmer IT developer, AI & dev-hardware newsletter.
 STRICT QUALITY GATE: Check for 1 GENUINELY IMPORTANT, high-signal, verified news story from the last 12 hours about: %s (today is %s).
 Skip minor patch notes, rumors, fluff, coupons, or duplicates. If there is NO genuinely important fresh unseen story right now, reply with ONLY this exact word: SKIP_NO_IMPORTANT_NEWS
-%s
+%s%s
 Otherwise, write ONLY the final ready-to-post plain text message in clean, easy-to-read Cambodian Khmer (keep key English tech terms intact). NO Markdown symbols (no **, no *, no #, no backticks), NO intro or explanation before/after the post.
 Use this exact @devnewskh layout (under 3,500 characters):
 (1) One category emoji + sharp, authoritative Khmer headline
@@ -812,57 +805,75 @@ Use this exact @devnewskh layout (under 3,500 characters):
 (5) Blank line + '💡 សម្រាប់អ្នកអភិវឌ្ឍន៍' followed on the next line by 2-3 concrete actionable sentences
 (6) Blank line + '🔗 <Source Name> — <Direct verified URL>'
 (7) '🗓 <Verified date in Khmer>'
-(8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock)
+(8) 4 concise hashtags starting with #devnewskh and ending with #Cambodia`, topics, todayICT, dedupBlock, extraNote)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	aiOpts := resolveAutopilotAIOptions(cfg.AIEngine, cfg.LocalAIAgent, cfg.LocalAIModel, cfg.LocalAIEffort, nil, cfg)
-	reply, _, err := h.askAutopilotAI(ctx, aiOpts, "news_text_auto_post", prompt)
-	if err != nil || strings.TrimSpace(reply) == "" {
-		errMsg := "Autopilot AI returned empty news post"
-		if err != nil {
-			errMsg = err.Error()
+	var postText string
+	var firstLine string
+	extraNote := ""
+	for attempt := 0; attempt < 2; attempt++ {
+		reply, _, err := h.askAutopilotAI(ctx, aiOpts, "news_text_auto_post", buildAutoPrompt(extraNote))
+		if err != nil || strings.TrimSpace(reply) == "" {
+			errMsg := "Autopilot AI returned empty news post"
+			if err != nil {
+				errMsg = err.Error()
+			}
+			log.Printf("[Auto-News Worker] Research failed (%s): %s", aiOpts.Engine, errMsg)
+			_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+				RunType:      "news_text_auto_post",
+				Topic:        topics,
+				Status:       "error",
+				ErrorMessage: errMsg,
+				StartedAt:    started,
+				FinishedAt:   time.Now().UTC().Format(time.RFC3339),
+			})
+			return
 		}
-		log.Printf("[Auto-News Worker] Research failed (%s): %s", aiOpts.Engine, errMsg)
-		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
-			RunType:      "news_text_auto_post",
-			Topic:        topics,
-			Status:       "error",
-			ErrorMessage: errMsg,
-			StartedAt:    started,
-			FinishedAt:   time.Now().UTC().Format(time.RFC3339),
-		})
-		return
-	}
 
-	postText := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reply), "```"), "```"))
-	// Guard 3: Skip low-signal / duplicate stories so channel stays clean
-	if strings.Contains(strings.ToUpper(postText), "SKIP_NO_IMPORTANT_NEWS") || len([]rune(postText)) < 120 {
-		log.Printf("[Auto-News Worker] No high-signal story in this cycle; skipped cleanly.")
-		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
-			RunType:    "news_text_auto_post",
-			Topic:      "Skipped: no high-signal story in this cycle",
-			Status:     "skipped",
-			StartedAt:  started,
-			FinishedAt: time.Now().UTC().Format(time.RFC3339),
-		})
-		return
-	}
-	firstLine := postText
-	if idx := strings.IndexByte(postText, '\n'); idx > 0 {
-		firstLine = strings.TrimSpace(postText[:idx])
-	}
-	if seenNorm[strings.ToLower(firstLine)] {
-		log.Printf("[Auto-News Worker] Duplicate story detected (%s); skipped.", firstLine)
-		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
-			RunType:    "news_text_auto_post",
-			Topic:      "Skipped duplicate: " + firstLine,
-			Status:     "skipped",
-			StartedAt:  started,
-			FinishedAt: time.Now().UTC().Format(time.RFC3339),
-		})
-		return
+		candText := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reply), "```"), "```"))
+		// Guard 3: Skip low-signal / duplicate stories so channel stays clean
+		if strings.Contains(strings.ToUpper(candText), "SKIP_NO_IMPORTANT_NEWS") || len([]rune(candText)) < 120 {
+			log.Printf("[Auto-News Worker] No high-signal story in this cycle; skipped cleanly.")
+			_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+				RunType:    "news_text_auto_post",
+				Topic:      "Skipped: no high-signal story in this cycle",
+				Status:     "skipped",
+				StartedAt:  started,
+				FinishedAt: time.Now().UTC().Format(time.RFC3339),
+			})
+			return
+		}
+		candTitle := candText
+		if idx := strings.IndexByte(candText, '\n'); idx > 0 {
+			candTitle = strings.TrimSpace(candText[:idx])
+		}
+		candURL := ""
+		if m := urlExtractRE.FindString(candText); m != "" {
+			candURL = strings.TrimRight(m, ".,)")
+		}
+		if dupRec, dupReason, isDup := findDuplicateNewsStory(candTitle, candURL, candText, recentRecords); isDup {
+			if attempt == 0 {
+				log.Printf("[Auto-News Worker] Duplicate meaning detected (%s vs %q); retrying once...", dupReason, dupRec.Title)
+				extraNote = fmt.Sprintf("\nREJECTED DUPLICATE: Your previous answer repeated the same event as %q (%s). Pick a COMPLETELY DIFFERENT story or reply SKIP_NO_IMPORTANT_NEWS.\n", dupRec.Title, dupReason)
+				continue
+			}
+			log.Printf("[Auto-News Worker] Duplicate story detected (%s — %s); skipped.", candTitle, dupReason)
+			_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
+				RunType:    "news_text_auto_post",
+				Topic:      "Skipped duplicate: " + candTitle,
+				Status:     "skipped",
+				StartedAt:  started,
+				FinishedAt: time.Now().UTC().Format(time.RFC3339),
+			})
+			return
+		}
+		postText = candText
+		firstLine = candTitle
+		break
 	}
 	// Guard 4: Deep Multi-Pass QA (3-4 passes: Cleanliness → 100% Native Khmer → Khmer Grammar → Final Gate)
 	qaRes := deepQANewsPost(ctx, postText, func(qCtx context.Context, qPrompt string) (string, error) {
