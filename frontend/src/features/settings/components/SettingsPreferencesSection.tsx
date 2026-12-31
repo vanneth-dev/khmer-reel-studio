@@ -12,7 +12,7 @@ const VOICE_OPTIONS: ReadonlyArray<SelectOptionItem> = [
   { id: "Kore", label: "Kore (Native Khmer Female · Gemini 3.8)" },
   { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free Edge Backup)" },
   { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free Edge Backup)" },
-  { id: "Gemini-Desktop-Listen", label: "Gemini Desktop App TTS (Web Session — No API Key)" },
+  { id: "Gemini-Desktop-TTS", label: "Gemini Desktop (Text to Speech)" },
 ];
 
 const STYLE_OPTIONS: ReadonlyArray<SelectOptionItem> = [
@@ -120,7 +120,7 @@ export const SettingsPreferencesSection: React.FC<SettingsPreferencesSectionProp
             </label>
             <select
               id="settings-default-voice"
-              value={form.default_voice ?? "Charon"}
+              value={form.default_voice === "Gemini-Desktop-Listen" ? "Gemini-Desktop-TTS" : (form.default_voice ?? "Charon")}
               onChange={(event) => onFieldChange("default_voice", event.target.value)}
               className="w-full sm:w-72 h-9 px-3 text-xs rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
             >

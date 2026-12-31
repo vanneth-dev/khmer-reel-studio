@@ -157,7 +157,7 @@ func isLikelyTruncatedSpeech(spokenText string, pcmByteLen, sampleRate int) bool
 
 func decodeAndStitchGeminiWebChunks(ctx context.Context, chunks []geminiauth.SynthesizedAudioChunk, spokenText string) ([]byte, int, error) {
 	if len(chunks) == 0 {
-		return nil, 0, fmt.Errorf("no Gemini Desktop Listen audio chunks captured")
+		return nil, 0, fmt.Errorf("no Gemini Desktop (Text to Speech) audio chunks captured")
 	}
 
 	const targetRate = 24000
@@ -185,11 +185,11 @@ func decodeAndStitchGeminiWebChunks(ctx context.Context, chunks []geminiauth.Syn
 
 	merged := stitched.Bytes()
 	if len(merged) == 0 {
-		return nil, 0, fmt.Errorf("decoded Gemini Desktop Listen audio was empty")
+		return nil, 0, fmt.Errorf("decoded Gemini Desktop (Text to Speech) audio was empty")
 	}
 	if isLikelyTruncatedSpeech(spokenText, len(merged), finalRate) {
 		dur := float64(len(merged)) / float64(finalRate*2)
-		return nil, 0, fmt.Errorf("Gemini Desktop Listen audio appeared truncated (%.1fs for %d chars)", dur, len([]rune(strings.TrimSpace(spokenText))))
+		return nil, 0, fmt.Errorf("Gemini Desktop (Text to Speech) audio appeared truncated (%.1fs for %d chars)", dur, len([]rune(strings.TrimSpace(spokenText))))
 	}
 	return merged, finalRate, nil
 }

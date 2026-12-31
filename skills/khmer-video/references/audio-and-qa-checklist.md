@@ -11,7 +11,7 @@ Always mix with **mobile phone speakers** in mind (most Cambodian Reels/Shorts v
 | **Dialogue / Voiceover** | `-14` to `-16 LUFS` (peaks `-3` to `-1 dBFS`, true peak `<= -1.5 dBTP`) | `48 kHz` continuous `1.0×` take; never run `silenceremove`; light compression + `80 Hz` high-pass filter. |
 | **Background Music (under speech)** | `-22` to `-26 dB` (`12–16 dB` below voice) | Instrumental only; no competing vocals. |
 | **Background Music (intro / pause / outro)** | `-12` to `-16 dB` | Duck smoothly `150–250 ms` before speech; swell `250–500 ms` on pauses. |
-| **SFX (whooshes, pops, hits, UI clicks)** | `-14` to `-18 dB` | Frame-locked to cuts and UI clicks (`"sfx": "click"` mandatory on every animated mouse click). |
+| **SFX (optional — comedy/UI only)** | `-14` to `-18 dB` | **STRICT ZERO OUTRO SFX across ALL styles.** No synthetic whooshes/chimes/hits on History, Documentary, or News. Use only subtle real UI clicks on screen/app demos when needed. |
 | **Room Tone / Ambience** | `-30` to `-38 dB` | Subtle atmospheric glue underneath cuts (café hum, rain, dusk breeze). |
 | **Master Limiter** | True peak ceiling **`<= -1.0 dBTP`** | Prevents distortion after YouTube, TikTok, and Facebook/Reels normalization. |
 
@@ -54,7 +54,8 @@ Before delivering any video or production package, verify every item:
 
 ### B. Khmer Cultural & Linguistic Authenticity
 - [ ] **Authentic Cambodian Visuals:** Zero accidental foreign cultural bleed (no foreign 3-wheel open-frame tuk-tuks, no `nón lá`, no `áo dài`, no non-Khmer/garbled signage).
-- [ ] **Natural Phnom Penh Khmer:** Spoken `ភាសានិយាយ` (no stiff textbook `ដូច្នេះ`/`ប៉ុន្តែ`), accurate Khmer spelling (`្ដ`/`្ត`, `អ៊ីចឹង`, `ហ្មង`), and strictly **non-tonal** Phnom Penh voice (`Charon` `km-KH`).
+- [ ] **Khmer Writing Guide & Register Match:** Audited against `$STUDIO/studio/khmer-kb/00-khmer-writing-style-guide.md` (Chuon Nath/NCKL spelling, personal human writer flow, active voice, zero dummy `វា`, zero `ត្រូវបាន...ដោយ`, zero AI clichés). History/Documentary/News uses dignified documentary Khmer (ZERO comedy slang `ហ្មង`/`Bro`/`មែនអត់?`); casual slang is strictly limited to comedy/dev skits.
+- [ ] **Real Maps, Real Images, Real Data & 3D WebGL:** Zero primitive PIL boxes/ellipses pretending to be maps or 3D, and no default Blender usage; maps use real Remotion + MapLibre GL / CesiumJS satellite/terrain tiles + real GeoJSON coordinates + real high-res archival/editorial images.
 - [ ] **Khmer Unicode Shaping:** Rendered via CoreText/HarfBuzz (`Kantumruy Pro`), zero split clusters (`្` subscripts/vowels intact), zero negative stroke width, zero AI-garbled on-screen Khmer text.
 
 ### C. Character Consistency & Visual Craft
@@ -67,7 +68,7 @@ Before delivering any video or production package, verify every item:
 - [ ] **Voice / Video / CC Alignment (`<= 60ms`):** Generated via Acoustic Clause-Locked `align_captions.py` (`gemini-acoustic-clauses` / `whisper` / `vtt`), zero stray spaces inside Khmer words, and post-render `verify_sync.py` + `qa_video.py` passed with **0 errors**.
 - [ ] **"Say A → Animate A" Focus:** Named on-screen objects receive minimal, clean emphasis (`1.03–1.05×` scale, accent border, or sibling dim) on their exact `triggerWord`.
 - [ ] **Lip-Sync Hygiene:** Speaking characters animate smoothly on Khmer vowels and close cleanly during pauses.
-- [ ] **Audio Balance & Ending:** Voice 100% intelligible over ducked BGM/SFX (`<= -1.0 dBTP`); deliberate clean ending with zero dead tail or abrupt chop.
+- [ ] **Audio Balance & Zero Outro SFX:** Voice 100% intelligible over ducked BGM (`<= -1.0 dBTP`); **ZERO outro sound effects** across all styles; clean natural ending with smooth BGM fade-out only.
 
 ---
 

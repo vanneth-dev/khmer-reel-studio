@@ -264,15 +264,19 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if useDesktopTTS {
 		var webErr error
 		if h.geminiAuth == nil {
-			webErr = fmt.Errorf("Gemini Desktop App TTS is not initialized")
+			webErr = fmt.Errorf("Gemini Desktop (Text to Speech) is not initialized")
 		} else {
 			chunks, acc, err := h.geminiAuth.SynthesizeSpeechChunksGeminiWeb(r.Context(), "", spokenText)
 			if err != nil {
 				webErr = err
 			} else {
 				pcmBytes, sampleRate, webErr = decodeAndStitchGeminiWebChunks(r.Context(), chunks, spokenText)
-				if webErr == nil && acc != nil && strings.TrimSpace(acc.Label) != "" {
-					req.Voice = fmt.Sprintf("Gemini Desktop (%s)", strings.TrimSpace(acc.Label))
+				if webErr == nil {
+					if acc != nil && strings.TrimSpace(acc.Label) != "" {
+						req.Voice = fmt.Sprintf("Gemini Desktop (Text to Speech) · %s", strings.TrimSpace(acc.Label))
+					} else {
+						req.Voice = "Gemini Desktop (Text to Speech)"
+					}
 				}
 			}
 		}
@@ -280,7 +284,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 			// Auto-fix: seamlessly fail over to Gemini API TTS or Free Native Khmer Neural TTS instead of failing.
 			keys := h.resolveKeys(req.APIKey)
 			if len(keys) > 0 {
-				log.Printf("Gemini Desktop Listen failed (%v); auto-failing over to Gemini API (Charon)", webErr)
+				log.Printf("Gemini Desktop (Text to Speech) failed (%v); auto-failing over to Gemini API (Charon)", webErr)
 				req.Model = "gemini-3.8-flash-tts"
 				req.Voice = "Charon"
 				if strings.TrimSpace(appliedStyle) == "" {
@@ -295,7 +299,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err != nil {
-				httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Desktop App TTS failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
+				httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Desktop (Text to Speech) failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
 				return
 			}
 		}

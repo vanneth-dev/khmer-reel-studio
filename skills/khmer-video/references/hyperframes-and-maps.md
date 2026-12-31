@@ -48,11 +48,19 @@ HyperFrames captures a **paused, seekable timeline frame by frame** in headless 
 
 ---
 
-## 3. Animated Map Documentaries (`Y10` — Remotion Maps / MapLibre / GeoJSON)
+## 3. Viral 3D Map & Documentary Pipeline (`Y10`, `N5`, `Y4` — Johnny Harris / Vox / Fern Video-as-Code Stack)
 
-Upgrade `Y10` (History, Geopolitics & Forgotten Systems Documentary) from static Ken Burns map images to real animated maps:
+**HARD QUALITY GATE — NO FAKE PIL MAPS, NO CLUNKY BLENDER:** Never draw crude PIL rectangles/ellipses pretending to be maps, and do NOT default to Blender for map documentaries. Use the real **Video-as-Code Documentary Stack** (**Remotion + MapLibre GL JS / CesiumJS / Three.js + HyperFrames**):
 
-- **2D Historical / Route Maps (Tier 0 Local):** Use **MapLibre GL** or **SVG + GeoJSON** inside Remotion or HyperFrames to animate camera pans/zooms, trade routes, border shifts, and pulsing location pins across Cambodia, Southeast Asia, or the world.
-- **3D Terrain & Globe Flyovers:** Use **MapLibre 3D terrain** or **CesiumJS** via Remotion Maps (`remotion-maps`) for cinematic elevation flyovers and multi-city journeys.
-- **Khmer Map Labels:** Always render place names, dates, and route callouts as clean `Kantumruy Pro Bold` HTML/CoreText overlays (parchment gold `#D97706` / warm cream `#F5EFE6` on dark slate glass) — never rely on raw map tile fonts for Khmer labels.
-- **Deterministic Rendering:** Pre-load or locally cache map tiles/GeoJSON styles and wait for `idle`/tile-load before capturing each frame so no blank tiles appear in the final MP4.
+1. **Real 3D Satellite / Vector Globe (`MapLibre GL JS` / `CesiumJS` inside Remotion):**
+   - Connect to real map styles & satellite/terrain imagery (Esri World Imagery, MapTiler/OSM vector tiles, Shaded Relief, Carto Dark Matter) with real latitude/longitude coordinates.
+   - Drive smooth 3D camera moves (`center`, `zoom`, `pitch: 45–65°`, `bearing`) mathematically via Remotion `useCurrentFrame()` + `interpolate()` / `spring()` (GEOlayers 3 feel with zero manual After Effects keyframing).
+   - Extrude real country/region GeoJSON borders, animate glowing dashed trade/water/military routes along real coordinates, and drop crisp HTML/SVG waypoint pins.
+2. **Real Archival / Editorial Images & 3D Layered Overlays (No Flat Placeholders):**
+   - Layer real high-resolution historical/editorial photos, Vox-style newspaper highlights, 3D CSS-perspective evidence cards, and real verified data charts directly over the live 3D map.
+   - Use smooth Ken Burns + subtle depth-of-field/drop-shadow transitions (`spring()` / cubic easing) synced to `timings.json`.
+3. **Khmer Typography (`Kantumruy Pro Bold` via Chromium HarfBuzz):**
+   - Render all place names, dates, route callouts, and lower-thirds as crisp HTML/CSS overlays (`#D97706` amber / `#F5EFE6` cream on dark translucent glass) — never rely on raw map tile fonts for Khmer labels.
+4. **Deterministic Tile Pre-Load & Zero Outro SFX:**
+   - Wait for MapLibre `idle` / tile load (`delayRender` / `continueRender`) before capturing each frame so zero blank tiles appear.
+   - End cleanly with voice + smooth BGM fade-out only (**ZERO outro sound effects**).

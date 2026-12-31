@@ -3,7 +3,8 @@ package config
 import "strings"
 
 const DesktopTTSModel = "gemini-desktop-tts"
-const DesktopTTSVoice = "Gemini-Desktop-Listen"
+const DesktopTTSVoice = "Gemini-Desktop-TTS"
+const LegacyDesktopTTSVoice = "Gemini-Desktop-Listen"
 
 const ReelVoice = "Charon"
 const ReelModel = "gemini-3.8-flash-tts"
@@ -23,7 +24,7 @@ func DefaultVoiceModel(voice, model string) (string, string) {
 	if voice == "" {
 		voice = ReelVoice
 	}
-	if model == DesktopTTSModel || voice == DesktopTTSVoice {
+	if model == DesktopTTSModel || voice == DesktopTTSVoice || voice == LegacyDesktopTTSVoice {
 		return DesktopTTSVoice, DesktopTTSModel
 	}
 	return voice, model

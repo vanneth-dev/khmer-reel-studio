@@ -82,6 +82,7 @@ function voiceBestFor(v: VoiceCatalogItem, lang: string): string {
       return km ? "Reels ឥតគិតថ្លៃ · ពន្យល់" : "Free Reels · Explainer";
     case "km-KH-SreymomNeural":
       return km ? "ផ្សាយលក់ឥតគិតថ្លៃ · អប់រំ" : "Free Ads · Education";
+    case "Gemini-Desktop-TTS":
     case "Gemini-Desktop-Listen":
       return km ? "សាកល្បងលឿន · គ្មាន Key" : "Quick Draft · No Key";
     case "Kore":
@@ -834,7 +835,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                             className="h-2 w-2 rounded-full"
                             style={{ backgroundColor: v.badgeColor }}
                           />
-                          <span>{lang === "km" ? v.nameKm.split(" ")[0] : v.id === "km-KH-PisethNeural" ? "Piseth" : v.id === "km-KH-SreymomNeural" ? "Sreymom" : v.id}</span>
+                          <span>{(v.id === "Gemini-Desktop-TTS" || v.id === "Gemini-Desktop-Listen") ? "Gemini Desktop (Text to Speech)" : lang === "km" ? v.nameKm.split(" ")[0] : v.id === "km-KH-PisethNeural" ? "Piseth" : v.id === "km-KH-SreymomNeural" ? "Sreymom" : v.id}</span>
                           <span className="text-[10px] opacity-75 tabular-nums">{v.khmerScore}%</span>
                         </button>
                       );

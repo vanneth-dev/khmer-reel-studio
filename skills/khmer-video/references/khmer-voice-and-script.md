@@ -26,9 +26,13 @@ Load this reference during **Step 1 (Script)** and **Step 2 (Voiceover)**.
 
 > **Guided Mode prompt:** `បងចង់ប្រើសំឡេង Khmer Native Phnom Penh មួយណា?` → show `Charon (Proven Phnom Penh Default)`, `Kore`, `Puck`, `Orus`, `2-Speaker Dialogue`, or `សំឡេងផ្ទាល់ខ្លួន / Recording`.
 
-### Mandatory Native Phnom Penh Khmer Style Direction (Apply to EVERY Voice)
+### Mandatory Genre-Matched Voice Style Directions (Pick the Exact Match)
 
-> Read ONLY the exact Khmer script below word-for-word without adding, improvising, or repeating any extra lines. Real native Cambodian speaker from Phnom Penh speaking modern everyday Phnom Penh Khmer directly into a close podcast mic, like a warm, witty older brother/friend chatting across a coffee table—never like a TV newsreader, radio announcer, or AI narrator. STRICTLY 100% native non-tonal Phnom Penh Cambodian Khmer pronunciation, flat-syllable stress, and authentic Cambodian chest resonance. Preserve natural Khmer vowel lengths and sentence endings. Use pitch for expression only, never to assign tones to syllables. Relaxed natural breathing, subtle micro-pauses between thoughts, natural speed shifts (lighter and quicker on casual setup phrases, leaning in slightly slower on key takeaways), and smooth same-voice transitions into English tech terms without breaking Cambodian chest resonance. Keep a genuine friendly smile in the voice and crisp, effortless pronunciation. After the funniest line, give one short, soft, natural chuckle (សើចតិចៗ) in the same voice, then resume clearly. Skip the chuckle for serious material or when there is no joke. Never laugh over words, never over-act, and never read stage directions aloud.
+- **A. History, Documentary, News & Serious Analysis (`Y1`, `Y4`, `Y8`, `Y10`, `Y11`, `Y13`, `Y14`, `N1–N6`):**
+  > Read ONLY the exact Khmer script below word-for-word without adding, improvising, or repeating any extra lines. Real native Cambodian narrator from Phnom Penh speaking dignified, deeply engaging, personal documentary Khmer into a close studio mic — warm, thoughtful, calm authority with genuine human curiosity and gravitas, never funny, never casual slang, never robotic, and never like a hyped YouTube presenter. STRICTLY 100% native non-tonal Cambodian Khmer pronunciation, flat-syllable stress, and authentic Cambodian chest resonance. Preserve natural Khmer vowel lengths, formal-natural grammar, and measured documentary pauses between ideas. Smooth same-voice pronunciation of English proper nouns and terms without breaking Cambodian chest resonance. ZERO chuckling, ZERO laughing, ZERO comedic inflections, and never read stage directions aloud.
+
+- **B. Casual Comedy, Dev Skits & Playful Reels ONLY (`1`, `6`, `R1`, `R8`, `R9`, `Y9`):**
+  > Read ONLY the exact Khmer script below word-for-word without adding, improvising, or repeating any extra lines. Real native Cambodian speaker from Phnom Penh speaking modern everyday Phnom Penh Khmer directly into a close podcast mic, like a warm, witty older brother/friend chatting across a coffee table—never like a TV newsreader, radio announcer, or AI narrator. STRICTLY 100% native non-tonal Phnom Penh Cambodian Khmer pronunciation, flat-syllable stress, and authentic Cambodian chest resonance. Preserve natural Khmer vowel lengths and sentence endings. Use pitch for expression only, never to assign tones to syllables. Relaxed natural breathing, subtle micro-pauses between thoughts, and smooth same-voice transitions into English tech terms without breaking Cambodian chest resonance. After the funniest line, give one short, soft, natural chuckle (សើចតិចៗ) in the same voice, then resume clearly. Never laugh over words, never over-act, and never read stage directions aloud.
 
 ### Ultra-Human Khmer Voice Rules
 
@@ -40,11 +44,16 @@ Load this reference during **Step 1 (Script)** and **Step 2 (Voiceover)**.
 
 ---
 
-## 2. 100% Native Spoken Khmer (`ភាសានិយាយ`, Never Textbook `ភាសាសរសេរ`)
+## 2. Mandatory Khmer Writing Standard (`studio/khmer-kb/00-khmer-writing-style-guide.md`) & Genre Register
 
-Write from the user's chosen **Writer Position** (default: playful senior colleague) and **Tone**. Open with a **3-second cold-open hook** (pain point, funny mistake, bold claim, or curiosity gap)—never `"ថ្ងៃនេះខ្ញុំចង់បង្រៀន..."`.
+**ALWAYS check every script against `$STUDIO/studio/khmer-kb/00-khmer-writing-style-guide.md` before TTS:**
+- **Personal Human Writer Voice:** Write like a real Cambodian human author/documentarian with depth, clarity, and rhythm — never like translated English or generic AI templates. Eliminate dummy `"វា"` subjects, excessive `"ត្រូវបាន...ដោយ"` passive voice, `"ធ្វើការ..."` padding, and AI clichés (`នេះគឺជា...`, `សរុបមក...`, `សូមស្វាគមន៍មកកាន់...`).
+- **Chuon Nath / NCKL Orthography:** Verify spelling (`តម្លៃ`, `សម្រាប់`, `សម្រេច`, `ដំឡើង`, `កម្មវិធី`, `បច្ចេកវិទ្យា`, `អភិវឌ្ឍន៍`, `ព័ត៌មាន`, `សុវត្ថិភាព`, `ប្រសិទ្ធភាព`, `អ្នកប្រើប្រាស់`) and clean punctuation (`។`, `៖`).
+- **Strict Register Split (NEVER Mix Comedy Slang into History/Documentary/News!):**
+  1. **History, Documentary, News & Serious Analysis (`Y1`, `Y4`, `Y8`, `Y10`, `Y11`, `Y13`, `Y14`, `N1–N6`):** Use proper, dignified, human documentary Khmer with standard natural connectors (`ដូច្នេះ`, `ប៉ុន្តែ`, `ដោយសារ`, `ទោះជាយ៉ាងណា`, `ផ្ទុយទៅវិញ`, `លើសពីនេះ`). **FORBIDDEN:** comedy/street slang (`ហ្មង`, `Bro`, `ម៉េចបាន`, `មែនអត់?`, `ចប់ហ្មង`, `ញាក់សាច់`).
+  2. **Comedy, Dev Skits & Playful Reels ONLY (`1`, `6`, `R1`, `R8`, `R9`, `Y9`):** Use the casual Phnom Penh spoken register below (`អ៊ីចឹង`, `តែ`, `ហ្មង`, `តើ`, `ណា`) to sound natural and funny.
 
-### Textbook → Spoken Swaps
+### Casual Spoken Swaps & Slang Bank (ONLY for Comedy / Dev Skits `R1`, `R8`, `R9`, `Y9` — NEVER for History/Docs/News)
 
 | Avoid (Textbook `ភាសាសរសេរ`) | Use (Phnom Penh `ភាសានិយាយ`) |
 | --- | --- |

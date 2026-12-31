@@ -1715,8 +1715,12 @@ export const AutomationPage: React.FC = () => {
 
                 {/* Voice & Voice Style Picker (shown when Voice News TTS is checked) */}
                 {config.newsVoiceEnabled && (() => {
+                  const normalizedNewsVoice =
+                    config.newsVoice === "Gemini-Desktop-Listen"
+                      ? "Gemini-Desktop-TTS"
+                      : config.newsVoice || "";
                   const activeVoice =
-                    voiceCatalog.find((v) => v.id === config.newsVoice) ||
+                    voiceCatalog.find((v) => v.id === normalizedNewsVoice) ||
                     voiceCatalog.find((v) => v.isDefault) ||
                     voiceCatalog[0] ||
                     null;
@@ -1995,7 +1999,7 @@ export const AutomationPage: React.FC = () => {
                       <VoicePickerModal
                         open={voicePickerOpen}
                         voices={voiceCatalog}
-                        selectedVoiceId={config.newsVoice || ""}
+                        selectedVoiceId={normalizedNewsVoice}
                         voiceStyle={config.newsVoiceStyle || ""}
                         onSelect={(v) => {
                           setConfig({ ...config, newsVoice: v.id });

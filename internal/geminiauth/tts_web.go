@@ -72,6 +72,18 @@ const installAudioCaptureJS = `(() => {
 		return origCreateObjURL(obj);
 	};
 
+	if (window.Audio && !window.Audio.__krsMutedWrapped) {
+		const OrigAudio = window.Audio;
+		const MutedAudio = function(...args) {
+			const el = new OrigAudio(...args);
+			try { el.muted = true; el.volume = 0; } catch (_) {}
+			return el;
+		};
+		MutedAudio.prototype = OrigAudio.prototype;
+		MutedAudio.__krsMutedWrapped = true;
+		window.Audio = MutedAudio;
+	}
+
 	const origPlay = HTMLMediaElement.prototype.play;
 	HTMLMediaElement.prototype.play = function() {
 		try {
@@ -565,7 +577,7 @@ func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient
 	}
 
 	if lastText == "" {
-		return SynthesizedAudioChunk{}, fmt.Errorf("Gemini Desktop/Web did not render a response bubble for Listen TTS")
+		return SynthesizedAudioChunk{}, fmt.Errorf("Gemini Desktop (Text to Speech) did not render a response bubble")
 	}
 
 	clickRes, _ := cdp.EvalString(ctx, clickListenButtonJS)
@@ -574,7 +586,7 @@ func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient
 		clickRes, _ = cdp.EvalString(ctx, clickListenMenuItemJS)
 	}
 	if clickRes != "CLICKED_DIRECT" && clickRes != "CLICKED_MENU" {
-		return SynthesizedAudioChunk{}, fmt.Errorf("could not find Gemini Listen button on response (%s)", clickRes)
+		return SynthesizedAudioChunk{}, fmt.Errorf("could not find Gemini Text to Speech control on response (%s)", clickRes)
 	}
 
 	var bestB64 string
@@ -655,7 +667,7 @@ func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient
 		const net = (window.__krsNetLog || []).slice(-8);
 		return JSON.stringify({ audios, caps, net });
 	})()`)
-	return SynthesizedAudioChunk{}, fmt.Errorf("timed out capturing Gemini Desktop/Web Listen audio (click=%s, diag=%s)", clickRes, diag)
+	return SynthesizedAudioChunk{}, fmt.Errorf("timed out capturing Gemini Desktop (Text to Speech) audio (click=%s, diag=%s)", clickRes, diag)
 }
 
 func (m *Manager) runTTSChunksOnEngine(ctx context.Context, useObscura, headless, skipLiveChrome bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile string, textChunks []string) ([]SynthesizedAudioChunk, error) {
@@ -782,7 +794,7 @@ func (m *Manager) SynthesizeSpeechGeminiWeb(ctx context.Context, preferredID, sc
 		return nil, "", acc, err
 	}
 	if len(chunks) == 0 {
-		return nil, "", acc, fmt.Errorf("no audio captured from Gemini Web Listen")
+		return nil, "", acc, fmt.Errorf("no audio captured from Gemini Desktop (Text to Speech)")
 	}
 	return chunks[0].Bytes, chunks[0].MimeType, acc, nil
 }

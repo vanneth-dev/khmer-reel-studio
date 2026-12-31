@@ -175,7 +175,7 @@ func Load() AppConfig {
 		Models: []OptionItem{
 			{ID: "gemini-3.8-flash-tts", Label: "Gemini 3.8 Flash TTS (Default)", Description: "Native Phnom Penh Khmer via GEMINI_API_KEY (auto-falls back to free Edge TTS when no key)"},
 			{ID: "edge-neural-khmer", Label: "Native Khmer Neural TTS (Free Backup)", Description: "100% native Cambodian Khmer, free, no API key"},
-			{ID: DesktopTTSModel, Label: "Gemini Desktop App TTS (Web Session)", Description: "Uses your connected Gemini Desktop/Web session Listen voice — no API key"},
+			{ID: DesktopTTSModel, Label: "Gemini Desktop (Text to Speech)", Description: "Uses your connected Gemini Desktop/Web session text-to-speech — no API key"},
 			{ID: "gemini-2.5-flash-preview-tts", Label: "Gemini 2.5 Flash TTS (API Key Backup)", Description: "Fast backup via GEMINI_API_KEY"},
 			{ID: "gemini-2.5-pro-preview-tts", Label: "Gemini 2.5 Pro TTS (API Key Backup)", Description: "Highest quality backup via GEMINI_API_KEY"},
 		},
@@ -184,7 +184,7 @@ func Load() AppConfig {
 			{ID: "Kore", Label: "Kore (Native Khmer Female · Gemini)", Description: "Clear, bright female — Gemini 3.8 Flash Khmer voice"},
 			{ID: "km-KH-PisethNeural", Label: "Piseth (Native Khmer Male · Free Backup)", Description: "100% native Cambodian male — free Edge TTS backup, no API key"},
 			{ID: "km-KH-SreymomNeural", Label: "Sreymom (Native Khmer Female · Free Backup)", Description: "100% native Cambodian female — free Edge TTS backup, no API key"},
-			{ID: DesktopTTSVoice, Label: "Gemini Desktop App Voice (Web Session)", Description: "Uses Gemini Desktop/Web Listen voice — no API key needed"},
+			{ID: DesktopTTSVoice, Label: "Gemini Desktop (Text to Speech)", Description: "Uses Gemini Desktop/Web text-to-speech — no API key needed"},
 			{ID: "Orus", Label: "Orus (Gemini API)", Description: "Firm, confident male"},
 			{ID: "Puck", Label: "Puck (Gemini API)", Description: "Upbeat, lively male"},
 			{ID: "Fenrir", Label: "Fenrir (Gemini API)", Description: "Excitable, energetic male"},

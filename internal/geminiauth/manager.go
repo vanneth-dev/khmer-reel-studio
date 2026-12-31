@@ -790,6 +790,7 @@ func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless
 			"--no-first-run",
 			"--no-default-browser-check",
 			"--window-size=1280,900",
+			"--mute-audio",
 		}
 		if useHeadless {
 			if !usingHeadlessShell {
