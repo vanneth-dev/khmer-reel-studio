@@ -24,6 +24,9 @@ import { useI18n } from "../../shared/i18n/I18nContext";
 import {
   VIDEO_STYLES,
   extractErrorMessage,
+  getVideoStyleBlenderInfo,
+  styleUsesBlender,
+  type BlenderUsageMode,
   type StudioConfig,
   type StudioProject,
   type VideoJob,
@@ -60,14 +63,25 @@ const DURATION_OPTIONS: SelectOption[] = [
   { value: "20-60min", label: "20–60+ min Full Book" },
 ];
 
-type CategoryFilter = "all" | VideoStyleCategory;
+type CategoryFilter = "all" | "blender" | VideoStyleCategory;
 
-const CATEGORY_TABS: { id: CategoryFilter; label: string }[] = [
-  { id: "all", label: "ទាំងអស់" },
-  { id: "reels", label: "Reels (R1–R8)" },
-  { id: "youtube", label: "YouTube វែង (Y1–Y14)" },
-  { id: "classic", label: "Tools & Classic (T1–T7)" },
+const CATEGORY_TABS: { id: CategoryFilter; labelKm: string; labelEn: string }[] = [
+  { id: "all", labelKm: "ទាំងអស់", labelEn: "All" },
+  { id: "blender", labelKm: "ប្រើ Blender", labelEn: "Uses Blender" },
+  { id: "reels", labelKm: "Reels (R1–R11)", labelEn: "Reels (R1–R11)" },
+  { id: "youtube", labelKm: "YouTube វែង (Y1–Y14)", labelEn: "YouTube Long (Y1–Y14)" },
+  { id: "classic", labelKm: "Tools & Classic (T1–T7)", labelEn: "Tools & Classic (T1–T7)" },
 ];
+
+function getBlenderBadgeClass(mode: BlenderUsageMode): string {
+  if (mode === "primary") {
+    return "bg-amber-50 text-amber-800 border-amber-200";
+  }
+  if (mode === "hybrid") {
+    return "bg-sky-50 text-sky-800 border-sky-200";
+  }
+  return "bg-slate-50 text-slate-600 border-slate-200";
+}
 
 interface VideoStudioPageProps {
   config: StudioConfig | null;
@@ -250,12 +264,16 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
       all: VIDEO_STYLES.length,
+      blender: 0,
       reels: 0,
       youtube: 0,
       classic: 0,
     };
     for (const s of VIDEO_STYLES) {
       counts[s.category] += 1;
+      if (styleUsesBlender(s.id)) {
+        counts.blender += 1;
+      }
     }
     return counts;
   }, []);
@@ -271,13 +289,19 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const filteredStyles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return VIDEO_STYLES.filter((s) => {
-      if (categoryFilter !== "all" && s.category !== categoryFilter) {
+      const blenderInfo = getVideoStyleBlenderInfo(s.id);
+      if (categoryFilter === "blender") {
+        if (blenderInfo.mode === "none") {
+          return false;
+        }
+      } else if (categoryFilter !== "all" && s.category !== categoryFilter) {
         return false;
       }
       if (!q) {
         return true;
       }
-      const haystack = `${s.code} ${s.name} ${s.khmerLabel} ${s.khmerSummary} ${s.khmerBestFor} ${s.engine}`.toLowerCase();
+      const blenderKeyword = blenderInfo.mode === "none" ? "no blender" : `blender ${blenderInfo.mode}`;
+      const haystack = `${s.code} ${s.name} ${s.khmerLabel} ${s.khmerSummary} ${s.khmerBestFor} ${s.engine} ${blenderKeyword}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [categoryFilter, searchQuery]);
@@ -614,6 +638,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           <div className="flex flex-wrap items-center gap-1">
             {CATEGORY_TABS.map((tab) => {
               const active = categoryFilter === tab.id;
+              const tabLabel = lang === "km" ? tab.labelKm : tab.labelEn;
               return (
                 <button
                   key={tab.id}
@@ -625,7 +650,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                       : "bg-white text-[var(--studio-secondary)] border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
                   }`}
                 >
-                  {tab.label}{" "}
+                  {tabLabel}{" "}
                   <span className={active ? "opacity-75" : "text-[var(--studio-muted)]"}>
                     {categoryCounts[tab.id]}
                   </span>
@@ -640,7 +665,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ស្វែងរក Style (R1, Y10, Y14, សៀវភៅ)..."
+              placeholder={
+                lang === "km"
+                  ? "ស្វែងរក Style (R1, Y10, Blender, សៀវភៅ)..."
+                  : "Search styles (R1, Y10, Blender, book)..."
+              }
               className="w-full pl-8 pr-2.5 py-1 text-xs rounded-[3px] border border-[var(--studio-border)] bg-white focus:outline-none focus:border-[var(--studio-primary)]"
             />
           </div>
@@ -651,6 +680,13 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
             const active = style.id === selectedStyleId;
             const styleExamples = examplesByStyleId.get(style.id) ?? [];
             const previewThumb = styleExamples.find((p) => p.thumbnailUrl)?.thumbnailUrl;
+            const blenderInfo = getVideoStyleBlenderInfo(style.id);
+            let blenderBadgeText = "";
+            if (blenderInfo.mode === "primary") {
+              blenderBadgeText = t("video.blenderPrimaryBadge");
+            } else if (blenderInfo.mode === "hybrid") {
+              blenderBadgeText = t("video.blenderHybridBadge");
+            }
             return (
               <button
                 key={style.id}
@@ -672,6 +708,14 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
                       <span className="text-[10px] text-[var(--studio-muted)]">
                         {style.defaultFormat}
                       </span>
+                      {blenderBadgeText && (
+                        <span
+                          className={`px-1.5 py-[1px] text-[10px] font-medium rounded-[2px] border leading-tight shrink-0 ${getBlenderBadgeClass(blenderInfo.mode)}`}
+                          title={lang === "km" ? blenderInfo.noteKm : blenderInfo.noteEn}
+                        >
+                          {blenderBadgeText}
+                        </span>
+                      )}
                     </div>
                     {styleExamples.length > 0 && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--studio-success-ink)] shrink-0">
@@ -737,6 +781,29 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
             <p className="text-xs text-[var(--studio-secondary)] leading-relaxed pt-1">
               {selectedStyle.khmerSummary}
             </p>
+            {(() => {
+              const selectedBlender = getVideoStyleBlenderInfo(selectedStyle.id);
+              let statusLabel = t("video.blenderNoneStatus");
+              if (selectedBlender.mode === "primary") {
+                statusLabel = t("video.blenderPrimaryStatus");
+              } else if (selectedBlender.mode === "hybrid") {
+                statusLabel = t("video.blenderHybridStatus");
+              }
+              const blenderNote =
+                lang === "km" ? selectedBlender.noteKm : selectedBlender.noteEn;
+              return (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                  <span
+                    className={`px-2 py-0.5 font-semibold rounded-[3px] border shrink-0 ${getBlenderBadgeClass(selectedBlender.mode)}`}
+                  >
+                    {statusLabel}
+                  </span>
+                  <span className="text-[var(--studio-secondary)]">
+                    {blenderNote}
+                  </span>
+                </div>
+              );
+            })()}
             <p className="text-[11px] text-[var(--studio-muted)]">
               <span className="font-medium text-[var(--studio-ink)]">
                 ស័ក្តិសមសម្រាប់៖{" "}

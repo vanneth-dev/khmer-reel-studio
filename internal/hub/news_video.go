@@ -312,13 +312,16 @@ func (h *Handler) runNewsVideoPipeline(
 		promptBuilder.WriteString(postText)
 	}
 
+	videoAgent, videoUseWeb, videoDisableWebFallback := autopilotVideoEngineArgs(cfg)
 	job, err := h.video.StartJob(video.VideoGenRequest{
-		Topic:       promptBuilder.String(),
-		VisualStyle: style,
-		Format:      format,
-		Duration:    duration,
-		ProjectName: projectName,
-		UseWebAuth:  cfg.NewsUseGeminiWeb,
+		Topic:              promptBuilder.String(),
+		VisualStyle:        style,
+		Format:             format,
+		Duration:           duration,
+		ProjectName:        projectName,
+		Agent:              videoAgent,
+		UseWebAuth:         videoUseWeb,
+		DisableWebFallback: videoDisableWebFallback,
 	})
 	if err != nil {
 		errMsg := "Failed to start news video job: " + err.Error()

@@ -89,27 +89,29 @@ type CampaignJob struct {
 }
 
 type AutomationConfig struct {
-	Preset                string   `json:"preset"` // one_per_day | two_per_day | weekdays_only | weekends_only | manual_approval | full_auto
-	Enabled               bool     `json:"enabled"`
-	RequireApproval       bool     `json:"requireApproval"`
-	Timezone              string   `json:"timezone"`
-	Times                 []string `json:"times"` // e.g. ["19:30"] or ["12:00","19:30"]
-	DefaultGroupID        string   `json:"defaultGroupId"`
-	DefaultDestinationIDs []string `json:"defaultDestinationIds"`
-	AutoGenEnabled        bool     `json:"autoGenEnabled"`
-	AutoGenNiche          string   `json:"autoGenNiche"`
-	AutoGenStyle          string   `json:"autoGenStyle"`
-	AutoGenFormat         string   `json:"autoGenFormat"`
-	AutoGenDuration       string   `json:"autoGenDuration"`
-	AutoGenDailyTarget    int      `json:"autoGenDailyTarget"`
-	AutoGenScheduleAfter  bool     `json:"autoGenScheduleAfter"`
-	NewsResearchEnabled   bool     `json:"newsResearchEnabled"`
-	NewsResearchTopics    string   `json:"newsResearchTopics"`
-	NewsUseGeminiWeb      bool     `json:"newsUseGeminiWeb"`
-	NewsIntervalMinutes   int      `json:"newsIntervalMinutes"`
-	NewsActiveStartHour   int      `json:"newsActiveStartHour"`
-	NewsActiveEndHour     int      `json:"newsActiveEndHour"`
-	NewsMaxPerDay         int      `json:"newsMaxPerDay"`
+	Preset                 string   `json:"preset"` // one_per_day | two_per_day | weekdays_only | weekends_only | manual_approval | full_auto
+	Enabled                bool     `json:"enabled"`
+	RequireApproval        bool     `json:"requireApproval"`
+	Timezone               string   `json:"timezone"`
+	Times                  []string `json:"times"` // e.g. ["19:30"] or ["12:00","19:30"]
+	DefaultGroupID         string   `json:"defaultGroupId"`
+	DefaultDestinationIDs  []string `json:"defaultDestinationIds"`
+	AutoGenEnabled         bool     `json:"autoGenEnabled"`
+	AutoGenNiche           string   `json:"autoGenNiche"`
+	AutoGenStyle           string   `json:"autoGenStyle"`
+	AutoGenFormat          string   `json:"autoGenFormat"`
+	AutoGenDuration        string   `json:"autoGenDuration"`
+	AutoGenDailyTarget     int      `json:"autoGenDailyTarget"`
+	AutoGenScheduleAfter   bool     `json:"autoGenScheduleAfter"`
+	NewsResearchEnabled    bool     `json:"newsResearchEnabled"`
+	NewsResearchTopics     string   `json:"newsResearchTopics"`
+	NewsUseGeminiWeb       bool     `json:"newsUseGeminiWeb"`
+	AIEngine               string   `json:"aiEngine"`     // local_agent | auto | gemini_web
+	LocalAIAgent           string   `json:"localAiAgent"` // auto | claude | codex | agy | gemini | ollama | omlx | ...
+	NewsIntervalMinutes    int      `json:"newsIntervalMinutes"`
+	NewsActiveStartHour    int      `json:"newsActiveStartHour"`
+	NewsActiveEndHour      int      `json:"newsActiveEndHour"`
+	NewsMaxPerDay          int      `json:"newsMaxPerDay"`
 	NewsVoiceEnabled       bool     `json:"newsVoiceEnabled"`
 	NewsVoice              string   `json:"newsVoice"`
 	NewsVoiceStyle         string   `json:"newsVoiceStyle"`
@@ -309,6 +311,8 @@ VALUES (1, 'one_per_day', 0, 1, 'Asia/Phnom_Penh', '["19:30"]', '', '[]', %s);
 		"ALTER TABLE automation_config ADD COLUMN news_video_format TEXT NOT NULL DEFAULT '9:16';",
 		"ALTER TABLE automation_config ADD COLUMN news_video_duration TEXT NOT NULL DEFAULT '45-60s';",
 		"ALTER TABLE automation_config ADD COLUMN news_video_schedule_after INTEGER NOT NULL DEFAULT 1;",
+		"ALTER TABLE automation_config ADD COLUMN ai_engine TEXT NOT NULL DEFAULT '';",
+		"ALTER TABLE automation_config ADD COLUMN local_ai_agent TEXT NOT NULL DEFAULT 'auto';",
 	}
 	for _, m := range migrations {
 		_ = db.execSQL(m)
@@ -786,25 +790,27 @@ func (db *SocialDB) RecomputeCampaignStatus(campaignID string) error {
 
 func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 	def := AutomationConfig{
-		Preset:                "one_per_day",
-		Enabled:               false,
-		RequireApproval:       true,
-		Timezone:              "Asia/Phnom_Penh",
-		Times:                 []string{"19:30"},
-		DefaultDestinationIDs: []string{},
-		AutoGenEnabled:        false,
-		AutoGenNiche:          "Khmer tech, AI tools, coding comedy & digital safety for Cambodia",
-		AutoGenStyle:          "AI recommendation",
-		AutoGenFormat:         "9:16",
-		AutoGenDuration:       "45-60s",
-		AutoGenDailyTarget:    1,
-		AutoGenScheduleAfter:  true,
-		NewsResearchEnabled:   false,
-		NewsResearchTopics:    "Cambodia breaking news, AI & tech updates today",
-		NewsUseGeminiWeb:      true,
-		NewsIntervalMinutes:   0, // 0 = Smart Auto pacing
-		NewsActiveStartHour:   7,
-		NewsActiveEndHour:     22,
+		Preset:                 "one_per_day",
+		Enabled:                false,
+		RequireApproval:        true,
+		Timezone:               "Asia/Phnom_Penh",
+		Times:                  []string{"19:30"},
+		DefaultDestinationIDs:  []string{},
+		AutoGenEnabled:         false,
+		AutoGenNiche:           "Khmer tech, AI tools, coding comedy & digital safety for Cambodia",
+		AutoGenStyle:           "AI recommendation",
+		AutoGenFormat:          "9:16",
+		AutoGenDuration:        "45-60s",
+		AutoGenDailyTarget:     1,
+		AutoGenScheduleAfter:   true,
+		NewsResearchEnabled:    false,
+		NewsResearchTopics:     "Cambodia breaking news, AI & tech updates today",
+		NewsUseGeminiWeb:       true,
+		AIEngine:               "auto",
+		LocalAIAgent:           "auto",
+		NewsIntervalMinutes:    0, // 0 = Smart Auto pacing
+		NewsActiveStartHour:    7,
+		NewsActiveEndHour:      22,
 		NewsMaxPerDay:          4,
 		NewsVoiceFormat:        "ogg",
 		NewsVideoEnabled:       false,
@@ -830,6 +836,8 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		       news_research_enabled AS newsResearchEnabledInt,
 		       news_research_topics AS newsResearchTopics,
 		       news_use_gemini_web AS newsUseGeminiWebInt,
+		       ai_engine AS aiEngine,
+		       local_ai_agent AS localAiAgent,
 		       news_interval_minutes AS newsIntervalMinutes,
 		       news_active_start_hour AS newsActiveStartHour,
 		       news_active_end_hour AS newsActiveEndHour,
@@ -867,6 +875,8 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		NewsResearchEnabledInt    int    `json:"newsResearchEnabledInt"`
 		NewsResearchTopics        string `json:"newsResearchTopics"`
 		NewsUseGeminiWebInt       int    `json:"newsUseGeminiWebInt"`
+		AIEngine                  string `json:"aiEngine"`
+		LocalAIAgent              string `json:"localAiAgent"`
 		NewsIntervalMinutes       int    `json:"newsIntervalMinutes"`
 		NewsActiveStartHour       int    `json:"newsActiveStartHour"`
 		NewsActiveEndHour         int    `json:"newsActiveEndHour"`
@@ -940,6 +950,11 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 	if strings.TrimSpace(r.NewsVideoDuration) == "" {
 		r.NewsVideoDuration = def.NewsVideoDuration
 	}
+	aiEngine := NormalizeAutomationAIEngine(r.AIEngine, r.NewsUseGeminiWebInt != 0)
+	localAgent := strings.TrimSpace(r.LocalAIAgent)
+	if localAgent == "" {
+		localAgent = "auto"
+	}
 	return AutomationConfig{
 		Preset:                 r.Preset,
 		Enabled:                r.EnabledInt != 0,
@@ -957,7 +972,9 @@ func (db *SocialDB) GetAutomationConfig() (AutomationConfig, error) {
 		AutoGenScheduleAfter:   r.AutoGenScheduleAfterInt != 0,
 		NewsResearchEnabled:    r.NewsResearchEnabledInt != 0,
 		NewsResearchTopics:     r.NewsResearchTopics,
-		NewsUseGeminiWeb:       r.NewsUseGeminiWebInt != 0,
+		NewsUseGeminiWeb:       aiEngine != "local_agent",
+		AIEngine:               aiEngine,
+		LocalAIAgent:           localAgent,
 		NewsIntervalMinutes:    r.NewsIntervalMinutes,
 		NewsActiveStartHour:    r.NewsActiveStartHour,
 		NewsActiveEndHour:      r.NewsActiveEndHour,
@@ -1031,6 +1048,12 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 	if cfg.NewsVideoFormat != "9:16" && cfg.NewsVideoFormat != "16:9" {
 		cfg.NewsVideoFormat = "9:16"
 	}
+	cfg.AIEngine = NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
+	cfg.NewsUseGeminiWeb = cfg.AIEngine != "local_agent"
+	cfg.LocalAIAgent = strings.TrimSpace(cfg.LocalAIAgent)
+	if cfg.LocalAIAgent == "" {
+		cfg.LocalAIAgent = "auto"
+	}
 	if strings.TrimSpace(cfg.NewsVideoDuration) == "" {
 		cfg.NewsVideoDuration = "45-60s"
 	}
@@ -1068,16 +1091,32 @@ func (db *SocialDB) SaveAutomationConfig(cfg AutomationConfig) error {
 INSERT OR REPLACE INTO automation_config
 (id, preset, enabled, require_approval, timezone, times_json, default_group_id, default_destination_ids_json,
  auto_gen_enabled, auto_gen_niche, auto_gen_style, auto_gen_format, auto_gen_duration, auto_gen_daily_target, auto_gen_schedule_after,
- news_research_enabled, news_research_topics, news_use_gemini_web, news_interval_minutes, news_active_start_hour, news_active_end_hour, news_max_per_day, news_voice_enabled, news_voice, news_voice_style, news_voice_format,
+ news_research_enabled, news_research_topics, news_use_gemini_web, ai_engine, local_ai_agent, news_interval_minutes, news_active_start_hour, news_active_end_hour, news_max_per_day, news_voice_enabled, news_voice, news_voice_style, news_voice_format,
  news_video_enabled, news_video_style, news_video_format, news_video_duration, news_video_schedule_after, updated_at)
-VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %d, %d, %d, %d, %d, %s, %s, %s, %d, %s, %s, %s, %d, %s);
+VALUES (1, %s, %d, %d, %s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %d, %d, %s, %d, %s, %s, %d, %d, %d, %d, %d, %s, %s, %s, %d, %s, %s, %s, %d, %s);
 `,
 		sqlQuote(cfg.Preset), enInt, reqInt, sqlQuote(cfg.Timezone), sqlQuote(string(timesJSON)), sqlQuote(cfg.DefaultGroupID), sqlQuote(string(destJSON)),
 		autoGenInt, sqlQuote(cfg.AutoGenNiche), sqlQuote(cfg.AutoGenStyle), sqlQuote(cfg.AutoGenFormat), sqlQuote(cfg.AutoGenDuration), cfg.AutoGenDailyTarget, schedAfterInt,
-		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, cfg.NewsIntervalMinutes, cfg.NewsActiveStartHour, cfg.NewsActiveEndHour, cfg.NewsMaxPerDay, newsVoiceInt, sqlQuote(cfg.NewsVoice), sqlQuote(cfg.NewsVoiceStyle), sqlQuote(cfg.NewsVoiceFormat),
+		newsEnInt, sqlQuote(cfg.NewsResearchTopics), newsWebInt, sqlQuote(cfg.AIEngine), sqlQuote(cfg.LocalAIAgent), cfg.NewsIntervalMinutes, cfg.NewsActiveStartHour, cfg.NewsActiveEndHour, cfg.NewsMaxPerDay, newsVoiceInt, sqlQuote(cfg.NewsVoice), sqlQuote(cfg.NewsVoiceStyle), sqlQuote(cfg.NewsVoiceFormat),
 		newsVidInt, sqlQuote(cfg.NewsVideoStyle), sqlQuote(cfg.NewsVideoFormat), sqlQuote(cfg.NewsVideoDuration), newsVidSchedInt, sqlQuote(now),
 	)
 	return db.execSQL(q)
+}
+
+func NormalizeAutomationAIEngine(raw string, legacyUseGeminiWeb bool) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "local_agent", "local", "local_ai", "agentic":
+		return "local_agent"
+	case "gemini_web", "gemini":
+		return "gemini_web"
+	case "auto":
+		return "auto"
+	default:
+		if !legacyUseGeminiWeb {
+			return "local_agent"
+		}
+		return "auto"
+	}
 }
 
 func (db *SocialDB) InsertAutomationRun(r AutomationRun) error {

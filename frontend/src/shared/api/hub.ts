@@ -133,6 +133,8 @@ export interface AutomationConfig {
   newsResearchEnabled?: boolean;
   newsResearchTopics?: string;
   newsUseGeminiWeb?: boolean;
+  aiEngine?: "local_agent" | "auto" | "gemini_web" | string;
+  localAiAgent?: string;
   newsIntervalMinutes?: number;
   newsActiveStartHour?: number;
   newsActiveEndHour?: number;
@@ -544,8 +546,10 @@ export interface NewsPostLog {
 
 export async function generateDevNewsPost(options: {
   topics?: string;
-  source: "devnewskh" | "gemini";
+  source: "devnewskh" | "gemini" | "local_agent" | "auto";
   useGeminiWeb?: boolean;
+  aiEngine?: string;
+  localAiAgent?: string;
 }): Promise<{
   source: string;
   title: string;
@@ -574,7 +578,9 @@ export async function generateDevNewsPost(options: {
     {
       topics: options.topics ?? "",
       source: options.source,
-      useGeminiWeb: options.useGeminiWeb ?? true,
+      useGeminiWeb: options.useGeminiWeb,
+      aiEngine: options.aiEngine,
+      localAiAgent: options.localAiAgent,
     },
     { timeout: 300000 },
   );
@@ -709,7 +715,12 @@ export async function publishDevNewsPost(payload: {
 
 export async function researchCambodiaTopics(
   niche: string,
-  options?: { newsMode?: boolean; useGeminiWeb?: boolean },
+  options?: {
+    newsMode?: boolean;
+    useGeminiWeb?: boolean;
+    aiEngine?: string;
+    localAiAgent?: string;
+  },
 ): Promise<{
   source: string;
   ideas: ResearchTopicIdea[];
@@ -719,7 +730,9 @@ export async function researchCambodiaTopics(
     {
       niche,
       newsMode: options?.newsMode ?? false,
-      useGeminiWeb: options?.useGeminiWeb ?? true,
+      useGeminiWeb: options?.useGeminiWeb,
+      aiEngine: options?.aiEngine,
+      localAiAgent: options?.localAiAgent,
     },
     { timeout: 240000 },
   );

@@ -43,7 +43,7 @@ func TestResearchAPIFallbackAndChatHistory(t *testing.T) {
 	h, mux := newTestChannelHub(t, cfg)
 	h.socialDB.InitResearchSchema()
 
-	req := httptest.NewRequest(http.MethodPost, "/api/research/cambodia-topics", bytes.NewBufferString(`{"niche":"Khmer AI Tips"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/research/cambodia-topics", bytes.NewBufferString(`{"niche":"Khmer AI Tips","aiEngine":"gemini_web"}`))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

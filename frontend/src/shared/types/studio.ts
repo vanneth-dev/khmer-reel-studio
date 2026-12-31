@@ -124,6 +124,191 @@ export interface VideoJob {
 
 export type VideoStyleCategory = "reels" | "youtube" | "classic";
 
+export type BlenderUsageMode = "primary" | "hybrid" | "none";
+
+export interface StyleBlenderInfo {
+  mode: BlenderUsageMode;
+  noteEn: string;
+  noteKm: string;
+}
+
+const DEFAULT_BLENDER_NONE: StyleBlenderInfo = {
+  mode: "none",
+  noteEn: "Runs without Blender (FFmpeg, audio, or cloud pipeline).",
+  noteKm: "មិនប្រើ Blender ទេ (ប្រើ FFmpeg សំឡេង ឬ Cloud Pipeline)។",
+};
+
+const VIDEO_STYLE_BLENDER_MAP: Record<string, StyleBlenderInfo> = {
+  "reel-9a-sitcom": {
+    mode: "primary",
+    noteEn: "Blender MCP Grease Pencil / 2.5D room & character rig (EEVEE Next).",
+    noteKm: "ប្រើ Blender MCP (Grease Pencil / បន្ទប់ 2.5D) ជាម៉ាស៊ីនបង្ហាញចម្បង។",
+  },
+  "reel-9b-ghibli": {
+    mode: "primary",
+    noteEn: "Blender MCP EEVEE Next cel/toon shaders & warm lighting.",
+    noteKm: "ប្រើ Blender MCP (Cel/Toon Shader & ពន្លឺកក់ក្ដៅ EEVEE Next)។",
+  },
+  "reel-9c-claymation": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D tactile clay shaders, studio light & 24fps motion.",
+    noteKm: "ប្រើ Blender MCP បង្កើតតុក្កតាដីឥដ្ឋ 3D និងពន្លឺស្ទូឌីយោ។",
+  },
+  "reel-9d-pixar-twist": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D Pixar characters (Rigify) & cinematic 3D stage.",
+    noteKm: "ប្រើ Blender MCP បង្កើតតុក្កតា 3D Pixar (Rigify) និងឆាក 3D។",
+  },
+  "reel-9e-facts-whatif": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D physics/scale simulations & camera push-ins.",
+    noteKm: "ប្រើ Blender MCP បង្កើតឈុត Simulation 3D និងចលនាកាមេរ៉ា។",
+  },
+  "reel-9f-stoic-psych": {
+    mode: "primary",
+    noteEn: "Blender MCP dark moody cel/2.5D lighting & atmospheric mist.",
+    noteKm: "ប្រើ Blender MCP បង្កើតពន្លឺងងឹតបែប Noir 2.5D និងផ្សែងអ័ព្ទ។",
+  },
+  "reel-9g-ai-bite": {
+    mode: "hybrid",
+    noteEn: "Blender MCP 3D intro/backdrop + crisp HyperFrames code & UI overlays.",
+    noteKm: "ប្រើ Blender 3D សម្រាប់ឈុតបើក/ផ្ទៃខាងក្រោយ + ដាក់កូដ/UI ច្បាស់ពីលើ។",
+  },
+  "reel-9h-meme-loop": {
+    mode: "primary",
+    noteEn: "Blender MCP Grease Pencil / 2.5D physics for snappy loop comedy.",
+    noteKm: "ប្រើ Blender MCP (Grease Pencil / 2.5D Physics) សម្រាប់វីដេអូកំប្លែងខ្លី។",
+  },
+  "cambodia-folktale-25d": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D Cambodian village/night market + 2.5D character cards.",
+    noteKm: "ប្រើ Blender MCP បង្កើតភូមិខ្មែរ/ផ្សាររាត្រី 3D + តួអង្គ 2.5D ពិតៗ។",
+  },
+  "cartoon-3d-world": {
+    mode: "primary",
+    noteEn: "Blender MCP low-poly 3D diorama world + crisp 2D character cards.",
+    noteKm: "ប្រើ Blender MCP បង្កើតឆាក 3D Diorama + តួអង្គ 2D មានស្រមោលពិត។",
+  },
+  "game-tactics-explainer": {
+    mode: "hybrid",
+    noteEn: "Blender MCP 3D stadium tactical pitch/board + sharp animated arrows, playstyle badges & Khmer captions.",
+    noteKm: "ប្រើ Blender 3D តារាងបាល់ទាត់/ផែនទីហ្គេម + ព្រួញយុទ្ធសាស្ត្រ កាត Playstyle និងអក្សរខ្មែរច្បាស់ពីលើ។",
+  },
+  "yt-11a-anime-doc": {
+    mode: "primary",
+    noteEn: "Blender MCP cel-shaded anime scenes & Netflix-style 3D B-roll.",
+    noteKm: "ប្រើ Blender MCP (Anime Cel-Shaded & 3D Documentary B-Roll)។",
+  },
+  "yt-11b-vector-explainer": {
+    mode: "primary",
+    noteEn: "Blender MCP Grease Pencil / flat toon 2.5D vector scenes.",
+    noteKm: "ប្រើ Blender MCP (Grease Pencil / Toon 2.5D) មានជម្រៅកាមេរ៉ា។",
+  },
+  "yt-11c-whiteboard": {
+    mode: "hybrid",
+    noteEn: "Blender MCP Grease Pencil sketch stage + crisp SVG/Khmer overlays.",
+    noteKm: "ប្រើ Blender Grease Pencil 3D/2.5D + គំនូរ Whiteboard SVG ច្បាស់។",
+  },
+  "yt-11d-dark-editorial": {
+    mode: "hybrid",
+    noteEn: "Blender MCP 3D editorial B-roll/charts + sharp HyperFrames data cards.",
+    noteKm: "ប្រើ Blender 3D B-Roll/ក្រាហ្វ + កាតទិន្នន័យ HyperFrames ច្បាស់ពីលើ។",
+  },
+  "yt-11e-lofi-night": {
+    mode: "primary",
+    noteEn: "Blender MCP cozy 3D night room, rain mist & warm desk lamp glow.",
+    noteKm: "ប្រើ Blender MCP បង្កើតបន្ទប់យប់ 3D កក់ក្ដៅ និងពន្លឺភ្លើងតុ។",
+  },
+  "yt-11f-neotech-ai": {
+    mode: "hybrid",
+    noteEn: "Blender MCP 3D hardware/server stage + pixel-sharp code & UI diagrams.",
+    noteKm: "ប្រើ Blender 3D Server/Hardware + ដ្យាក្រាមកូដ និង UI ច្បាស់ពីលើ។",
+  },
+  "yt-11g-3d-diorama": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D isometric miniature rooms, props & smooth camera orbits.",
+    noteKm: "ប្រើ Blender MCP បង្កើតឆាក 3D Isometric តូចៗ និងកាមេរ៉ាបង្វិលរលូន។",
+  },
+  "yt-11h-noir-mystery": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D noir evidence desk, spotlight exhibits & volumetric fog.",
+    noteKm: "ប្រើ Blender MCP បង្កើតតុភស្តុតាង Noir 3D ពន្លឺ Spotlight និងអ័ព្ទ។",
+  },
+  "yt-11i-2d-sitcom": {
+    mode: "primary",
+    noteEn: "Blender MCP Grease Pencil / 2.5D multi-scene sitcom episodes.",
+    noteKm: "ប្រើ Blender MCP (Grease Pencil / 2.5D) សម្រាប់រឿងកំប្លែងភាគវែង។",
+  },
+  "yt-11j-history-doc": {
+    mode: "hybrid",
+    noteEn: "Blender MCP 3D relief map & museum B-roll + animated map/caption overlays.",
+    noteKm: "ប្រើ Blender 3D ផែនទី/សារមន្ទីរ B-Roll + ផ្លូវផែនទីមានចលនាពីលើ។",
+  },
+  "yt-11k-dark-fantasy": {
+    mode: "primary",
+    noteEn: "Blender MCP dark cel-toon 3D lore scenes & dramatic rim lighting.",
+    noteKm: "ប្រើ Blender MCP (Dark Toon 3D & ពន្លឺ Rim Lighting)។",
+  },
+  "yt-11l-whatif-sim": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D physics, scale & planetary simulations in EEVEE Next.",
+    noteKm: "ប្រើ Blender MCP បង្កើត Simulation 3D រូបវន្ត និងផែនដី។",
+  },
+  "yt-11m-full-book": {
+    mode: "primary",
+    noteEn: "Blender MCP calm looping 3D study desk / wooden veranda backdrop.",
+    noteKm: "ប្រើ Blender MCP បង្កើតផ្ទៃខាងក្រោយ 3D តុសៀវភៅស្ងប់ស្ងាត់។",
+  },
+  "yt-11n-book-summary": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D documentary stage & chapter visuals + Khmer cards.",
+    noteKm: "ប្រើ Blender MCP បង្កើតឆាក 3D សង្ខេបសៀវភៅ + កាតជំពូកខ្មែរ។",
+  },
+  stickman: {
+    mode: "primary",
+    noteEn: "Blender MCP Grease Pencil 2D/2.5D stickman rig (fallback: 2D engine).",
+    noteKm: "ប្រើ Blender MCP (Grease Pencil Stickman 2D/2.5D)។",
+  },
+  "pixar-3d": {
+    mode: "primary",
+    noteEn: "Blender MCP 3D Pixar characters (Rigify), PBR stage & product shots.",
+    noteKm: "ប្រើ Blender MCP 3D Pixar (Rigify) និងឆាក PBR ពេញលេញ។",
+  },
+  "coding-tutorial": {
+    mode: "hybrid",
+    noteEn: "Blender MCP 3D hook/hardware metaphor + sharp terminal & code overlays.",
+    noteKm: "ប្រើ Blender 3D សម្រាប់ឈុតបើក/រូបភាពបច្ចេកទេស + កូដ Terminal ច្បាស់។",
+  },
+  camera: {
+    mode: "none",
+    noteEn: "Uses FFmpeg on your recorded camera footage (skips Blender).",
+    noteKm: "មិនប្រើ Blender ទេ — កាត់តវីដេអូថតផ្ទាល់ដោយ FFmpeg។",
+  },
+  "gemini-omni": {
+    mode: "none",
+    noteEn: "Uses cloud AI video models (Gemini Omni / Veo — skips Blender).",
+    noteKm: "មិនប្រើ Blender ទេ — ប្រើ Cloud AI Video (Gemini Omni / Veo)។",
+  },
+  "voice-only": {
+    mode: "none",
+    noteEn: "Audio + SRT captions only (no video rendering or Blender).",
+    noteKm: "មិនប្រើ Blender ទេ — បង្កើតតែសំឡេងខ្មែរ និងឯកសារ SRT។",
+  },
+  "raw-footage-edit": {
+    mode: "none",
+    noteEn: "Uses Transcript EDL + FFmpeg auto-reframe (skips Blender).",
+    noteKm: "មិនប្រើ Blender ទេ — កាត់ត និងប្ដូរទំហំវីដេអូដើមដោយ FFmpeg។",
+  },
+};
+
+export function getVideoStyleBlenderInfo(styleId: string): StyleBlenderInfo {
+  return VIDEO_STYLE_BLENDER_MAP[styleId] ?? DEFAULT_BLENDER_NONE;
+}
+
+export function styleUsesBlender(styleId: string): boolean {
+  return getVideoStyleBlenderInfo(styleId).mode !== "none";
+}
+
 export interface VideoStyleOption {
   id: string;
   number: number;
@@ -400,6 +585,33 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
       "បុរសម្នាក់ភ្ញាក់មុនមាន់ ដើម្បីទៅដាស់មាន់អ្នកជិតខាងវិញម៉ោង ៣ ទៀបភ្លឺ",
       "សុំខ្ចីឆ្នាំងសាកអ្នកជិតខាង តែចុងក្រោយភ្លេចផ្ដល់វិញពេញមួយខែ",
       "រៀនកូដដល់ម៉ោង ២ យប់ តែកុំព្យូទ័រ Update Windows ដោយខ្លួនឯង",
+    ],
+    exampleProjectSlugs: [],
+  },
+  {
+    id: "game-tactics-explainer",
+    number: 11,
+    code: "R11",
+    category: "reels",
+    defaultFormat: "9:16",
+    defaultDuration: "45-60s",
+    accentColor: "#16A34A",
+    name: "Game & eFootball Tactics Explainer",
+    khmerLabel: "ពន្យល់យុទ្ធសាស្ត្រ & Gameplay ហ្គេម (eFootball)",
+    engine: "Blender 3D Pitch + Tactical UI ($0)",
+    summary:
+      "Zone-by-zone 3D stadium pitch & animated tactical board breaking down eFootball playstyle combos, formations, and gameplay decisions (extensible to MLBB, FC Mobile, PUBG, Valorant).",
+    khmerSummary:
+      "ពន្យល់យុទ្ធសាស្ត្រ និងរបៀបលេងហ្គេម (ពិសេស eFootball) លើតារាងបាល់ទាត់ 3D មានព្រួញរត់ បង្ហាញការផ្គូផ្គង Playstyle តាមតួនាទី (Destroyer + Build Up, Anchor Man + Box-to-Box, Hole Player + Goal Poacher) ឬ Freeze-Frame លើឈុតលេងពិត ($0 Free)។",
+    bestFor: "eFootball playstyle combos, formations, defending & skill tips, any game tactics",
+    khmerBestFor: "យុទ្ធសាស្ត្រ eFootball, ការផ្គូផ្គង Playstyle តាមតួនាទី, ទម្រង់លេង 4-2-1-3 / 4-2-2-2 និងពន្យល់ Gameplay ហ្គេមផ្សេងៗ",
+    visualPreviewHint:
+      "តារាងបាល់ទាត់ 3D · ព្រួញរត់ & ខ្សែ Synergy · កាត Playstyle (CB/DMF/AMF/CF) · អាចប្រើសម្រាប់ហ្គេមផ្សេងៗ",
+    speedHint: "Local 3D + UI ($0)",
+    exampleTopics: [
+      "eFootball: ការផ្គូផ្គង Playstyle ល្អបំផុតតាមតួនាទីនីមួយៗ (CB, DMF, AMF, CF)",
+      "eFootball: ហេតុអ្វីដាក់ CB Destroyer ២ នាក់ចាញ់បាល់វាយបករាល់ដង?",
+      "eFootball: របៀបលេងទម្រង់ 4-2-1-3 Quick Counter ឱ្យរឹងទាំងការពារ និងវាយសម្រុក",
     ],
     exampleProjectSlugs: [],
   },

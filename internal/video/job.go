@@ -24,20 +24,21 @@ import (
 )
 
 type VideoGenRequest struct {
-	VoiceStyle      string `json:"voiceStyle"`
-	Topic           string `json:"topic"`
-	Script          string `json:"script"`
-	SourceBaseName  string `json:"sourceBaseName"`
-	Format          string `json:"format"`
-	Duration        string `json:"duration"`
-	VisualStyle     string `json:"visualStyle"`
-	Theme           string `json:"theme"`
-	Voice           string `json:"voice"`
-	Model           string `json:"model"`
-	Agent           string `json:"agent"`
-	ProjectName     string `json:"projectName"`
-	UseWebAuth      bool   `json:"useWebAuth"`
-	GeminiAccountID string `json:"geminiAccountId"`
+	VoiceStyle         string `json:"voiceStyle"`
+	Topic              string `json:"topic"`
+	Script             string `json:"script"`
+	SourceBaseName     string `json:"sourceBaseName"`
+	Format             string `json:"format"`
+	Duration           string `json:"duration"`
+	VisualStyle        string `json:"visualStyle"`
+	Theme              string `json:"theme"`
+	Voice              string `json:"voice"`
+	Model              string `json:"model"`
+	Agent              string `json:"agent"`
+	ProjectName        string `json:"projectName"`
+	UseWebAuth         bool   `json:"useWebAuth"`
+	DisableWebFallback bool   `json:"disableWebFallback,omitempty"`
+	GeminiAccountID    string `json:"geminiAccountId"`
 }
 
 type VideoJob struct {
@@ -159,7 +160,7 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 			}
 		}
 		// Auto-fallback to connected Gemini Web Session when no local CLI agent is installed
-		if chosen.ID == "" && h.geminiAuth != nil && (h.geminiAuth.FindObscura() != "" || h.geminiAuth.FindBrowser() != "") {
+		if chosen.ID == "" && !req.DisableWebFallback && h.geminiAuth != nil && (h.geminiAuth.FindObscura() != "" || h.geminiAuth.FindBrowser() != "") {
 			if acc, webErr := h.geminiAuth.ResolveHealthyAccount(req.GeminiAccountID); webErr == nil && acc != nil {
 				useWeb = true
 				webAccountID = acc.ID
@@ -807,6 +808,8 @@ func buildFullVideoPrompt(req VideoGenRequest, projectDir string, hasVoiceover b
 			b.WriteString(" Keep original Khmer 2.5D Tales branding: world=\"cambodia_village\" (or \"cambodia_night_market\"), timeOfDay=\"golden_hour\", badge=\"ភូមិសប្បាយ\", badgeColor=\"#0F766E\", original cast (po_sok in royal-blue jacket + teal krama, a_mao in ochre polka shirt + straw hat — never copy other channels' names or orange badge), and Cambodian 3D props (stilt_house, sugar_palm, ox_cart, lotus_pond, remork, market_stall, lantern_string).")
 		}
 		b.WriteString("\n")
+	} else if styleLower == "game-tactics-explainer" || strings.Contains(styleLower, "efootball") || strings.Contains(styleLower, "r11") {
+		b.WriteString("GAME & EFOOTBALL TACTICS EXPLAINER (BLENDER + UI HYBRID): Follow skills/khmer-video/references/game-tactics-explainer.md and skills/khmer-video/references/blender-3d-production.md. Build a 3D night-stadium tactical pitch/board via official blender_blender MCP in 4 GPU-checked phases (never call read_factory_settings(); inspect viewport via get_screenshot_of_area_as_image / render_thumbnail_to_path before batch render) with smooth zone camera zooms (Defense -> Midfield -> Attack -> Full Formation), or fall back to HyperFrames 2D tactical board / gameplay freeze-frame breakdown if Blender MCP is offline. Composite crisp position tokens (CB, DMF, CMF, AMF, CF), playstyle synergy links (e.g., Destroyer + Build Up, Anchor Man + Box-to-Box, Hole Player + Goal Poacher), animated run/cover arrows, and Kantumruy Pro Khmer captions cleanly outside Blender.\n")
 	} else if !isNonBlenderUtility {
 		b.WriteString("BLENDER MCP PRIMARY (ALL VISUAL STYLES): Prefer the connected official blender_blender MCP plugin (skills/khmer-video/references/blender-3d-production.md) as the primary visual renderer in 4 iterative phases (Layout -> Materials/Lighting -> Ref-to-3D/Rigify -> Camera/Anim + GPU check + viewport screenshot QA via get_screenshot_of_area_as_image / render_thumbnail_to_path BEFORE full render; never call read_factory_settings()). Supports EEVEE Next/Cycles 3D/2.5D sets, product commercials, documentary B-roll, Grease Pencil/toon shaders, isometric/data/whiteboard stages, and ambient 3D backdrops; composite all Khmer Kantumruy Pro text/captions (and pixel-sharp code/UI overlays if tech) in the final pass (never inside Blender 3D text). Fall back to headless Blender or the style's 2D/HyperFrames/Remotion engine only if Blender MCP is disconnected.\n")
 	}

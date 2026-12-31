@@ -192,12 +192,13 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 		niche = "Khmer tech, AI tools, coding comedy & digital safety for Cambodia"
 	}
 
-	log.Printf("[Auto-Video Worker] Starting (%s) topic research (newsMode=%v, geminiWeb=%v) for: %s",
-		trigger, cfg.NewsResearchEnabled, cfg.NewsUseGeminiWeb, niche)
+	aiEngine, localAgent := resolveAutopilotAIEngine(cfg.AIEngine, cfg.LocalAIAgent, nil, cfg)
+	log.Printf("[Auto-Video Worker] Starting (%s) topic research (newsMode=%v, aiEngine=%s, localAgent=%s) for: %s",
+		trigger, cfg.NewsResearchEnabled, aiEngine, localAgent, niche)
 
-	// Step 1: Pick a fresh Cambodia topic/news story via Gemini Web Auth (or fallback)
+	// Step 1: Pick a fresh Cambodia topic/news story via configured Autopilot AI engine
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	ideas, _ := h.generateCambodiaTopicsWithMode(ctx, niche, cfg.NewsResearchEnabled, cfg.NewsUseGeminiWeb)
+	ideas, _ := h.generateCambodiaTopicsWithEngine(ctx, niche, cfg.NewsResearchEnabled, aiEngine, localAgent)
 	cancel()
 
 	recentRuns, _ := h.socialDB.ListAutomationRuns(30)
@@ -255,14 +256,17 @@ func (h *Handler) runAutoVideoPipeline(cfg db.AutomationConfig, trigger string) 
 		st.ProjectSlug = projectName
 	})
 
-	// Step 2: Launch video generation job (uses Gemini Web Session when enabled or no local CLI agent exists)
+	// Step 2: Launch video generation job using configured Autopilot AI engine
+	videoAgent, videoUseWeb, videoDisableWebFallback := autopilotVideoEngineArgs(cfg)
 	job, err := h.video.StartJob(video.VideoGenRequest{
-		Topic:       topicPrompt,
-		VisualStyle: style,
-		Format:      format,
-		Duration:    duration,
-		ProjectName: projectName,
-		UseWebAuth:  cfg.NewsUseGeminiWeb,
+		Topic:              topicPrompt,
+		VisualStyle:        style,
+		Format:             format,
+		Duration:           duration,
+		ProjectName:        projectName,
+		Agent:              videoAgent,
+		UseWebAuth:         videoUseWeb,
+		DisableWebFallback: videoDisableWebFallback,
 	})
 	if err != nil {
 		errMsg := "Failed to start auto video job: " + err.Error()
@@ -496,7 +500,13 @@ func nextCambodiaSlotRFC3339(times []string) string {
 }
 
 func (h *Handler) generateCambodiaTopicsWithMode(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]ResearchTopicIdea, string) {
-	if topics, sourceModel, err := h.callGeminiWebResearchWithOptions(ctx, niche, newsMode, useGeminiWeb); err == nil && len(topics) > 0 {
+	cfg, _ := h.socialDB.GetAutomationConfig()
+	aiEngine, localAgent := resolveAutopilotAIEngine("", "", &useGeminiWeb, cfg)
+	return h.generateCambodiaTopicsWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
+}
+
+func (h *Handler) generateCambodiaTopicsWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]ResearchTopicIdea, string) {
+	if topics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent); err == nil && len(topics) > 0 {
 		ideas := make([]ResearchTopicIdea, 0, len(topics))
 		for _, t := range topics {
 			ideas = append(ideas, ResearchTopicIdea{

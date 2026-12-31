@@ -133,13 +133,19 @@ func (h *Handler) handleEmergencyStopAutomation(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) researchCambodiaTopicsPersistentWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
+	cfg, _ := h.socialDB.GetAutomationConfig()
+	aiEngine, localAgent := resolveAutopilotAIEngine("", "", &useGeminiWeb, cfg)
+	return h.researchCambodiaTopicsPersistentWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
+}
+
+func (h *Handler) researchCambodiaTopicsPersistentWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]db.SavedResearchTopic, string, error) {
 	existing, _ := h.socialDB.ListResearchTopics(100)
 	seenTitles := map[string]bool{}
 	for _, t := range existing {
 		seenTitles[strings.ToLower(strings.TrimSpace(t.TitleKhmer))] = true
 	}
 
-	rawTopics, sourceModel, err := h.callGeminiWebResearchWithOptions(ctx, niche, newsMode, useGeminiWeb)
+	rawTopics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
 	if err != nil {
 		return nil, "", err
 	}
@@ -293,6 +299,12 @@ func (h *Handler) callGeminiAPIResearchFallback(ctx context.Context, niche, prom
 }
 
 func (h *Handler) callGeminiWebResearchWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
+	cfg, _ := h.socialDB.GetAutomationConfig()
+	aiEngine, localAgent := resolveAutopilotAIEngine("", "", &useGeminiWeb, cfg)
+	return h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
+}
+
+func (h *Handler) callAutopilotResearchWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]db.SavedResearchTopic, string, error) {
 	var prompt string
 	if newsMode {
 		prompt = fmt.Sprintf(`Return ONLY a valid JSON array (no markdown fences, no intro text) of 5 trending daily NEWS video ideas for Cambodia right now about: %s.
@@ -306,63 +318,46 @@ titleKhmer, category, hookKhmer, summary (1 concise English or Khmer summary sen
 Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) for titleKhmer and hookKhmer.`, niche)
 	}
 
-	var webErr error
-	if useGeminiWeb && h.geminiAuth != nil {
-		reply, acct, err := h.geminiAuth.AskGeminiWeb(ctx, "", prompt)
-		if err == nil {
-			parsed, pErr := parseResearchTopicsJSON(reply)
-			if pErr == nil {
-				sourceLabel := "Gemini Web Auth"
-				if acct != nil {
-					model := strings.TrimSpace(acct.ActiveModel)
-					label := strings.TrimSpace(acct.Label)
-					switch {
-					case model != "" && label != "":
-						sourceLabel = fmt.Sprintf("%s · %s", model, label)
-					case model != "":
-						sourceLabel = model
-					case label != "":
-						sourceLabel = fmt.Sprintf("Gemini Web Auth (%s)", label)
-					}
-				}
-				return parsed, sourceLabel, nil
-			}
-			webErr = pErr
-		} else {
-			webErr = err
+	var aiErr error
+	reply, sourceLabel, err := h.askAutopilotAI(ctx, aiEngine, localAgent, "topic_research", prompt)
+	if err == nil {
+		parsed, pErr := parseResearchTopicsJSON(reply)
+		if pErr == nil {
+			return parsed, sourceLabel, nil
 		}
-	} else if !useGeminiWeb {
-		webErr = fmt.Errorf("Gemini Web Auth disabled by user")
+		aiErr = pErr
 	} else {
-		webErr = fmt.Errorf("Gemini Web Auth is not signed in")
+		aiErr = err
 	}
 
-	// Automatic fallback to Gemini API key if configured so AI Topic Research never fails with 503 when an API key is available.
-	if topics, sourceLabel, apiErr := h.callGeminiAPIResearchFallback(ctx, niche, prompt); apiErr == nil {
-		return topics, sourceLabel, nil
+	// Automatic fallback to Gemini API key if configured and engine allows fallback.
+	if db.NormalizeAutomationAIEngine(aiEngine, true) != "local_agent" {
+		if topics, apiSource, apiErr := h.callGeminiAPIResearchFallback(ctx, niche, prompt); apiErr == nil {
+			return topics, apiSource, nil
+		}
 	}
 
 	var finalErr error
-	webErrStr := ""
-	if webErr != nil {
-		webErrStr = strings.ToLower(webErr.Error())
+	aiErrStr := ""
+	if aiErr != nil {
+		aiErrStr = strings.ToLower(aiErr.Error())
 	}
-	isAuthError := strings.Contains(webErrStr, "not signed in") ||
-		strings.Contains(webErrStr, "expired") ||
-		strings.Contains(webErrStr, "login in browser") ||
-		strings.Contains(webErrStr, "no healthy gemini") ||
-		strings.Contains(webErrStr, "no gemini web account")
+	isAuthError := strings.Contains(aiErrStr, "not signed in") ||
+		strings.Contains(aiErrStr, "expired") ||
+		strings.Contains(aiErrStr, "login in browser") ||
+		strings.Contains(aiErrStr, "no healthy gemini") ||
+		strings.Contains(aiErrStr, "no gemini web account")
 	if isAuthError {
-		finalErr = fmt.Errorf("AI Topic Research needs an active Gemini Web Auth session (open Gemini Auth to sign in) or a Gemini API key in Settings. Details: %v", webErr)
+		finalErr = fmt.Errorf("AI Topic Research needs a Local AI Agent (Settings → AI Agents), an active Gemini Web session, or a Gemini API key. Details: %v", aiErr)
 	} else {
-		finalErr = fmt.Errorf("AI News Research did not get a reply in time — please click Try Again. Details: %v", webErr)
+		finalErr = fmt.Errorf("AI Topic Research could not complete — please click Try Again. Details: %v", aiErr)
 	}
 	_ = h.socialDB.InsertAIChatHistory(db.AIChatHistoryEntry{
 		ProjectRemark: "Khmer Reel Studio Project",
 		Category:      "topic_research",
 		Title:         niche,
 		Prompt:        prompt,
-		SourceModel:   "Gemini Web Auth",
+		SourceModel:   aiEngine,
 		Status:        "error",
 		ErrorMessage:  finalErr.Error(),
 	})

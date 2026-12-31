@@ -19,6 +19,7 @@ export interface NewsVideoStyleOption {
   descKm: string;
   badgeEn: string;
   badgeKm: string;
+  blenderMode: "primary" | "hybrid";
 }
 
 export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
@@ -33,6 +34,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
       "រើសរចនាប័ទ្ម N1–N6 ដោយស្វ័យប្រវត្តិ តាមប្រភេទព័ត៌មាន (បច្ចេកវិទ្យា សេដ្ឋកិច្ច ផែនទី ទាន់ហេតុការណ៍)។",
     badgeEn: "Recommended",
     badgeKm: "ណែនាំ",
+    blenderMode: "hybrid",
   },
   {
     id: "N1",
@@ -43,6 +45,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
     descKm: "តុព័ត៌មាន 3D មានរបារចំណងជើងស្អាតសម្រាប់ព័ត៌មានប្រចាំថ្ងៃ។",
     badgeEn: "Daily News",
     badgeKm: "ប្រចាំថ្ងៃ",
+    blenderMode: "primary",
   },
   {
     id: "N2",
@@ -53,6 +56,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
     descKm: "បដាព័ត៌មានទាន់ហេតុការណ៍ច្បាស់លេចធ្លោ សម្រាប់ព័ត៌មានក្ដៅៗ។",
     badgeEn: "Breaking",
     badgeKm: "ក្ដៅៗ",
+    blenderMode: "hybrid",
   },
   {
     id: "N3",
@@ -63,6 +67,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
     descKm: "កាត UI ងងឹតស្អាត សម្រាប់ព័ត៌មាន AI និងបច្ចេកវិទ្យា។",
     badgeEn: "Tech & AI",
     badgeKm: "បច្ចេកវិទ្យា",
+    blenderMode: "hybrid",
   },
   {
     id: "N4",
@@ -73,6 +78,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
     descKm: "កាត់អត្ថបទកាសែត និងគូសហាយឡាយចំណុចសំខាន់ៗ។",
     badgeEn: "Report",
     badgeKm: "អត្ថបទ",
+    blenderMode: "hybrid",
   },
   {
     id: "N5",
@@ -83,6 +89,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
     descKm: "ផែនទីពង្រីក និងចំណុចទីតាំង សម្រាប់ព័ត៌មានក្នុងតំបន់ និងពិភពលោក។",
     badgeEn: "Map & Region",
     badgeKm: "ផែនទី",
+    blenderMode: "primary",
   },
   {
     id: "N6",
@@ -93,6 +100,7 @@ export const NEWS_VIDEO_STYLE_OPTIONS: ReadonlyArray<NewsVideoStyleOption> = [
     descKm: "ក្រាហ្វ និងកាតតម្លៃ សម្រាប់ព័ត៌មានមាស ដុល្លារ និងសេដ្ឋកិច្ច។",
     badgeEn: "Market",
     badgeKm: "សេដ្ឋកិច្ច",
+    blenderMode: "hybrid",
   },
 ];
 
@@ -166,6 +174,15 @@ function buildStyleCardsHtml(activeId: NewsVideoStyleId, lang: UILang): string {
       activePill = `<span style="padding:1px 6px;border-radius:2px;font-size:10px;font-weight:600;background:#4F46E5;color:#FFFFFF;">${escapeHtml(activeLabel)}</span>`;
     }
 
+    const blenderLabel =
+      option.blenderMode === "primary" ? "Blender 3D" : "Blender + UI";
+    let blenderPillStyle =
+      "background:#F0F9FF;color:#075985;border:1px solid #BAE6FD;";
+    if (option.blenderMode === "primary") {
+      blenderPillStyle =
+        "background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;";
+    }
+
     cards.push(
       `<button type="button" data-news-style="${escapeHtml(option.id)}" class="khmer-safe" style="width:100%;text-align:left;padding:10px 12px;border-radius:3px;cursor:pointer;display:flex;align-items:flex-start;gap:10px;transition:background-color 120ms ease;${borderStyle}">` +
         `<span style="min-width:44px;height:24px;padding:0 6px;border-radius:2px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;flex-shrink:0;margin-top:1px;${codeStyle}">${escapeHtml(option.code)}</span>` +
@@ -173,6 +190,7 @@ function buildStyleCardsHtml(activeId: NewsVideoStyleId, lang: UILang): string {
         `<span style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">` +
         `<span style="font-size:13px;font-weight:600;color:#14171F;line-height:1.4;">${escapeHtml(label)}</span>` +
         `<span style="display:inline-flex;align-items:center;gap:4px;">` +
+        `<span style="padding:1px 6px;border-radius:2px;font-size:10px;font-weight:600;${blenderPillStyle}">${escapeHtml(blenderLabel)}</span>` +
         `<span style="padding:1px 6px;border-radius:2px;font-size:10px;font-weight:600;${badgeStyle}">${escapeHtml(badge)}</span>` +
         activePill +
         `</span>` +

@@ -115,8 +115,10 @@ func readDevNewsHistory(limit int) []DevNewsHistoryItem {
 func (h *Handler) handleGenerateDevNewsPost(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Topics       string `json:"topics"`
-		Source       string `json:"source"` // "devnewskh" | "gemini"
+		Source       string `json:"source"` // "devnewskh" | "gemini" | "local_agent" | "auto"
 		UseGeminiWeb *bool  `json:"useGeminiWeb"`
+		AIEngine     string `json:"aiEngine"`
+		LocalAIAgent string `json:"localAiAgent"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 
@@ -143,10 +145,8 @@ func (h *Handler) handleGenerateDevNewsPost(w http.ResponseWriter, r *http.Reque
 	if topics == "" {
 		topics = "Software engineering, AI/LLM coding agents, cybersecurity CVEs, and developer hardware"
 	}
-	useGeminiWeb := true
-	if req.UseGeminiWeb != nil {
-		useGeminiWeb = *req.UseGeminiWeb
-	}
+	savedCfg, _ := h.socialDB.GetAutomationConfig()
+	aiEngine, localAgent := resolveAutopilotAIEngine(req.AIEngine, req.LocalAIAgent, req.UseGeminiWeb, savedCfg)
 
 	var recentTitles []string
 	for i := 0; i < len(history) && i < 6; i++ {
@@ -173,29 +173,20 @@ Use this exact @devnewskh layout (under 3,500 characters):
 
 	var postText string
 	var sourceLabel string
-	var webErr error
+	var aiErr error
 
-	if useGeminiWeb && h.geminiAuth != nil {
-		reply, acct, err := h.geminiAuth.AskGeminiWeb(r.Context(), "", prompt)
-		if err == nil && strings.TrimSpace(reply) != "" {
-			postText = strings.TrimSpace(reply)
-			sourceLabel = "Gemini Web Auth"
-			if acct != nil && strings.TrimSpace(acct.Label) != "" {
-				sourceLabel = fmt.Sprintf("Gemini Web (%s)", acct.Label)
-			}
-		} else {
-			webErr = err
-		}
-	} else if !useGeminiWeb {
-		webErr = fmt.Errorf("Gemini Web Auth disabled")
+	reply, srcLabel, err := h.askAutopilotAI(r.Context(), aiEngine, localAgent, "news_text_research", prompt)
+	if err == nil && strings.TrimSpace(reply) != "" {
+		postText = strings.TrimSpace(reply)
+		sourceLabel = srcLabel
 	} else {
-		webErr = fmt.Errorf("Gemini Web Auth is not signed in")
+		aiErr = err
 	}
 
 	if postText == "" {
-		errMsg := "Could not generate @devnewskh text post via Gemini Web Session."
-		if webErr != nil {
-			errMsg = fmt.Sprintf("%s Details: %v", errMsg, webErr)
+		errMsg := "Could not generate @devnewskh text post."
+		if aiErr != nil {
+			errMsg = fmt.Sprintf("%s Details: %v", errMsg, aiErr)
 		}
 		httpjson.Error(w, http.StatusServiceUnavailable, errMsg)
 		return
@@ -203,11 +194,8 @@ Use this exact @devnewskh layout (under 3,500 characters):
 
 	// Run Deep Multi-Pass QA (3 to 4 passes: Cleanliness → Native Khmer → Grammar → Final Gate)
 	qaRes := deepQANewsPost(r.Context(), postText, func(qCtx context.Context, qPrompt string) (string, error) {
-		if h.geminiAuth == nil || !useGeminiWeb {
-			return "", fmt.Errorf("gemini web unavailable")
-		}
-		reply, _, err := h.geminiAuth.AskGeminiWeb(qCtx, "", qPrompt)
-		return reply, err
+		qReply, _, qErr := h.askAutopilotAI(qCtx, aiEngine, localAgent, "news_text_qa", qPrompt)
+		return qReply, qErr
 	}, loadKhmerStyleGuide(h.cfg.StudioRoot))
 	postText = qaRes.PostText
 	firstLine := postText
@@ -827,17 +815,14 @@ Use this exact @devnewskh layout (under 3,500 characters):
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	if h.geminiAuth == nil || !cfg.NewsUseGeminiWeb {
-		log.Printf("[Auto-News Worker] Skipped: Gemini Web Session not enabled")
-		return
-	}
-	reply, _, err := h.geminiAuth.AskGeminiWeb(ctx, "", prompt)
+	aiEngine, localAgent := resolveAutopilotAIEngine(cfg.AIEngine, cfg.LocalAIAgent, nil, cfg)
+	reply, _, err := h.askAutopilotAI(ctx, aiEngine, localAgent, "news_text_auto_post", prompt)
 	if err != nil || strings.TrimSpace(reply) == "" {
-		errMsg := "Gemini Web returned empty news post"
+		errMsg := "Autopilot AI returned empty news post"
 		if err != nil {
 			errMsg = err.Error()
 		}
-		log.Printf("[Auto-News Worker] Research failed: %s", errMsg)
+		log.Printf("[Auto-News Worker] Research failed (%s): %s", aiEngine, errMsg)
 		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
 			RunType:      "news_text_auto_post",
 			Topic:        topics,
@@ -879,7 +864,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 	}
 	// Guard 4: Deep Multi-Pass QA (3-4 passes: Cleanliness → 100% Native Khmer → Khmer Grammar → Final Gate)
 	qaRes := deepQANewsPost(ctx, postText, func(qCtx context.Context, qPrompt string) (string, error) {
-		qReply, _, qErr := h.geminiAuth.AskGeminiWeb(qCtx, "", qPrompt)
+		qReply, _, qErr := h.askAutopilotAI(qCtx, aiEngine, localAgent, "news_text_qa", qPrompt)
 		return qReply, qErr
 	}, loadKhmerStyleGuide(h.cfg.StudioRoot))
 	if !qaRes.Passed {

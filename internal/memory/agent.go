@@ -518,3 +518,29 @@ func ResolveLocalAgentQueue(cfg config.AppConfig, requested string) ([]config.Lo
 	h := &Handler{cfg: cfg}
 	return h.ResolveLocalAgentQueue(requested)
 }
+
+func AskLocalAgentText(ctx context.Context, cfg config.AppConfig, requestedAgent, prompt string) (string, config.LocalAgent, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", config.LocalAgent{}, errors.New("prompt cannot be empty")
+	}
+	queue, err := ResolveLocalAgentQueue(cfg, requestedAgent)
+	if err != nil {
+		return "", config.LocalAgent{}, err
+	}
+	var errs []string
+	for _, agent := range queue {
+		raw, runErr := runLocalAgentCLI(ctx, agent, prompt)
+		if runErr != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", agent.ID, runErr))
+			continue
+		}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			errs = append(errs, fmt.Sprintf("%s: empty response", agent.ID))
+			continue
+		}
+		return trimmed, agent, nil
+	}
+	return "", config.LocalAgent{}, errors.New("local AI agent failed: " + strings.Join(errs, " | "))
+}

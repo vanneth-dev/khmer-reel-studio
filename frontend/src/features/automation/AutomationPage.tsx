@@ -65,6 +65,7 @@ import {
   getGeminiAuthStatus,
   type GeminiAuthStatus,
 } from "../gemini-auth/api";
+import { scanLocalAgents } from "../settings/api";
 import {
   getVoiceCatalog,
   voicePreviewUrl,
@@ -76,7 +77,10 @@ import { AutomationPageSkeleton } from "../../shared/components/PageLoader";
 import { FriendlyErrorBanner } from "../../shared/components/FriendlyErrorBanner";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";
 import { useI18n } from "../../shared/i18n/I18nContext";
-import { extractErrorMessage } from "../../shared/types/studio";
+import {
+  extractErrorMessage,
+  type LocalAgentOption,
+} from "../../shared/types/studio";
 
 interface ScheduleOption {
   id: AutomationConfig["preset"];
@@ -150,20 +154,21 @@ const NEWS_INTERVAL_OPTIONS = [
 ];
 
 const AUTO_GEN_STYLES = [
-  { id: "AI recommendation", label: "AI Recommendation (Best for Topic)" },
-  { id: "stickman", label: "#1 Story Stick-Cartoon" },
-  { id: "2d-story", label: "#2 2D Story / Paper Cutout" },
-  { id: "pixar-3d", label: "#3 3D Pixar Story" },
-  { id: "coding-tutorial", label: "#4 Coding / UI-UX / AI News" },
-  { id: "chibi-story", label: "#7 Chibi Story 2D" },
-  { id: "cartoon-3d-world", label: "R10 · 3D Animated Shorts Kit (2D-in-3D)" },
-  { id: "cambodia-folktale-25d", label: "R9 · Khmer 2.5D Tales (ភូមិសប្បាយ)" },
-  { id: "N1", label: "N1 · Khmer Broadcast News Desk (3D)" },
-  { id: "N2", label: "N2 · Khmer Breaking Flash News" },
-  { id: "N3", label: "N3 · Khmer Tech & AI News Digest" },
-  { id: "N4", label: "N4 · Newspaper Highlighter News" },
-  { id: "N5", label: "N5 · Geo-Map / ASEAN News" },
-  { id: "N6", label: "N6 · Economy & Market Data News" },
+  { id: "AI recommendation", label: "AI Recommendation (Best for Topic · Blender)" },
+  { id: "stickman", label: "#1 Story Stick-Cartoon · Blender" },
+  { id: "2d-story", label: "#2 2D Story / Paper Cutout · Blender" },
+  { id: "pixar-3d", label: "#3 3D Pixar Story · Blender 3D" },
+  { id: "coding-tutorial", label: "#4 Coding / UI-UX / AI News · Blender + UI" },
+  { id: "chibi-story", label: "#7 Chibi Story 2D · Blender" },
+  { id: "cartoon-3d-world", label: "R10 · 3D Animated Shorts Kit (2D-in-3D · Blender 3D)" },
+  { id: "cambodia-folktale-25d", label: "R9 · Khmer 2.5D Tales (ភូមិសប្បាយ · Blender 3D)" },
+  { id: "game-tactics-explainer", label: "R11 · Game & eFootball Tactics Explainer · Blender + UI" },
+  { id: "N1", label: "N1 · Khmer Broadcast News Desk (Blender 3D)" },
+  { id: "N2", label: "N2 · Khmer Breaking Flash News · Blender + UI" },
+  { id: "N3", label: "N3 · Khmer Tech & AI News Digest · Blender + UI" },
+  { id: "N4", label: "N4 · Newspaper Highlighter News · Blender + UI" },
+  { id: "N5", label: "N5 · Geo-Map / ASEAN News · Blender 3D" },
+  { id: "N6", label: "N6 · Economy & Market Data News · Blender + UI" },
 ];
 
 function formatICT(iso?: string): string {
@@ -202,6 +207,8 @@ export const AutomationPage: React.FC = () => {
   const [jobLog, setJobLog] = useState("");
   const [activeTab, setActiveTab] = useState<"overview" | "news">("overview");
   const [geminiStatus, setGeminiStatus] = useState<GeminiAuthStatus | null>(null);
+  const [localAgents, setLocalAgents] = useState<LocalAgentOption[]>([]);
+  const [defaultLocalAgent, setDefaultLocalAgent] = useState<string>("");
   const [testingNews, setTestingNews] = useState(false);
   const [loadingDevNews, setLoadingDevNews] = useState(false);
   const [postingNewsText, setPostingNewsText] = useState(false);
@@ -258,13 +265,14 @@ export const AutomationPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [state, groupList, destList, gemAuth, newsLogs, voiceCat] = await Promise.all([
+      const [state, groupList, destList, gemAuth, newsLogs, voiceCat, localScan] = await Promise.all([
         getAutomationState(),
         listDestinationGroups(),
         listDestinations().catch(() => [] as SocialDestination[]),
         getGeminiAuthStatus().catch(() => null),
         listNewsPostLogs(50).catch(() => [] as NewsPostLog[]),
         getVoiceCatalog().catch(() => null),
+        scanLocalAgents().catch(() => null),
       ]);
       setConfig(state.config);
       setSavedSnapshot(JSON.stringify(state.config));
@@ -277,6 +285,10 @@ export const AutomationPage: React.FC = () => {
       if (voiceCat) {
         setVoiceCatalog(voiceCat.voices ?? []);
         setTonePresets(voiceCat.tonePresets ?? []);
+      }
+      if (localScan) {
+        setLocalAgents(localScan.installed ?? []);
+        setDefaultLocalAgent(localScan.defaultAgent ?? "");
       }
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load automation state."));
@@ -544,11 +556,13 @@ export const AutomationPage: React.FC = () => {
       let activeLogId = newsDraftLogId;
       let activeSource = newsSource;
       if (!textToPost) {
-        // Generate fresh @devnewskh text post first if draft box is empty
+        const activeEngine = config.aiEngine || "auto";
         const gen = await generateDevNewsPost({
-          source: "gemini",
+          source: activeEngine === "gemini_web" ? "gemini" : "auto",
           topics: config.newsResearchTopics || "Software engineering, AI, cybersecurity & dev hardware",
-          useGeminiWeb: config.newsUseGeminiWeb ?? true,
+          aiEngine: activeEngine,
+          localAiAgent: config.localAiAgent || "auto",
+          useGeminiWeb: activeEngine !== "local_agent",
         });
         textToPost = gen.postText;
         urlToPost = gen.sourceUrl;
@@ -611,10 +625,13 @@ export const AutomationPage: React.FC = () => {
       const query =
         config.newsResearchTopics?.trim() ||
         "Software engineering, AI/LLM coding agents, cybersecurity CVEs & dev hardware";
+      const activeEngine = config.aiEngine || "auto";
       const res = await generateDevNewsPost({
-        source: "gemini",
+        source: activeEngine === "gemini_web" ? "gemini" : "auto",
         topics: query,
-        useGeminiWeb: config.newsUseGeminiWeb ?? true,
+        aiEngine: activeEngine,
+        localAiAgent: config.localAiAgent || "auto",
+        useGeminiWeb: activeEngine !== "local_agent",
       });
       setNewsDraftText(res.postText);
       setNewsDraftUrl(res.sourceUrl);
@@ -829,6 +846,121 @@ export const AutomationPage: React.FC = () => {
         <AutomationPageSkeleton />
       ) : (
         <>
+          {/* Autopilot AI Engine Picker (Applies to All Autopilot Jobs) */}
+          <section className="studio-card p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <span className="h-6 w-6 rounded-[3px] bg-[var(--studio-indigo-soft)] border border-[var(--studio-indigo-border)] text-[var(--studio-primary)] flex items-center justify-center shrink-0 mt-0.5">
+                  <Bot className="h-3.5 w-3.5" />
+                </span>
+                <div>
+                  <div className="text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                    {t("auto.aiEngineTitle")}
+                  </div>
+                  <p className="text-[11px] text-[var(--studio-muted)] mt-0.5 khmer-safe">
+                    {t("auto.aiEngineDesc")}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11px] font-medium border ${
+                    localAgents.length > 0
+                      ? "bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]"
+                      : "bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      localAgents.length > 0 ? "bg-[#16A34A]" : "bg-[#D97706]"
+                    }`}
+                  />
+                  <span className="khmer-safe">
+                    {localAgents.length > 0
+                      ? `${t("auto.aiLocalReady")} (${localAgents.length})`
+                      : t("auto.aiLocalMissing")}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/settings")}
+                  className="h-7 inline-flex items-center gap-1 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-[11px] font-medium text-[var(--studio-ink)]"
+                >
+                  <span className="khmer-safe">{t("auto.aiManageAgents")}</span>
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="inline-flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "local_agent", label: t("auto.aiEngineLocal") },
+                    { id: "auto", label: t("auto.aiEngineAuto") },
+                    { id: "gemini_web", label: t("auto.aiEngineGemini") },
+                  ] as const
+                ).map((opt) => {
+                  const selected = (config.aiEngine || "auto") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setConfig({
+                          ...config,
+                          aiEngine: opt.id,
+                          newsUseGeminiWeb: opt.id !== "local_agent",
+                        })
+                      }
+                      className={`h-8 px-3 rounded-[3px] text-xs font-medium border transition-colors khmer-safe ${
+                        selected
+                          ? "bg-[var(--studio-primary)] border-[var(--studio-primary)] text-white"
+                          : "bg-white border-[var(--studio-border-strong)] text-[var(--studio-ink)] hover:bg-[var(--studio-surface-subtle)]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(config.aiEngine || "auto") !== "gemini_web" && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="autopilot-local-agent"
+                    className="text-[11px] font-medium text-[var(--studio-secondary)] khmer-safe"
+                  >
+                    {t("auto.aiLocalAgentLabel")}:
+                  </label>
+                  <select
+                    id="autopilot-local-agent"
+                    value={config.localAiAgent || "auto"}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        localAiAgent: e.target.value,
+                      })
+                    }
+                    className="h-8 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)]"
+                  >
+                    <option value="auto">
+                      {defaultLocalAgent
+                        ? `${t("auto.aiLocalAgentDefault")} · ${defaultLocalAgent}`
+                        : t("auto.aiLocalAgentDefault")}
+                    </option>
+                    {localAgents.map((agent) => (
+                      <option key={agent.id} value={agent.id}>
+                        {agent.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          </section>
+
           {/* Autopilot Setup Menu */}
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--studio-border)] pb-3">
             <button
@@ -929,8 +1061,8 @@ export const AutomationPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Enable Auto News Research + Use Gemini Web Session + Voice News (TTS) + News as Video */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                {/* Enable Auto News Research + Voice News (TTS) + News as Video */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
                     <div className="space-y-0.5">
                       <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
@@ -947,28 +1079,6 @@ export const AutomationPage: React.FC = () => {
                         setConfig({
                           ...config,
                           newsResearchEnabled: e.target.checked,
-                        })
-                      }
-                      className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
-                    />
-                  </label>
-
-                  <label className="flex items-start justify-between gap-3 p-3.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]/50 cursor-pointer">
-                    <div className="space-y-0.5">
-                      <div className="font-semibold text-[var(--studio-ink)] khmer-safe">
-                        {t("auto.newsUseWebLabel")}
-                      </div>
-                      <div className="text-[11px] text-[var(--studio-muted)] khmer-safe">
-                        {t("auto.newsUseWebHint")}
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={config.newsUseGeminiWeb ?? true}
-                      onChange={(e) =>
-                        setConfig({
-                          ...config,
-                          newsUseGeminiWeb: e.target.checked,
                         })
                       }
                       className="h-4 w-4 mt-0.5 rounded border-[var(--studio-border-strong)] accent-[var(--studio-primary)] shrink-0"
