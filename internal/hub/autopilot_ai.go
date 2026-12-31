@@ -10,8 +10,15 @@ import (
 	"khmer-reel-studio/go/internal/memory"
 )
 
-func resolveAutopilotAIEngine(reqEngine, reqLocalAgent, reqLocalModel string, reqUseGeminiWeb *bool, cfg db.AutomationConfig) (engine string, localAgent string, localModel string) {
-	localAgent = strings.TrimSpace(reqLocalAgent)
+type autopilotAIOptions struct {
+	Engine     string
+	LocalAgent string
+	LocalModel string
+	Effort     string
+}
+
+func resolveAutopilotAIOptions(reqEngine, reqLocalAgent, reqLocalModel, reqEffort string, reqUseGeminiWeb *bool, cfg db.AutomationConfig) autopilotAIOptions {
+	localAgent := strings.TrimSpace(reqLocalAgent)
 	if localAgent == "" {
 		localAgent = strings.TrimSpace(cfg.LocalAIAgent)
 	}
@@ -19,7 +26,7 @@ func resolveAutopilotAIEngine(reqEngine, reqLocalAgent, reqLocalModel string, re
 		localAgent = "auto"
 	}
 
-	localModel = strings.TrimSpace(reqLocalModel)
+	localModel := strings.TrimSpace(reqLocalModel)
 	if localModel == "" {
 		localModel = strings.TrimSpace(cfg.LocalAIModel)
 	}
@@ -27,24 +34,38 @@ func resolveAutopilotAIEngine(reqEngine, reqLocalAgent, reqLocalModel string, re
 		localModel = ""
 	}
 
+	effort := db.NormalizeAutomationAIEffort(reqEffort)
+	if effort == "" {
+		effort = db.NormalizeAutomationAIEffort(cfg.LocalAIEffort)
+	}
+
+	var engine string
 	if strings.TrimSpace(reqEngine) != "" {
 		engine = db.NormalizeAutomationAIEngine(reqEngine, true)
-		return engine, localAgent, localModel
-	}
-	if reqUseGeminiWeb != nil {
+	} else if reqUseGeminiWeb != nil {
 		if !*reqUseGeminiWeb {
-			return "local_agent", localAgent, localModel
+			engine = "local_agent"
+		} else {
+			saved := db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
+			if saved == "gemini_web" {
+				engine = "gemini_web"
+			} else {
+				engine = "auto"
+			}
 		}
-		saved := db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
-		if saved == "gemini_web" {
-			return "gemini_web", localAgent, localModel
-		}
-		return "auto", localAgent, localModel
+	} else {
+		engine = db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
 	}
-	return db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb), localAgent, localModel
+
+	return autopilotAIOptions{
+		Engine:     engine,
+		LocalAgent: localAgent,
+		LocalModel: localModel,
+		Effort:     effort,
+	}
 }
 
-func autopilotVideoEngineArgs(cfg db.AutomationConfig) (agent string, agentModel string, useWebAuth bool, disableWebFallback bool) {
+func autopilotVideoEngineArgs(cfg db.AutomationConfig) (agent string, agentModel string, agentEffort string, useWebAuth bool, disableWebFallback bool) {
 	engine := db.NormalizeAutomationAIEngine(cfg.AIEngine, cfg.NewsUseGeminiWeb)
 	localAgent := strings.TrimSpace(cfg.LocalAIAgent)
 	if localAgent == "" {
@@ -54,17 +75,18 @@ func autopilotVideoEngineArgs(cfg db.AutomationConfig) (agent string, agentModel
 	if strings.EqualFold(localModel, "auto") {
 		localModel = ""
 	}
+	localEffort := db.NormalizeAutomationAIEffort(cfg.LocalAIEffort)
 	switch engine {
 	case "gemini_web":
-		return "gemini-web", "", true, false
+		return "gemini-web", "", "", true, false
 	case "local_agent":
-		return localAgent, localModel, false, true
+		return localAgent, localModel, localEffort, false, true
 	default:
-		return localAgent, localModel, false, false
+		return localAgent, localModel, localEffort, false, false
 	}
 }
 
-func formatLocalAgentSourceLabel(agent config.LocalAgent, model string) string {
+func formatLocalAgentSourceLabel(agent config.LocalAgent, model, effort string) string {
 	base := strings.TrimSpace(agent.Label)
 	if base == "" {
 		base = strings.TrimSpace(agent.ID)
@@ -72,11 +94,14 @@ func formatLocalAgentSourceLabel(agent config.LocalAgent, model string) string {
 	if base == "" {
 		base = "Local AI Agent"
 	}
-	m := strings.TrimSpace(model)
-	if m != "" && !strings.EqualFold(m, "auto") {
-		return fmt.Sprintf("Local AI (%s · %s)", base, m)
+	parts := []string{base}
+	if m := strings.TrimSpace(model); m != "" && !strings.EqualFold(m, "auto") {
+		parts = append(parts, m)
 	}
-	return "Local AI (" + base + ")"
+	if e := strings.TrimSpace(effort); e != "" && !strings.EqualFold(e, "auto") {
+		parts = append(parts, e)
+	}
+	return "Local AI (" + strings.Join(parts, " · ") + ")"
 }
 
 func (h *Handler) recordLocalAgentHistory(category, prompt, reply, sourceLabel, agentID string, callErr error) {
@@ -113,19 +138,19 @@ func (h *Handler) recordLocalAgentHistory(category, prompt, reply, sourceLabel, 
 	})
 }
 
-func (h *Handler) askAutopilotAI(ctx context.Context, engine, localAgent, localModel, category, prompt string) (string, string, error) {
-	normEngine := db.NormalizeAutomationAIEngine(engine, true)
+func (h *Handler) askAutopilotAI(ctx context.Context, opts autopilotAIOptions, category, prompt string) (string, string, error) {
+	normEngine := db.NormalizeAutomationAIEngine(opts.Engine, true)
 	if strings.TrimSpace(category) == "" {
 		category = "autopilot_ai"
 	}
 
 	tryLocal := func() (string, string, error) {
-		reply, usedAgent, err := memory.AskLocalAgentTextWithModel(ctx, h.cfg, localAgent, localModel, prompt)
+		reply, usedAgent, err := memory.AskLocalAgentTextWithOptions(ctx, h.cfg, opts.LocalAgent, opts.LocalModel, opts.Effort, prompt)
 		if err != nil {
-			h.recordLocalAgentHistory(category, prompt, "", "Local AI Agent", localAgent, err)
+			h.recordLocalAgentHistory(category, prompt, "", "Local AI Agent", opts.LocalAgent, err)
 			return "", "", err
 		}
-		label := formatLocalAgentSourceLabel(usedAgent, localModel)
+		label := formatLocalAgentSourceLabel(usedAgent, opts.LocalModel, opts.Effort)
 		h.recordLocalAgentHistory(category, prompt, reply, label, usedAgent.ID, nil)
 		return reply, label, nil
 	}

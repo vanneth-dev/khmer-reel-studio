@@ -266,11 +266,11 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		if h.geminiAuth == nil {
 			webErr = fmt.Errorf("Gemini Desktop App TTS is not initialized")
 		} else {
-			rawAudio, mimeType, acc, err := h.geminiAuth.SynthesizeSpeechGeminiWeb(r.Context(), "", spokenText)
+			chunks, acc, err := h.geminiAuth.SynthesizeSpeechChunksGeminiWeb(r.Context(), "", spokenText)
 			if err != nil {
 				webErr = err
 			} else {
-				pcmBytes, sampleRate, webErr = decodeAudioBytesToPCM(r.Context(), rawAudio, mimeType)
+				pcmBytes, sampleRate, webErr = decodeAndStitchGeminiWebChunks(r.Context(), chunks, spokenText)
 				if webErr == nil && acc != nil && strings.TrimSpace(acc.Label) != "" {
 					req.Voice = fmt.Sprintf("Gemini Desktop (%s)", strings.TrimSpace(acc.Label))
 				}

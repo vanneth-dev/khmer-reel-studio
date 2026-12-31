@@ -7,63 +7,67 @@ import (
 	"khmer-reel-studio/go/internal/db"
 )
 
-func TestResolveAutopilotAIEngine(t *testing.T) {
+func TestResolveAutopilotAIOptions(t *testing.T) {
 	saved := db.AutomationConfig{
 		AIEngine:         "local_agent",
 		LocalAIAgent:     "claude",
 		LocalAIModel:     "sonnet",
+		LocalAIEffort:    "high",
 		NewsUseGeminiWeb: false,
 	}
 
-	eng, agent, model := resolveAutopilotAIEngine("", "", "", nil, saved)
-	if eng != "local_agent" || agent != "claude" || model != "sonnet" {
-		t.Fatalf("expected saved config (local_agent, claude, sonnet), got (%q, %q, %q)", eng, agent, model)
+	opts := resolveAutopilotAIOptions("", "", "", "", nil, saved)
+	if opts.Engine != "local_agent" || opts.LocalAgent != "claude" || opts.LocalModel != "sonnet" || opts.Effort != "high" {
+		t.Fatalf("unexpected saved opts: %+v", opts)
 	}
 
-	eng, agent, model = resolveAutopilotAIEngine("gemini_web", "codex", "gpt-5.4", nil, saved)
-	if eng != "gemini_web" || agent != "codex" || model != "gpt-5.4" {
-		t.Fatalf("expected explicit override (gemini_web, codex, gpt-5.4), got (%q, %q, %q)", eng, agent, model)
+	opts = resolveAutopilotAIOptions("gemini_web", "codex", "gpt-5.4", "medium", nil, saved)
+	if opts.Engine != "gemini_web" || opts.LocalAgent != "codex" || opts.LocalModel != "gpt-5.4" || opts.Effort != "medium" {
+		t.Fatalf("unexpected override opts: %+v", opts)
 	}
 
 	useFalse := false
-	eng, agent, model = resolveAutopilotAIEngine("", "", "", &useFalse, db.AutomationConfig{AIEngine: "gemini_web"})
-	if eng != "local_agent" || agent != "auto" || model != "" {
-		t.Fatalf("expected legacy useGeminiWeb=false -> (local_agent, auto, ''), got (%q, %q, %q)", eng, agent, model)
+	opts = resolveAutopilotAIOptions("", "", "", "", &useFalse, db.AutomationConfig{AIEngine: "gemini_web"})
+	if opts.Engine != "local_agent" || opts.LocalAgent != "auto" || opts.LocalModel != "" || opts.Effort != "" {
+		t.Fatalf("unexpected legacy false opts: %+v", opts)
 	}
 
 	useTrue := true
-	eng, _, _ = resolveAutopilotAIEngine("", "", "", &useTrue, db.AutomationConfig{AIEngine: "local_agent"})
-	if eng != "auto" {
-		t.Fatalf("expected legacy useGeminiWeb=true on non-gemini_web saved config -> auto, got %q", eng)
+	opts = resolveAutopilotAIOptions("", "", "", "", &useTrue, db.AutomationConfig{AIEngine: "local_agent"})
+	if opts.Engine != "auto" {
+		t.Fatalf("expected legacy useGeminiWeb=true -> auto, got %q", opts.Engine)
 	}
 }
 
 func TestAutopilotVideoEngineArgs(t *testing.T) {
-	agent, model, useWeb, disableFallback := autopilotVideoEngineArgs(db.AutomationConfig{
-		AIEngine:     "local_agent",
-		LocalAIAgent: "agy",
-		LocalAIModel: "gemini-4-neon-high",
+	agent, model, effort, useWeb, disableFallback := autopilotVideoEngineArgs(db.AutomationConfig{
+		AIEngine:      "local_agent",
+		LocalAIAgent:  "agy",
+		LocalAIModel:  "byom/gpt-6-luna-high",
+		LocalAIEffort: "high",
 	})
-	if agent != "agy" || model != "gemini-4-neon-high" || useWeb || !disableFallback {
-		t.Fatalf("local_agent args mismatch: agent=%q model=%q useWeb=%v disableFallback=%v", agent, model, useWeb, disableFallback)
+	if agent != "agy" || model != "byom/gpt-6-luna-high" || effort != "high" || useWeb || !disableFallback {
+		t.Fatalf("local_agent args mismatch: agent=%q model=%q effort=%q useWeb=%v disableFallback=%v", agent, model, effort, useWeb, disableFallback)
 	}
 
-	agent, model, useWeb, disableFallback = autopilotVideoEngineArgs(db.AutomationConfig{
-		AIEngine:     "auto",
-		LocalAIAgent: "claude",
-		LocalAIModel: "opus",
+	agent, model, effort, useWeb, disableFallback = autopilotVideoEngineArgs(db.AutomationConfig{
+		AIEngine:      "auto",
+		LocalAIAgent:  "claude",
+		LocalAIModel:  "opus",
+		LocalAIEffort: "medium",
 	})
-	if agent != "claude" || model != "opus" || useWeb || disableFallback {
-		t.Fatalf("auto args mismatch: agent=%q model=%q useWeb=%v disableFallback=%v", agent, model, useWeb, disableFallback)
+	if agent != "claude" || model != "opus" || effort != "medium" || useWeb || disableFallback {
+		t.Fatalf("auto args mismatch: agent=%q model=%q effort=%q useWeb=%v disableFallback=%v", agent, model, effort, useWeb, disableFallback)
 	}
 
-	agent, model, useWeb, disableFallback = autopilotVideoEngineArgs(db.AutomationConfig{
-		AIEngine:     "gemini_web",
-		LocalAIAgent: "claude",
-		LocalAIModel: "opus",
+	agent, model, effort, useWeb, disableFallback = autopilotVideoEngineArgs(db.AutomationConfig{
+		AIEngine:      "gemini_web",
+		LocalAIAgent:  "claude",
+		LocalAIModel:  "opus",
+		LocalAIEffort: "high",
 	})
-	if agent != "gemini-web" || model != "" || !useWeb || disableFallback {
-		t.Fatalf("gemini_web args mismatch: agent=%q model=%q useWeb=%v disableFallback=%v", agent, model, useWeb, disableFallback)
+	if agent != "gemini-web" || model != "" || effort != "" || !useWeb || disableFallback {
+		t.Fatalf("gemini_web args mismatch: agent=%q model=%q effort=%q useWeb=%v disableFallback=%v", agent, model, effort, useWeb, disableFallback)
 	}
 }
 
@@ -76,13 +80,14 @@ func TestAutomationConfigAIEnginePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AIEngine != "auto" || cfg.LocalAIAgent != "auto" || cfg.LocalAIModel != "" {
-		t.Fatalf("expected default (auto, auto, ''), got (%q, %q, %q)", cfg.AIEngine, cfg.LocalAIAgent, cfg.LocalAIModel)
+	if cfg.AIEngine != "auto" || cfg.LocalAIAgent != "auto" || cfg.LocalAIModel != "" || cfg.LocalAIEffort != "" {
+		t.Fatalf("expected default (auto, auto, '', ''), got (%q, %q, %q, %q)", cfg.AIEngine, cfg.LocalAIAgent, cfg.LocalAIModel, cfg.LocalAIEffort)
 	}
 
 	cfg.AIEngine = "local_agent"
-	cfg.LocalAIAgent = "claude"
-	cfg.LocalAIModel = "sonnet"
+	cfg.LocalAIAgent = "agy"
+	cfg.LocalAIModel = "byom/gpt-6-luna-high"
+	cfg.LocalAIEffort = "high"
 	if err := socialDB.SaveAutomationConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +96,7 @@ func TestAutomationConfigAIEnginePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.AIEngine != "local_agent" || reloaded.LocalAIAgent != "claude" || reloaded.LocalAIModel != "sonnet" || reloaded.NewsUseGeminiWeb {
-		t.Fatalf("unexpected reloaded config: engine=%q agent=%q model=%q newsUseGeminiWeb=%v", reloaded.AIEngine, reloaded.LocalAIAgent, reloaded.LocalAIModel, reloaded.NewsUseGeminiWeb)
+	if reloaded.AIEngine != "local_agent" || reloaded.LocalAIAgent != "agy" || reloaded.LocalAIModel != "byom/gpt-6-luna-high" || reloaded.LocalAIEffort != "high" || reloaded.NewsUseGeminiWeb {
+		t.Fatalf("unexpected reloaded config: %+v", reloaded)
 	}
 }

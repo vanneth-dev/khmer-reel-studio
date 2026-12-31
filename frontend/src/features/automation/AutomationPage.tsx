@@ -61,6 +61,11 @@ import {
   openNewsStylePickerSwal,
 } from "./NewsStylePickerSwal";
 import {
+  formatEffortDisplay,
+  formatModelAndEffortLabel,
+  groupLocalAgentModels,
+} from "./modelGrouping";
+import {
   openSelectPickerSwal,
   showErrorAlert,
   showSuccessToast,
@@ -575,6 +580,7 @@ export const AutomationPage: React.FC = () => {
           aiEngine: activeEngine,
           localAiAgent: config.localAiAgent || "auto",
           localAiModel: config.localAiModel || "",
+          localAiEffort: config.localAiEffort || "",
           useGeminiWeb: activeEngine !== "local_agent",
         });
         textToPost = gen.postText;
@@ -645,6 +651,7 @@ export const AutomationPage: React.FC = () => {
         aiEngine: activeEngine,
         localAiAgent: config.localAiAgent || "auto",
         localAiModel: config.localAiModel || "",
+        localAiEffort: config.localAiEffort || "",
         useGeminiWeb: activeEngine !== "local_agent",
       });
       setNewsDraftText(res.postText);
@@ -763,11 +770,19 @@ export const AutomationPage: React.FC = () => {
     }
   };
 
+  const effectiveDefaultLocalAgent = useMemo(() => {
+    const def = (defaultLocalAgent || "").trim();
+    if (def && def !== "gemini-web" && def !== "none" && def !== "auto") {
+      return def;
+    }
+    return localAgents[0]?.id ?? "";
+  }, [defaultLocalAgent, localAgents]);
+
   const activeLocalAgentLabel = useMemo(() => {
     const current = config?.localAiAgent || "auto";
     if (current === "auto") {
-      if (defaultLocalAgent) {
-        return `${t("auto.aiLocalAgentDefault")} · ${defaultLocalAgent}`;
+      if (effectiveDefaultLocalAgent) {
+        return `${t("auto.aiLocalAgentDefault")} · ${effectiveDefaultLocalAgent}`;
       }
       return t("auto.aiLocalAgentDefault");
     }
@@ -776,7 +791,7 @@ export const AutomationPage: React.FC = () => {
       return matched.label;
     }
     return current;
-  }, [config?.localAiAgent, defaultLocalAgent, localAgents, t]);
+  }, [config?.localAiAgent, effectiveDefaultLocalAgent, localAgents, t]);
 
   const handlePickLocalAgent = async () => {
     if (!config) return;
@@ -828,51 +843,110 @@ export const AutomationPage: React.FC = () => {
         ...config,
         localAiAgent: picked,
         localAiModel: changed ? "" : config.localAiModel || "",
+        localAiEffort: changed ? "" : config.localAiEffort || "",
       });
     }
   };
 
   const activeLocalModelLabel = useMemo(() => {
-    const current = (config?.localAiModel || "").trim();
-    if (!current) {
-      return t("auto.aiLocalModelDefault");
-    }
     const agentKey = config?.localAiAgent || "auto";
     const cached = modelCache[agentKey] ?? [];
-    const matched = cached.find((m) => m.id === current);
-    if (matched) {
-      return matched.label;
-    }
-    return current;
-  }, [config?.localAiModel, config?.localAiAgent, modelCache, t]);
+    return formatModelAndEffortLabel(
+      config?.localAiModel || "",
+      config?.localAiEffort || "",
+      cached,
+      t("auto.aiLocalModelDefault"),
+    );
+  }, [config?.localAiModel, config?.localAiEffort, config?.localAiAgent, modelCache, t]);
+
+  const pickEffortForModel = async (
+    baseName: string,
+    currentEffort: string,
+    isKm: boolean,
+  ): Promise<string | null> => {
+    const effortOptions: SelectPickerOption[] = [
+      {
+        value: "",
+        code: "AUTO",
+        label: formatEffortDisplay("", lang),
+        description: isKm
+          ? "ប្រើកម្រិតគិតលំនាំដើមរបស់ម៉ូដែល។"
+          : "Use the model's default reasoning effort.",
+        badge: isKm ? "ណែនាំ" : "Recommended",
+      },
+      {
+        value: "low",
+        code: "LOW",
+        label: formatEffortDisplay("low", lang),
+        description: isKm
+          ? "ឆ្លើយលឿនបំផុត សមសម្រាប់ព័ត៌មានខ្លី និង QA។"
+          : "Fastest response time, great for quick news and checks.",
+      },
+      {
+        value: "medium",
+        code: "MED",
+        label: formatEffortDisplay("medium", lang),
+        description: isKm
+          ? "តុល្យភាពល្អរវាងល្បឿន និងគុណភាព។"
+          : "Balanced speed and writing quality.",
+      },
+      {
+        value: "high",
+        code: "HIGH",
+        label: formatEffortDisplay("high", lang),
+        description: isKm
+          ? "គិតជ្រៅ និងសរសេរបានច្បាស់លាស់បំផុត។"
+          : "Deepest reasoning and highest writing quality.",
+      },
+    ];
+    return openSelectPickerSwal({
+      title: isKm ? `ជ្រើសរើសកម្រិត Effort · ${baseName}` : `Choose Effort · ${baseName}`,
+      subtitle: isKm
+        ? "ជំហានទី ២/២៖ រើសកម្រិតគិត (Effort) សម្រាប់ម៉ូដែលនេះ។"
+        : "Step 2/2: Pick reasoning effort for this model.",
+      currentValue: currentEffort,
+      options: effortOptions,
+      lang,
+      width: "520px",
+    });
+  };
 
   const handlePickLocalModel = async () => {
     if (!config || loadingModels) return;
     const isKm = lang === "km";
     const agentKey = config.localAiAgent || "auto";
-    let models = modelCache[agentKey];
+    let models: LocalAgentModelItem[] = [];
     let resolvedAgentLabel = activeLocalAgentLabel;
 
-    if (!models) {
-      setLoadingModels(true);
-      try {
-        const res = await listLocalAgentModels(agentKey);
-        models = res.models ?? [];
-        if (res.agentLabel) {
-          resolvedAgentLabel = res.agentLabel;
-        }
-        setModelCache((prev) => ({ ...prev, [agentKey]: models ?? [] }));
-      } catch {
-        models = [];
-      } finally {
-        setLoadingModels(false);
+    setLoadingModels(true);
+    try {
+      const res = await listLocalAgentModels(agentKey);
+      models = res.models ?? [];
+      if (res.agentLabel) {
+        resolvedAgentLabel = res.agentLabel;
       }
+      setModelCache((prev) => ({ ...prev, [agentKey]: models }));
+    } catch {
+      models = modelCache[agentKey] ?? [];
+    } finally {
+      setLoadingModels(false);
     }
 
     const currentModel = (config.localAiModel || "").trim();
-    const options: SelectPickerOption[] = [
+    const currentEffort = (config.localAiEffort || "").trim();
+    const groups = groupLocalAgentModels(models);
+
+    let activeGroupKey = "";
+    for (const grp of groups) {
+      if (grp.variants.some((v) => v.id === currentModel)) {
+        activeGroupKey = grp.key;
+        break;
+      }
+    }
+
+    const step1Options: SelectPickerOption[] = [
       {
-        value: "",
+        value: "__auto__",
         code: "AUTO",
         label: t("auto.aiLocalModelDefault"),
         description: isKm
@@ -882,25 +956,33 @@ export const AutomationPage: React.FC = () => {
       },
     ];
 
-    for (const item of models) {
-      options.push({
-        value: item.id,
-        label: item.label || item.id,
-        description: item.description || item.id,
-        badge: item.badge,
+    for (const grp of groups) {
+      const effortNames = grp.variants
+        .map((v) => v.effortLabel)
+        .filter((e) => e.length > 0);
+      let desc = grp.variants[0]?.id ?? grp.baseLabel;
+      if (effortNames.length > 1) {
+        const prefix = isKm ? "កម្រិត Effort៖ " : "Efforts: ";
+        desc = prefix + effortNames.join(" · ");
+      }
+      step1Options.push({
+        value: `group::${grp.key}`,
+        label: grp.baseLabel,
+        description: desc,
+        badge: grp.badge,
       });
     }
 
-    if (currentModel && !models.some((m) => m.id === currentModel)) {
-      options.push({
-        value: currentModel,
+    if (currentModel && !activeGroupKey) {
+      step1Options.push({
+        value: `raw::${currentModel}`,
         code: "CUSTOM",
         label: currentModel,
         description: isKm ? "ម៉ូដែលផ្ទាល់ខ្លួនដែលកំពុងប្រើ" : "Current custom model",
       });
     }
 
-    options.push({
+    step1Options.push({
       value: "__custom__",
       code: "EDIT",
       label: isKm ? "បញ្ចូលឈ្មោះម៉ូដែលផ្ទាល់ខ្លួន..." : "Enter custom model ID...",
@@ -909,41 +991,194 @@ export const AutomationPage: React.FC = () => {
         : "Type any exact model ID supported by your agent (e.g. sonnet, gpt-5.4, qwen3:14b).",
     });
 
-    const picked = await openSelectPickerSwal({
+    let currentStep1Value = "__auto__";
+    if (activeGroupKey) {
+      currentStep1Value = `group::${activeGroupKey}`;
+    } else if (currentModel) {
+      currentStep1Value = `raw::${currentModel}`;
+    }
+
+    const pickedModel = await openSelectPickerSwal({
       title: isKm ? "ជ្រើសរើសម៉ូដែល AI" : "Choose AI Model",
       subtitle: isKm
-        ? `ជ្រើសរើសម៉ូដែលសម្រាប់ ${resolvedAgentLabel}`
-        : `Pick a model for ${resolvedAgentLabel}`,
-      currentValue: currentModel,
-      options,
+        ? `ជំហានទី ១/២៖ រើសម៉ូដែលសម្រាប់ ${resolvedAgentLabel} (រួមទាំង BYOM Studio)`
+        : `Step 1/2: Pick a model for ${resolvedAgentLabel} (includes BYOM Studio)`,
+      currentValue: currentStep1Value,
+      options: step1Options,
       lang,
       width: "560px",
     });
-    if (picked === null) return;
+    if (pickedModel === null) return;
 
-    if (picked === "__custom__") {
+    if (pickedModel === "__auto__") {
+      setConfig({
+        ...config,
+        localAiModel: "",
+        localAiEffort: "",
+      });
+      return;
+    }
+
+    if (pickedModel === "__custom__") {
       const customResult = await studioSwal.fire({
         title: isKm ? "បញ្ចូលឈ្មោះម៉ូដែល" : "Enter Model ID",
         input: "text",
         inputValue: currentModel,
-        inputPlaceholder: "e.g. sonnet, gpt-5.4, gemini-4-neon-high",
+        inputPlaceholder: "e.g. sonnet, gpt-5.4, byom/gpt-6-luna-high",
         showCancelButton: true,
-        confirmButtonText: isKm ? "ប្រើម៉ូដែលនេះ" : "Use Model",
+        confirmButtonText: isKm ? "បន្តរើស Effort" : "Next: Effort",
         cancelButtonText: isKm ? "បោះបង់" : "Cancel",
       });
-      if (customResult.isConfirmed) {
-        setConfig({
-          ...config,
-          localAiModel: String(customResult.value ?? "").trim(),
-        });
+      if (!customResult.isConfirmed) return;
+      const customId = String(customResult.value ?? "").trim();
+      if (!customId) {
+        setConfig({ ...config, localAiModel: "", localAiEffort: "" });
+        return;
       }
+      const effortChoice = await pickEffortForModel(customId, currentEffort, isKm);
+      if (effortChoice === null) return;
+      setConfig({
+        ...config,
+        localAiModel: customId,
+        localAiEffort: effortChoice,
+      });
       return;
     }
 
+    if (pickedModel.startsWith("raw::")) {
+      const rawId = pickedModel.slice("raw::".length);
+      const effortChoice = await pickEffortForModel(rawId, currentEffort, isKm);
+      if (effortChoice === null) return;
+      setConfig({
+        ...config,
+        localAiModel: rawId,
+        localAiEffort: effortChoice,
+      });
+      return;
+    }
+
+    const chosenGroupKey = pickedModel.slice("group::".length);
+    const chosenGroup = groups.find((g) => g.key === chosenGroupKey);
+    if (!chosenGroup || chosenGroup.variants.length === 0) return;
+
+    const hasNamedEfforts =
+      chosenGroup.variants.length > 1 ||
+      (chosenGroup.variants.length === 1 && chosenGroup.variants[0].effortLabel !== "");
+
+    if (hasNamedEfforts) {
+      const variantOptions: SelectPickerOption[] = chosenGroup.variants.map((v) => ({
+        value: v.id,
+        code: (v.effortLabel || "STD").toUpperCase(),
+        label: formatEffortDisplay(v.effortKey || v.effortLabel, lang),
+        description: v.id,
+        badge: chosenGroup.badge,
+      }));
+      const pickedVariantId = await openSelectPickerSwal({
+        title: isKm
+          ? `ជ្រើសរើសកម្រិត Effort · ${chosenGroup.baseLabel}`
+          : `Choose Effort · ${chosenGroup.baseLabel}`,
+        subtitle: isKm
+          ? "ជំហានទី ២/២៖ រើសកម្រិតគិត (Effort) សម្រាប់ម៉ូដែលនេះ។"
+          : "Step 2/2: Pick reasoning effort for this model.",
+        currentValue: currentModel,
+        options: variantOptions,
+        lang,
+        width: "520px",
+      });
+      if (pickedVariantId === null) return;
+      const chosenVariant = chosenGroup.variants.find((v) => v.id === pickedVariantId);
+      setConfig({
+        ...config,
+        localAiModel: pickedVariantId,
+        localAiEffort: chosenVariant?.effortKey ?? "",
+      });
+      return;
+    }
+
+    const singleVariant = chosenGroup.variants[0];
+    const effortChoice = await pickEffortForModel(
+      chosenGroup.baseLabel,
+      currentEffort,
+      isKm,
+    );
+    if (effortChoice === null) return;
     setConfig({
       ...config,
-      localAiModel: picked,
+      localAiModel: singleVariant.id,
+      localAiEffort: effortChoice,
     });
+  };
+
+  const activeVoiceStyleMeta = useMemo(() => {
+    const current = (config?.newsVoiceStyle || "").trim();
+    const matched = tonePresets.find((tp) => tp.prompt === current);
+    if (matched) {
+      return {
+        label: matched.labelKm || matched.labelEn,
+        desc: matched.vibeKm || matched.vibeEn,
+      };
+    }
+    if (current) {
+      return {
+        label: "រចនាប័ទ្មផ្ទាល់ខ្លួន",
+        desc: current,
+      };
+    }
+    return {
+      label: "រចនាប័ទ្មលំនាំដើមរបស់ Studio",
+      desc: "ប្រើសំនៀងលំនាំដើមរបស់កម្មវិធី (1.0×)",
+    };
+  }, [config?.newsVoiceStyle, tonePresets]);
+
+  const handlePickNewsVoiceStyle = async () => {
+    if (!config) return;
+    const options: SelectPickerOption[] = [
+      {
+        value: "",
+        code: "AUTO",
+        label: "រចនាប័ទ្មលំនាំដើមរបស់ Studio",
+        description:
+          "ប្រើសំនៀងលំនាំដើមរបស់កម្មវិធី (បងប្រុសភ្នំពេញ ធម្មជាតិ 1.0×) ដោយស្វ័យប្រវត្តិ។",
+        badge: "ណែនាំ",
+      },
+    ];
+
+    for (const tp of tonePresets) {
+      options.push({
+        value: tp.prompt,
+        code: `${tp.defaultSpeed}x`,
+        label: tp.labelKm || tp.labelEn,
+        description: tp.vibeKm || tp.vibeEn,
+        badge: tp.labelEn,
+      });
+    }
+
+    const currentStyle = config.newsVoiceStyle || "";
+    if (
+      currentStyle &&
+      !tonePresets.some((tp) => tp.prompt === currentStyle)
+    ) {
+      options.push({
+        value: currentStyle,
+        code: "CUSTOM",
+        label: "រចនាប័ទ្មផ្ទាល់ខ្លួន",
+        description: currentStyle,
+      });
+    }
+
+    const picked = await openSelectPickerSwal({
+      title: "ជ្រើសរើសរចនាប័ទ្មសំឡេង (Voice Style / Tone)",
+      subtitle:
+        "រើសសំនៀង និងអារម្មណ៍សំឡេងសម្រាប់អានព័ត៌មាន ដើម្បីឱ្យស្តាប់ទៅធម្មជាតិ និងត្រូវនឹងប្រភេទមាតិកា។",
+      currentValue: currentStyle,
+      options,
+      lang: "km",
+      width: "560px",
+    });
+    if (picked !== null) {
+      setConfig({ ...config, newsVoiceStyle: picked });
+      setNewsVoicePath("");
+    }
   };
 
   const filteredRuns = useMemo(() => {
@@ -1660,22 +1895,21 @@ export const AutomationPage: React.FC = () => {
                               )}
                             </div>
 
-                            <select
-                              value={config.newsVoiceStyle || ""}
-                              onChange={(e) => {
-                                setConfig({ ...config, newsVoiceStyle: e.target.value });
-                                setNewsVoicePath("");
-                              }}
-                              className="w-full h-9 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-xs text-[var(--studio-ink)] khmer-safe focus:outline-none focus:border-[var(--studio-primary)]"
+                            <button
+                              type="button"
+                              onClick={() => void handlePickNewsVoiceStyle()}
+                              className="w-full min-h-9 px-2.5 py-1.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-left flex items-center justify-between gap-2 transition-colors"
                             >
-                              <option value="">{t("auto.newsVoiceStyleDefault")}</option>
-                              {tonePresets.map((tp) => (
-                                <option key={tp.id} value={tp.prompt}>
-                                  {lang === "km" && tp.labelKm ? tp.labelKm : tp.labelEn} —{" "}
-                                  {lang === "km" && tp.vibeKm ? tp.vibeKm : tp.vibeEn}
-                                </option>
-                              ))}
-                            </select>
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium text-[var(--studio-ink)] truncate khmer-safe">
+                                  {activeVoiceStyleMeta.label}
+                                </div>
+                                <div className="text-[11px] text-[var(--studio-muted)] truncate khmer-safe">
+                                  {activeVoiceStyleMeta.desc}
+                                </div>
+                              </div>
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--studio-muted)] shrink-0" />
+                            </button>
                           </div>
                         </div>
 

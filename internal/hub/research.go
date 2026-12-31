@@ -132,14 +132,14 @@ func (h *Handler) handleEmergencyStopAutomation(w http.ResponseWriter, r *http.R
 	})
 }
 
-func (h *Handler) researchCambodiaTopicsPersistentWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent, localModel string) ([]db.SavedResearchTopic, string, error) {
+func (h *Handler) researchCambodiaTopicsPersistentWithEngine(ctx context.Context, niche string, newsMode bool, aiOpts autopilotAIOptions) ([]db.SavedResearchTopic, string, error) {
 	existing, _ := h.socialDB.ListResearchTopics(100)
 	seenTitles := map[string]bool{}
 	for _, t := range existing {
 		seenTitles[strings.ToLower(strings.TrimSpace(t.TitleKhmer))] = true
 	}
 
-	rawTopics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent, localModel)
+	rawTopics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiOpts)
 	if err != nil {
 		return nil, "", err
 	}
@@ -292,7 +292,7 @@ func (h *Handler) callGeminiAPIResearchFallback(ctx context.Context, niche, prom
 	return nil, "", lastErr
 }
 
-func (h *Handler) callAutopilotResearchWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent, localModel string) ([]db.SavedResearchTopic, string, error) {
+func (h *Handler) callAutopilotResearchWithEngine(ctx context.Context, niche string, newsMode bool, aiOpts autopilotAIOptions) ([]db.SavedResearchTopic, string, error) {
 	var prompt string
 	if newsMode {
 		prompt = fmt.Sprintf(`Return ONLY a valid JSON array (no markdown fences, no intro text) of 5 trending daily NEWS video ideas for Cambodia right now about: %s.
@@ -307,7 +307,7 @@ Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) f
 	}
 
 	var aiErr error
-	reply, sourceLabel, err := h.askAutopilotAI(ctx, aiEngine, localAgent, localModel, "topic_research", prompt)
+	reply, sourceLabel, err := h.askAutopilotAI(ctx, aiOpts, "topic_research", prompt)
 	if err == nil {
 		parsed, pErr := parseResearchTopicsJSON(reply)
 		if pErr == nil {
@@ -319,7 +319,7 @@ Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) f
 	}
 
 	// Automatic fallback to Gemini API key if configured and engine allows fallback.
-	if db.NormalizeAutomationAIEngine(aiEngine, true) != "local_agent" {
+	if db.NormalizeAutomationAIEngine(aiOpts.Engine, true) != "local_agent" {
 		if topics, apiSource, apiErr := h.callGeminiAPIResearchFallback(ctx, niche, prompt); apiErr == nil {
 			return topics, apiSource, nil
 		}
@@ -345,7 +345,7 @@ Use 100%% natural modern Phnom Penh spoken Khmer (ភាសានិយាយ) f
 		Category:      "topic_research",
 		Title:         niche,
 		Prompt:        prompt,
-		SourceModel:   aiEngine,
+		SourceModel:   aiOpts.Engine,
 		Status:        "error",
 		ErrorMessage:  finalErr.Error(),
 	})

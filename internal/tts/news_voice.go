@@ -1,10 +1,12 @@
 package tts
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/deps"
+	"khmer-reel-studio/go/internal/geminiauth"
 	"khmer-reel-studio/go/internal/procutil"
 	"log"
 	"os"
@@ -118,6 +120,63 @@ func BuildNewsVoiceStyle(styleOverride string) string {
 		cleaned = strings.TrimSpace(cleaned[:idx])
 	}
 	return strings.TrimSpace(cleaned) + " " + newsVoiceDryRule
+}
+
+// isLikelyTruncatedSpeech catches cases where Gemini Web Listen only captured the
+// first headline chunk (e.g. 4s) for a long multi-paragraph script (1500+ chars).
+func isLikelyTruncatedSpeech(spokenText string, pcmByteLen, sampleRate int) bool {
+	if sampleRate <= 0 {
+		return true
+	}
+	runeCount := len([]rune(strings.TrimSpace(spokenText)))
+	if runeCount < 250 {
+		return false
+	}
+	durationSec := float64(pcmByteLen) / float64(sampleRate*2)
+	minExpectedSec := float64(runeCount) * 0.012
+	return durationSec < minExpectedSec
+}
+
+func decodeAndStitchGeminiWebChunks(ctx context.Context, chunks []geminiauth.SynthesizedAudioChunk, spokenText string) ([]byte, int, error) {
+	if len(chunks) == 0 {
+		return nil, 0, fmt.Errorf("no Gemini Desktop Listen audio chunks captured")
+	}
+
+	const targetRate = 24000
+	bytesPerMs := (targetRate * 2) / 1000
+	pauseBytes := make([]byte, 180*bytesPerMs)
+
+	var stitched bytes.Buffer
+	finalRate := targetRate
+	for idx, ch := range chunks {
+		pcm, rate, err := decodeAudioBytesToPCM(ctx, ch.Bytes, ch.MimeType)
+		if err != nil {
+			return nil, 0, fmt.Errorf("chunk %d/%d decode failed: %w", idx+1, len(chunks), err)
+		}
+		if rate > 0 {
+			finalRate = rate
+		}
+		if len(chunks) > 1 {
+			pcm, _ = trimPCMLeadTrail(pcm, finalRate)
+		}
+		if len(pcm) == 0 {
+			continue
+		}
+		if stitched.Len() > 0 {
+			stitched.Write(pauseBytes)
+		}
+		stitched.Write(pcm)
+	}
+
+	merged := stitched.Bytes()
+	if len(merged) == 0 {
+		return nil, 0, fmt.Errorf("decoded Gemini Desktop Listen audio was empty")
+	}
+	if isLikelyTruncatedSpeech(spokenText, len(merged), finalRate) {
+		dur := float64(len(merged)) / float64(finalRate*2)
+		return nil, 0, fmt.Errorf("Gemini Desktop Listen audio appeared truncated (%.1fs for %d chars)", dur, len([]rune(strings.TrimSpace(spokenText))))
+	}
+	return merged, finalRate, nil
 }
 
 // applyNewsVoiceTailFade trims dead trailing digital silence from s16le mono PCM

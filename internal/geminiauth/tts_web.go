@@ -11,13 +11,20 @@ import (
 	"time"
 )
 
+type SynthesizedAudioChunk struct {
+	Bytes    []byte
+	MimeType string
+}
+
 const installAudioCaptureJS = `(() => {
 	if (window.__krsAudioHooked) {
 		window.__krsCapturedAudio = [];
+		window.__krsMseChunks = [];
 		return "RESET";
 	}
 	window.__krsAudioHooked = true;
 	window.__krsCapturedAudio = [];
+	window.__krsMseChunks = [];
 
 	const pushB64 = (b64, mime, source) => {
 		if (!b64 || b64.length < 500) return;
@@ -114,18 +121,21 @@ const installAudioCaptureJS = `(() => {
 		if (!txt || txt.length < 800) return;
 		const cleaned = normalizeB64(txt);
 		const patterns = [
-			{ re: /(SUQz[A-Za-z0-9+/=]{800,})/, mime: "audio/mpeg" },
-			{ re: /(\/\/[NMPuqtvsw][A-Za-z0-9+/=]{800,})/, mime: "audio/mpeg" },
-			{ re: /(T2dnUw[A-Za-z0-9+/=]{800,})/, mime: "audio/ogg" },
-			{ re: /(UklGR[A-Za-z0-9+/=]{800,})/, mime: "audio/wav" },
-			{ re: /(GkXf[A-Za-z0-9+/=]{800,})/, mime: "audio/webm" }
+			{ re: /(SUQz[A-Za-z0-9+/=]{800,})/g, mime: "audio/mpeg" },
+			{ re: /(\/\/[NMPuqtvsw][A-Za-z0-9+/=]{800,})/g, mime: "audio/mpeg" },
+			{ re: /(T2dnUw[A-Za-z0-9+/=]{800,})/g, mime: "audio/ogg" },
+			{ re: /(UklGR[A-Za-z0-9+/=]{800,})/g, mime: "audio/wav" },
+			{ re: /(GkXf[A-Za-z0-9+/=]{800,})/g, mime: "audio/webm" }
 		];
 		for (const p of patterns) {
-			const m = cleaned.match(p.re);
-			if (m && m[1]) {
-				pushB64(m[1], p.mime, source);
-				break;
+			let matched = false;
+			for (const m of cleaned.matchAll(p.re)) {
+				if (m && m[1]) {
+					pushB64(m[1], p.mime, source);
+					matched = true;
+				}
 			}
+			if (matched) break;
 		}
 	};
 
@@ -176,7 +186,6 @@ const installAudioCaptureJS = `(() => {
 
 	if (window.SourceBuffer && SourceBuffer.prototype.appendBuffer) {
 		const origAppend = SourceBuffer.prototype.appendBuffer;
-		window.__krsMseChunks = [];
 		SourceBuffer.prototype.appendBuffer = function(data) {
 			try {
 				const bytes = data instanceof ArrayBuffer
@@ -201,6 +210,19 @@ const installAudioCaptureJS = `(() => {
 	}
 
 	return "HOOKED";
+})()`
+
+const resetAudioCaptureForChunkJS = `(() => {` + deepQueryAllJS + `
+	window.__krsCapturedAudio = [];
+	window.__krsMseChunks = [];
+	for (const a of deepQueryAll('audio')) {
+		try {
+			a.pause();
+			a.__krsRead = true;
+			a.__krsFetching = true;
+		} catch (_) {}
+	}
+	return "CLEARED";
 })()`
 
 const clickListenButtonJS = `(() => {` + deepQueryAllJS + `
@@ -260,41 +282,146 @@ const clickListenMenuItemJS = `(() => {` + deepQueryAllJS + `
 	return "MENU_NOT_FOUND";
 })()`
 
-func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile, scriptText string) ([]byte, string, error) {
-	cdp, _, cleanup, err := m.openBrowserEngineForAccount(ctx, acc, useObscura, true, false, false, profileDir, cookiesFile)
-	if err != nil {
-		return nil, "", err
+func isKhmerCombiningRune(r rune) bool {
+	if r == 0x17D2 { // Khmer Coeng (subscript sign)
+		return true
 	}
-	defer cleanup()
+	return (r >= 0x17B4 && r <= 0x17D3) || r == 0x17DD
+}
 
-	ready := false
-	maxWait := 18
-	waitStep := 1 * time.Second
-	if useObscura {
-		maxWait = 12
-		waitStep = 600 * time.Millisecond
+func splitLongTTSParagraph(paragraph string, maxRunes int) []string {
+	text := strings.TrimSpace(paragraph)
+	if text == "" {
+		return nil
 	}
-	for i := 0; i < maxWait; i++ {
-		time.Sleep(waitStep)
-		u, _, hasComposer := extractPageSessionInfo(ctx, cdp)
-		if strings.Contains(u, "accounts.google.com") {
-			acc.Status = "expired"
-			acc.LastError = "Session expired during TTS request — please Login in Browser again."
-			_ = m.db.UpsertGeminiAuthAccount(*acc)
-			return nil, "", fmt.Errorf("%s", acc.LastError)
-		}
-		if hasComposer {
-			ready = true
+	runes := []rune(text)
+	if len(runes) <= maxRunes {
+		return []string{text}
+	}
+
+	var out []string
+	start := 0
+	for start < len(runes) {
+		remaining := len(runes) - start
+		if remaining <= maxRunes {
+			part := strings.TrimSpace(string(runes[start:]))
+			if part != "" {
+				out = append(out, part)
+			}
 			break
 		}
+
+		limit := start + maxRunes
+		cut := -1
+		// Prefer splitting at Khmer full stop / sentence end in the second half of the window.
+		minPreferred := start + maxRunes/2
+		for i := limit; i >= minPreferred; i-- {
+			r := runes[i-1]
+			if r == '។' || r == '!' || r == '?' || r == '៖' {
+				cut = i
+				break
+			}
+			if r == '.' && (i == len(runes) || runes[i] == ' ') {
+				cut = i
+				break
+			}
+		}
+		if cut == -1 {
+			for i := limit; i >= minPreferred; i-- {
+				if runes[i-1] == ' ' || runes[i-1] == ',' || runes[i-1] == ';' {
+					cut = i
+					break
+				}
+			}
+		}
+		if cut == -1 {
+			cut = limit
+			// Never cut right before a Khmer combining mark or right after Coeng.
+			for cut > start+1 && (isKhmerCombiningRune(runes[cut]) || runes[cut-1] == 0x17D2) {
+				cut--
+			}
+		}
+		part := strings.TrimSpace(string(runes[start:cut]))
+		if part != "" {
+			out = append(out, part)
+		}
+		start = cut
+		for start < len(runes) && runes[start] == ' ' {
+			start++
+		}
 	}
-	if !ready {
-		return nil, "", fmt.Errorf("Gemini Desktop / Web composer did not load in time")
+	return out
+}
+
+// splitGeminiWebTTSChunks splits a long Khmer/English script into single-line
+// paragraph/sentence chunks safe for Gemini Web's editor and Listen TTS limits.
+func splitGeminiWebTTSChunks(scriptText string, maxRunes int) []string {
+	if maxRunes <= 0 {
+		maxRunes = 320
+	}
+	normalized := strings.ReplaceAll(strings.TrimSpace(scriptText), "\r\n", "\n")
+	if normalized == "" {
+		return nil
 	}
 
-	_, _ = cdp.EvalString(ctx, installAudioCaptureJS)
+	rawLines := strings.Split(normalized, "\n")
+	var pieces []string
+	for _, line := range rawLines {
+		cleaned := strings.Join(strings.Fields(strings.TrimSpace(line)), " ")
+		if cleaned == "" {
+			continue
+		}
+		pieces = append(pieces, splitLongTTSParagraph(cleaned, maxRunes)...)
+	}
 
-	prompt := "Output ONLY the exact text between <script> and </script> verbatim. Do not add any greeting, confirmation, explanation, quotes, or extra words.\n\n<script>\n" + scriptText + "\n</script>"
+	var chunks []string
+	var cur strings.Builder
+	curLen := 0
+	for _, p := range pieces {
+		pLen := len([]rune(p))
+		if curLen > 0 && curLen+1+pLen > maxRunes {
+			chunks = append(chunks, cur.String())
+			cur.Reset()
+			curLen = 0
+		}
+		if curLen > 0 {
+			cur.WriteByte(' ')
+			curLen++
+		}
+		cur.WriteString(p)
+		curLen += pLen
+	}
+	if curLen > 0 {
+		chunks = append(chunks, cur.String())
+	}
+	return chunks
+}
+
+func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient, chunkText string) (SynthesizedAudioChunk, error) {
+	_, _ = cdp.EvalString(ctx, resetAudioCaptureForChunkJS)
+
+	const extractRespJS = `(() => {` + deepQueryAllJS + `
+		const stopBtn = deepQueryAll('button[aria-label*="Stop" i]').find((b) => {
+			const r = b.getBoundingClientRect();
+			return r.width > 0 && r.height > 0;
+		});
+		const nodes = deepQueryAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content');
+		let latest = "";
+		if (nodes.length > 0) {
+			latest = (nodes[nodes.length - 1].innerText || "").trim();
+		}
+		return JSON.stringify({ generating: !!stopBtn, count: nodes.length, text: latest });
+	})()`
+
+	beforeRaw, _ := cdp.EvalString(ctx, extractRespJS)
+	var beforeSnap struct {
+		Count int    `json:"count"`
+		Text  string `json:"text"`
+	}
+	_ = json.Unmarshal([]byte(beforeRaw), &beforeSnap)
+
+	// Keep prompt single-line so Quill never splits or truncates on embedded newlines.
+	prompt := "Output ONLY the exact text between <script> and </script> verbatim. Do not add any greeting, confirmation, explanation, quotes, or extra words. <script> " + chunkText + " </script>"
 	promptJSON, _ := json.Marshal(prompt)
 	submitJS := fmt.Sprintf(`(() => {`+deepQueryAllJS+`
 		const text = %s;
@@ -331,7 +458,13 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 
 	typedRes, err := cdp.EvalString(ctx, submitJS)
 	if err != nil || typedRes != "TYPED" {
-		return nil, "", fmt.Errorf("failed to submit TTS script to Gemini Desktop/Web (%s %v)", typedRes, err)
+		return SynthesizedAudioChunk{}, fmt.Errorf("failed to submit TTS script to Gemini Desktop/Web (%s %v)", typedRes, err)
+	}
+
+	time.Sleep(250 * time.Millisecond)
+
+	if checkGeminiSignedOut(ctx, cdp) {
+		return SynthesizedAudioChunk{}, fmt.Errorf("Gemini Web session expired — open Gemini Sign-In and sign in again.")
 	}
 
 	clickSendJS := `(() => {` + deepQueryAllJS + `
@@ -341,73 +474,75 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 			return r.width > 0 && r.height > 0;
 		};
 		const sendBtn = deepQueryAll(
-			'button[aria-label*="Send" i], button[aria-label*="Submit" i], button.send-button, button[data-test-id="send-button"], .send-button-container button'
+			'button[aria-label*="Send" i], button[aria-label*="Submit" i], button[aria-label*="ផ្ញើ" i], button.send-button, button[data-test-id="send-button"], .send-button-container button'
 		).find((b) => isVisible(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
 		if (sendBtn) {
 			sendBtn.click();
 			return "CLICKED";
 		}
-		const editor = deepQueryAll('rich-textarea .ql-editor, div[role="textbox"], textarea').find((el) => isVisible(el));
-		if (editor) {
-			editor.focus();
-			editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-			editor.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-			return "ENTER";
-		}
-		return "NO_SEND";
+		return "NO_BTN";
 	})()`
 
 	sentOK := false
-	for attempt := 0; attempt < 4; attempt++ {
-		time.Sleep(450 * time.Millisecond)
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(300 * time.Millisecond)
+		}
 		res, _ := cdp.EvalString(ctx, clickSendJS)
-		if res == "CLICKED" || res == "ENTER" {
+		if res == "CLICKED" {
 			sentOK = true
 			break
 		}
 	}
 	if !sentOK {
-		return nil, "", fmt.Errorf("failed to click Send button on Gemini Desktop/Web for Listen TTS")
+		_, _ = cdp.Call(ctx, "Input.dispatchKeyEvent", map[string]any{
+			"type":                  "rawKeyDown",
+			"key":                   "Enter",
+			"code":                  "Enter",
+			"windowsVirtualKeyCode": 13,
+			"nativeVirtualKeyCode":  13,
+		})
+		_, _ = cdp.Call(ctx, "Input.dispatchKeyEvent", map[string]any{
+			"type":                  "keyUp",
+			"key":                   "Enter",
+			"code":                  "Enter",
+			"windowsVirtualKeyCode": 13,
+			"nativeVirtualKeyCode":  13,
+		})
 	}
 
 	var lastText string
 	stableTicks := 0
-	for i := 0; i < 80; i++ {
-		time.Sleep(1200 * time.Millisecond)
-		rawState, eErr := cdp.EvalString(ctx, `(() => {
-			const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="stop"]');
-			const nodes = document.querySelectorAll('model-response message-content, .model-response-text, message-content.model-response-text, .response-content');
-			let latest = "";
-			if (nodes.length > 0) {
-				latest = (nodes[nodes.length - 1].innerText || "").trim();
-			}
-			return JSON.stringify({ generating: !!stopBtn, text: latest });
-		})()`)
+	for i := 0; i < 65; i++ {
+		time.Sleep(800 * time.Millisecond)
+		rawState, eErr := cdp.EvalString(ctx, extractRespJS)
 		if eErr != nil || rawState == "" {
 			continue
 		}
 		var state struct {
 			Generating bool   `json:"generating"`
+			Count      int    `json:"count"`
 			Text       string `json:"text"`
 		}
 		if json.Unmarshal([]byte(rawState), &state) != nil {
 			continue
 		}
-		if state.Text != "" {
-			if state.Text == lastText && !state.Generating {
-				stableTicks++
-				if stableTicks >= 2 {
-					break
-				}
-			} else {
-				lastText = state.Text
-				stableTicks = 0
+		if state.Text == "" || (state.Count <= beforeSnap.Count && state.Text == beforeSnap.Text) {
+			continue
+		}
+		if state.Text == lastText && !state.Generating {
+			stableTicks++
+			if stableTicks >= 2 {
+				break
 			}
+		} else {
+			lastText = state.Text
+			stableTicks = 0
 		}
 	}
 
 	if lastText == "" {
-		return nil, "", fmt.Errorf("Gemini Desktop/Web did not render a response bubble for Listen TTS")
+		return SynthesizedAudioChunk{}, fmt.Errorf("Gemini Desktop/Web did not render a response bubble for Listen TTS")
 	}
 
 	clickRes, _ := cdp.EvalString(ctx, clickListenButtonJS)
@@ -416,17 +551,16 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 		clickRes, _ = cdp.EvalString(ctx, clickListenMenuItemJS)
 	}
 	if clickRes != "CLICKED_DIRECT" && clickRes != "CLICKED_MENU" {
-		return nil, "", fmt.Errorf("could not find Gemini Listen button on response (%s)", clickRes)
+		return SynthesizedAudioChunk{}, fmt.Errorf("could not find Gemini Listen button on response (%s)", clickRes)
 	}
 
 	var bestB64 string
 	var bestMime string
 	stableAudioTicks := 0
-	for i := 0; i < 90; i++ {
+	for i := 0; i < 75; i++ {
 		time.Sleep(450 * time.Millisecond)
 		rawCap, cErr := cdp.EvalString(ctx, `(() => {`+deepQueryAllJS+`
 			const arr = window.__krsCapturedAudio || [];
-			// Also inspect any <audio> tags directly in case they loaded outside our hooks
 			for (const a of deepQueryAll('audio')) {
 				const src = a.currentSrc || a.src || "";
 				if (src.startsWith("data:audio/") && !a.__krsRead) {
@@ -472,7 +606,7 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 				stableAudioTicks = 0
 			} else if bestB64 != "" {
 				stableAudioTicks++
-				if stableAudioTicks >= 2 {
+				if stableAudioTicks >= 3 {
 					break
 				}
 			}
@@ -485,16 +619,7 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 			audioBytes, decErr = base64.RawStdEncoding.DecodeString(strings.TrimRight(bestB64, "="))
 		}
 		if decErr == nil && len(audioBytes) > 400 {
-			if cookies, ckErr := cdp.GetCookies(ctx); ckErr == nil && len(cookies) > 0 {
-				_ = SaveCookiesFile(cookiesFile, cookies)
-			}
-			now := time.Now().UTC().Format(time.RFC3339)
-			acc.Status = "healthy"
-			acc.LastCheckedAt = now
-			acc.LastRefreshedAt = now
-			acc.LastError = ""
-			_ = m.db.UpsertGeminiAuthAccount(*acc)
-			return audioBytes, bestMime, nil
+			return SynthesizedAudioChunk{Bytes: audioBytes, MimeType: bestMime}, nil
 		}
 	}
 
@@ -504,39 +629,134 @@ func (m *Manager) runTTSOnEngine(ctx context.Context, useObscura bool, acc *db.G
 		const net = (window.__krsNetLog || []).slice(-8);
 		return JSON.stringify({ audios, caps, net });
 	})()`)
-	return nil, "", fmt.Errorf("timed out capturing Gemini Desktop/Web Listen audio (click=%s, diag=%s)", clickRes, diag)
+	return SynthesizedAudioChunk{}, fmt.Errorf("timed out capturing Gemini Desktop/Web Listen audio (click=%s, diag=%s)", clickRes, diag)
 }
 
-func (m *Manager) SynthesizeSpeechGeminiWeb(ctx context.Context, preferredID, scriptText string) ([]byte, string, *db.GeminiAuthAccount, error) {
+func (m *Manager) runTTSChunksOnEngine(ctx context.Context, useObscura, headless, skipLiveChrome bool, acc *db.GeminiAuthAccount, profileDir, cookiesFile string, textChunks []string) ([]SynthesizedAudioChunk, error) {
+	cdp, eng, cleanup, err := m.openBrowserEngineForAccount(ctx, acc, useObscura, headless, false, skipLiveChrome, profileDir, cookiesFile)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+
+	ready := false
+	maxWait := 24
+	waitStep := 600 * time.Millisecond
+	if useObscura {
+		maxWait = 16
+		waitStep = 500 * time.Millisecond
+	}
+	for i := 0; i < maxWait; i++ {
+		time.Sleep(waitStep)
+		u, _, hasComposer := extractPageSessionInfo(ctx, cdp)
+		if strings.Contains(u, "accounts.google.com") {
+			if eng == "live-chrome" {
+				m.clearLiveChromeTarget(acc.ID)
+			}
+			return nil, fmt.Errorf("Gemini Web session expired — open Gemini Sign-In and sign in again.")
+		}
+		if hasComposer {
+			ready = true
+			break
+		}
+	}
+	if !ready {
+		return nil, fmt.Errorf("Gemini Desktop / Web composer did not load in time")
+	}
+
+	_, _ = cdp.EvalString(ctx, installAudioCaptureJS)
+
+	out := make([]SynthesizedAudioChunk, 0, len(textChunks))
+	for idx, chunkText := range textChunks {
+		chunkAudio, chunkErr := m.synthesizeSingleChunkOnCDP(ctx, cdp, chunkText)
+		if chunkErr != nil {
+			if eng == "live-chrome" && strings.Contains(strings.ToLower(chunkErr.Error()), "session expired") {
+				m.clearLiveChromeTarget(acc.ID)
+			}
+			return nil, fmt.Errorf("chunk %d/%d failed: %w", idx+1, len(textChunks), chunkErr)
+		}
+		out = append(out, chunkAudio)
+	}
+
+	if cookies, ckErr := cdp.GetCookies(ctx); ckErr == nil && len(cookies) > 0 {
+		_ = SaveCookiesFile(cookiesFile, cookies)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	acc.Status = "healthy"
+	acc.LastCheckedAt = now
+	acc.LastRefreshedAt = now
+	acc.LastError = ""
+	if m.db != nil {
+		_ = m.db.UpsertGeminiAuthAccount(*acc)
+	}
+	return out, nil
+}
+
+func (m *Manager) SynthesizeSpeechChunksGeminiWeb(ctx context.Context, preferredID, scriptText string) ([]SynthesizedAudioChunk, *db.GeminiAuthAccount, error) {
 	scriptText = strings.TrimSpace(scriptText)
 	if scriptText == "" {
-		return nil, "", nil, fmt.Errorf("script text cannot be empty")
+		return nil, nil, fmt.Errorf("script text cannot be empty")
 	}
+	textChunks := splitGeminiWebTTSChunks(scriptText, 320)
+	if len(textChunks) == 0 {
+		return nil, nil, fmt.Errorf("script text cannot be empty")
+	}
+
 	acc, err := m.ResolveHealthyAccount(preferredID)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, nil, err
 	}
 
 	unlock := m.lockProfile(acc.ID)
 	defer unlock()
 
 	profileDir := m.ensureProfileDir(acc)
-	m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
 	cookiesFile := m.cookiesPath(acc.ID)
-	runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	if st, statErr := os.Stat(cookiesFile); statErr != nil || time.Since(st.ModTime()) > 30*time.Minute {
+		m.syncAccountChromeProfile(acc.ID, acc.Email, profileDir)
+	}
+
+	timeout := time.Duration(len(textChunks))*45*time.Second + 90*time.Second
+	if timeout < 4*time.Minute {
+		timeout = 4 * time.Minute
+	}
+	if timeout > 8*time.Minute {
+		timeout = 8 * time.Minute
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	if m.canUseObscuraCDP() {
 		if _, statErr := os.Stat(cookiesFile); statErr == nil {
-			if audioBytes, mime, oErr := m.runTTSOnEngine(runCtx, true, acc, profileDir, cookiesFile, scriptText); oErr == nil {
-				return audioBytes, mime, acc, nil
+			if chunks, oErr := m.runTTSChunksOnEngine(runCtx, true, true, false, acc, profileDir, cookiesFile, textChunks); oErr == nil {
+				return chunks, acc, nil
 			}
 		}
 	}
 
-	audioBytes, mime, cErr := m.runTTSOnEngine(runCtx, false, acc, profileDir, cookiesFile, scriptText)
-	if cErr != nil {
-		return nil, "", acc, cErr
+	chunks, cErr := m.runTTSChunksOnEngine(runCtx, false, true, false, acc, profileDir, cookiesFile, textChunks)
+	if cErr == nil {
+		return chunks, acc, nil
 	}
-	return audioBytes, mime, acc, nil
+
+	if strings.Contains(strings.ToLower(cErr.Error()), "session expired") ||
+		strings.Contains(cErr.Error(), "composer did not load") ||
+		strings.Contains(cErr.Error(), "timed out capturing") {
+		m.clearLiveChromeTarget(acc.ID)
+		if winChunks, winErr := m.runTTSChunksOnEngine(runCtx, false, false, true, acc, profileDir, cookiesFile, textChunks); winErr == nil {
+			return winChunks, acc, nil
+		}
+	}
+	return nil, acc, cErr
+}
+
+func (m *Manager) SynthesizeSpeechGeminiWeb(ctx context.Context, preferredID, scriptText string) ([]byte, string, *db.GeminiAuthAccount, error) {
+	chunks, acc, err := m.SynthesizeSpeechChunksGeminiWeb(ctx, preferredID, scriptText)
+	if err != nil {
+		return nil, "", acc, err
+	}
+	if len(chunks) == 0 {
+		return nil, "", acc, fmt.Errorf("no audio captured from Gemini Web Listen")
+	}
+	return chunks[0].Bytes, chunks[0].MimeType, acc, nil
 }

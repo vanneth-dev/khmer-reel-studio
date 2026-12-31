@@ -669,12 +669,13 @@ type ResearchTopicIdea struct {
 
 func (h *Handler) handleCambodiaTopicResearch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Niche        string `json:"niche"`
-		NewsMode     bool   `json:"newsMode"`
-		UseGeminiWeb *bool  `json:"useGeminiWeb"`
-		AIEngine     string `json:"aiEngine"`
-		LocalAIAgent string `json:"localAiAgent"`
-		LocalAIModel string `json:"localAiModel"`
+		Niche         string `json:"niche"`
+		NewsMode      bool   `json:"newsMode"`
+		UseGeminiWeb  *bool  `json:"useGeminiWeb"`
+		AIEngine      string `json:"aiEngine"`
+		LocalAIAgent  string `json:"localAiAgent"`
+		LocalAIModel  string `json:"localAiModel"`
+		LocalAIEffort string `json:"localAiEffort"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 	niche := strings.TrimSpace(req.Niche)
@@ -682,10 +683,10 @@ func (h *Handler) handleCambodiaTopicResearch(w http.ResponseWriter, r *http.Req
 		niche = "Tech, AI, Programming, Business & Digital Skills in Phnom Penh, Cambodia"
 	}
 	savedCfg, _ := h.socialDB.GetAutomationConfig()
-	aiEngine, localAgent, localModel := resolveAutopilotAIEngine(req.AIEngine, req.LocalAIAgent, req.LocalAIModel, req.UseGeminiWeb, savedCfg)
+	aiOpts := resolveAutopilotAIOptions(req.AIEngine, req.LocalAIAgent, req.LocalAIModel, req.LocalAIEffort, req.UseGeminiWeb, savedCfg)
 
 	started := time.Now().UTC().Format(time.RFC3339)
-	topics, sourceModel, err := h.researchCambodiaTopicsPersistentWithEngine(r.Context(), niche, req.NewsMode, aiEngine, localAgent, localModel)
+	topics, sourceModel, err := h.researchCambodiaTopicsPersistentWithEngine(r.Context(), niche, req.NewsMode, aiOpts)
 	if err != nil {
 		_ = h.socialDB.InsertAutomationRun(db.AutomationRun{
 			RunType:      "research",

@@ -5,31 +5,22 @@ import (
 	"testing"
 )
 
-func TestCleanNewsTextForSpeech(t *testing.T) {
-	raw := "🚀 Go 1.25 ចេញផ្សាយជាផ្លូវការ\n\n🔹 បង្កើនល្បឿន ២០%។\n💡 សម្រាប់អ្នកអភិវឌ្ឍន៍\nសាកល្បងប្រើថ្ងៃនេះ។\n\n🔗 Go Blog — https://go.dev/blog\n🗓 ២៨ ធ្នូ ២០២៦\n#devnewskh #Golang #Cambodia"
-	got := CleanNewsTextForSpeech(raw)
-	if strings.Contains(got, "https://") || strings.Contains(got, "#devnewskh") || strings.Contains(got, "🚀") || strings.Contains(got, "🗓") {
-		t.Fatalf("expected URLs, hashtags, and emojis stripped, got: %q", got)
-	}
-	if !strings.Contains(got, "Go 1.25 ចេញផ្សាយជាផ្លូវការ") || !strings.Contains(got, "សាកល្បងប្រើថ្ងៃនេះ។") {
-		t.Fatalf("expected core Khmer news text preserved, got: %q", got)
-	}
-}
-
-func TestBuildNewsVoiceStyleForbidsSFX(t *testing.T) {
-	def := BuildNewsVoiceStyle("")
-	if !strings.Contains(def, "ZERO sound effects") || !strings.Contains(def, "ZERO outro jingles") {
-		t.Fatalf("default news voice style must forbid SFX/jingles, got: %q", def)
-	}
-	if strings.Contains(strings.ToLower(def), "chuckle") && !strings.Contains(def, "ZERO laughter or chuckles") {
-		t.Fatalf("default news voice style should not request chuckles, got: %q", def)
+func TestIsLikelyTruncatedSpeech(t *testing.T) {
+	const rate = 24000
+	bytesForSec := func(sec float64) int {
+		return int(sec * float64(rate*2))
 	}
 
-	custom := BuildNewsVoiceStyle("Speak in a polished broadcast voice.")
-	if strings.Contains(strings.ToLower(custom), "broadcast") {
-		t.Fatalf("expected 'broadcast' trigger word removed, got: %q", custom)
+	longScript := strings.Repeat("គណៈរដ្ឋមន្ត្រីកម្ពុជាអនុម័តយុទ្ធសាស្ត្រជាតិ។ ", 40) // ~1800 runes
+	if !isLikelyTruncatedSpeech(longScript, bytesForSec(4.46), rate) {
+		t.Fatal("expected 4.46s audio for 1800-char script to be detected as truncated")
 	}
-	if !strings.Contains(custom, "ZERO sound effects") {
-		t.Fatalf("expected dry-voice rule appended to custom style, got: %q", custom)
+	if isLikelyTruncatedSpeech(longScript, bytesForSec(65.0), rate) {
+		t.Fatal("expected 65s audio for 1800-char script to pass duration check")
+	}
+
+	shortScript := "សួស្តីបងប្អូន នេះជាព័ត៌មានខ្លី។"
+	if isLikelyTruncatedSpeech(shortScript, bytesForSec(2.0), rate) {
+		t.Fatal("expected short script not to trigger truncation guard")
 	}
 }

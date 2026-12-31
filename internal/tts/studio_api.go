@@ -8,9 +8,9 @@ import (
 	"io"
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/deps"
-	"khmer-reel-studio/go/internal/procutil"
 	"khmer-reel-studio/go/internal/httpjson"
 	"khmer-reel-studio/go/internal/memory"
+	"khmer-reel-studio/go/internal/procutil"
 	"log"
 	"net/http"
 	"os"
@@ -357,9 +357,9 @@ func (h *Handler) synthesizePCMForVoice(ctx context.Context, model, voice, style
 	if effectiveModel == config.DesktopTTSModel {
 		var webErr error
 		if h.geminiAuth != nil {
-			rawAudio, mimeType, _, err := h.geminiAuth.SynthesizeSpeechGeminiWeb(ctx, "", spokenText)
+			chunks, _, err := h.geminiAuth.SynthesizeSpeechChunksGeminiWeb(ctx, "", spokenText)
 			if err == nil {
-				pcm, rate, decErr := decodeAudioBytesToPCM(ctx, rawAudio, mimeType)
+				pcm, rate, decErr := decodeAndStitchGeminiWebChunks(ctx, chunks, spokenText)
 				if decErr == nil {
 					return pcm, rate, "", effectiveModel, nil
 				}

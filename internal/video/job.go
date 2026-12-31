@@ -36,6 +36,7 @@ type VideoGenRequest struct {
 	Model              string `json:"model"`
 	Agent              string `json:"agent"`
 	AgentModel         string `json:"agentModel,omitempty"`
+	AgentEffort        string `json:"agentEffort,omitempty"`
 	ProjectName        string `json:"projectName"`
 	UseWebAuth         bool   `json:"useWebAuth"`
 	DisableWebFallback bool   `json:"disableWebFallback,omitempty"`
@@ -241,7 +242,7 @@ func (h *Handler) StartJob(req VideoGenRequest) (*VideoJob, error) {
 	} else {
 		prompt := buildFullVideoPrompt(req, projectDir, hasVoiceover)
 		prompt += fmt.Sprintf("Studio root: %q. Use skills/khmer-video and .video-template under that root.\n", h.cfg.StudioRoot)
-		go h.runVideoJobProcess(ctx, job, chosen, req.AgentModel, projectDir, prompt)
+		go h.runVideoJobProcess(ctx, job, chosen, req.AgentModel, req.AgentEffort, projectDir, prompt)
 	}
 
 	cp := *job
@@ -606,7 +607,7 @@ func ffmpegHasFilter(ffmpegPath, filterName string) bool {
 	return false
 }
 
-func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent config.LocalAgent, agentModel, projectDir, prompt string) {
+func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent config.LocalAgent, agentModel, agentEffort, projectDir, prompt string) {
 	defer func() {
 		if job.cancel != nil {
 			job.cancel()
@@ -617,6 +618,15 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 	if strings.EqualFold(model, "auto") {
 		model = ""
 	}
+	effortFlag := ""
+	switch strings.ToLower(strings.TrimSpace(agentEffort)) {
+	case "low":
+		effortFlag = "low"
+	case "medium":
+		effortFlag = "medium"
+	case "high", "xhigh", "extra", "max":
+		effortFlag = "high"
+	}
 
 	var cmd *exec.Cmd
 	switch agent.ID {
@@ -625,11 +635,15 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 			"--dangerously-skip-permissions",
 			"--output-format", "text",
 		}
+		if effortFlag != "" {
+			args = append(args, "--effort", effortFlag)
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}
 		args = append(args, "-p", prompt)
 		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
+		cmd.Env = memory.AgyCommandEnv(ctx)
 	case "codex":
 		args := []string{
 			"exec",
@@ -650,6 +664,9 @@ func (h *Handler) runVideoJobProcess(ctx context.Context, job *VideoJob, agent c
 		}
 		if model != "" {
 			args = append(args, "--model", model)
+		}
+		if effortFlag != "" {
+			args = append(args, "--effort", effortFlag)
 		}
 		cmd = procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		cmd.Stdin = strings.NewReader(prompt)

@@ -136,6 +136,7 @@ export interface AutomationConfig {
   aiEngine?: "local_agent" | "auto" | "gemini_web" | string;
   localAiAgent?: string;
   localAiModel?: string;
+  localAiEffort?: string;
   newsIntervalMinutes?: number;
   newsActiveStartHour?: number;
   newsActiveEndHour?: number;
@@ -552,6 +553,7 @@ export async function generateDevNewsPost(options: {
   aiEngine?: string;
   localAiAgent?: string;
   localAiModel?: string;
+  localAiEffort?: string;
 }): Promise<{
   source: string;
   title: string;
@@ -584,6 +586,7 @@ export async function generateDevNewsPost(options: {
       aiEngine: options.aiEngine,
       localAiAgent: options.localAiAgent,
       localAiModel: options.localAiModel,
+      localAiEffort: options.localAiEffort,
     },
     { timeout: 300000 },
   );
@@ -724,6 +727,7 @@ export async function researchCambodiaTopics(
     aiEngine?: string;
     localAiAgent?: string;
     localAiModel?: string;
+    localAiEffort?: string;
   },
 ): Promise<{
   source: string;
@@ -738,6 +742,7 @@ export async function researchCambodiaTopics(
       aiEngine: options?.aiEngine,
       localAiAgent: options?.localAiAgent,
       localAiModel: options?.localAiModel,
+      localAiEffort: options?.localAiEffort,
     },
     { timeout: 240000 },
   );

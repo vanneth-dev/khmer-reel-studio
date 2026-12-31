@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -97,7 +98,7 @@ func (h *Handler) callLocalAgentJSON(ctx context.Context, requestedAgent, prompt
 }
 
 func runLocalAgentCLI(ctx context.Context, agent config.LocalAgent, prompt string) (string, error) {
-	return runLocalAgentCLIWithModel(ctx, agent, "", prompt)
+	return runLocalAgentCLIWithOptions(ctx, agent, "", "", prompt)
 }
 
 func normalizeLocalAgentModel(raw string) string {
@@ -108,13 +109,107 @@ func normalizeLocalAgentModel(raw string) string {
 	return m
 }
 
-func runLocalAgentCLIWithModel(ctx context.Context, agent config.LocalAgent, model, prompt string) (string, error) {
+func normalizeCLIEffortFlag(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "low":
+		return "low"
+	case "medium":
+		return "medium"
+	case "high", "xhigh", "extra", "max":
+		return "high"
+	default:
+		return ""
+	}
+}
+
+func findAgyByomBinary() string {
+	if p, err := exec.LookPath("agy-byom"); err == nil && p != "" {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	candidates := []string{
+		"/opt/homebrew/bin/agy-byom",
+		"/usr/local/bin/agy-byom",
+	}
+	if err == nil && home != "" {
+		candidates = append([]string{
+			filepath.Join(home, ".local", "bin", "agy-byom"),
+			filepath.Join(home, "bin", "agy-byom"),
+			filepath.Join(home, ".cargo", "bin", "agy-byom"),
+		}, candidates...)
+	}
+	for _, p := range candidates {
+		if info, statErr := os.Stat(p); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+// AgyCommandEnv returns os.Environ() enriched with non-secret agy-byom gateway routing
+// variables when agy-byom is installed, so macOS GUI apps see BYOM Studio models too.
+func AgyCommandEnv(ctx context.Context) []string {
+	base := os.Environ()
+	bin := findAgyByomBinary()
+	if bin == "" {
+		return base
+	}
+	tctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := procutil.HideWindow(exec.CommandContext(tctx, bin, "env", "--json")).Output()
+	if err != nil || len(out) == 0 {
+		return base
+	}
+	var parsed struct {
+		OK  bool              `json:"ok"`
+		Env map[string]string `json:"env"`
+	}
+	if json.Unmarshal(out, &parsed) != nil || !parsed.OK || len(parsed.Env) == 0 {
+		return base
+	}
+	overrides := make(map[string]string, len(parsed.Env))
+	for k, v := range parsed.Env {
+		key := strings.TrimSpace(k)
+		if key != "" && strings.TrimSpace(v) != "" {
+			overrides[key] = v
+		}
+	}
+	if len(overrides) == 0 {
+		return base
+	}
+	merged := make([]string, 0, len(base)+len(overrides))
+	seen := make(map[string]bool, len(overrides))
+	for _, entry := range base {
+		if eq := strings.IndexByte(entry, '='); eq > 0 {
+			k := entry[:eq]
+			if v, ok := overrides[k]; ok {
+				merged = append(merged, k+"="+v)
+				seen[k] = true
+				continue
+			}
+		}
+		merged = append(merged, entry)
+	}
+	for k, v := range overrides {
+		if !seen[k] {
+			merged = append(merged, k+"="+v)
+		}
+	}
+	return merged
+}
+
+func runLocalAgentCLIWithOptions(ctx context.Context, agent config.LocalAgent, model, effort, prompt string) (string, error) {
 	model = normalizeLocalAgentModel(model)
+	effortFlag := normalizeCLIEffortFlag(effort)
 	switch agent.ID {
 	case "agy":
+		agyEffort := effortFlag
+		if agyEffort == "" {
+			agyEffort = "low"
+		}
 		args := []string{
 			"--disable-slash-commands",
-			"--effort", "low",
+			"--effort", agyEffort,
 			"--output-format", "text",
 		}
 		if model != "" {
@@ -122,6 +217,7 @@ func runLocalAgentCLIWithModel(ctx context.Context, agent config.LocalAgent, mod
 		}
 		args = append(args, "-p", prompt)
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
+		cmd.Env = AgyCommandEnv(ctx)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -189,6 +285,9 @@ func runLocalAgentCLIWithModel(ctx context.Context, agent config.LocalAgent, mod
 		}
 		if model != "" {
 			args = append(args, "--model", model)
+		}
+		if effortFlag != "" {
+			args = append(args, "--effort", effortFlag)
 		}
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, agent.Path, args...))
 		cmd.Stdin = strings.NewReader(prompt)
@@ -590,10 +689,14 @@ type LocalAgentModel struct {
 }
 
 func AskLocalAgentText(ctx context.Context, cfg config.AppConfig, requestedAgent, prompt string) (string, config.LocalAgent, error) {
-	return AskLocalAgentTextWithModel(ctx, cfg, requestedAgent, "", prompt)
+	return AskLocalAgentTextWithOptions(ctx, cfg, requestedAgent, "", "", prompt)
 }
 
 func AskLocalAgentTextWithModel(ctx context.Context, cfg config.AppConfig, requestedAgent, model, prompt string) (string, config.LocalAgent, error) {
+	return AskLocalAgentTextWithOptions(ctx, cfg, requestedAgent, model, "", prompt)
+}
+
+func AskLocalAgentTextWithOptions(ctx context.Context, cfg config.AppConfig, requestedAgent, model, effort, prompt string) (string, config.LocalAgent, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return "", config.LocalAgent{}, errors.New("prompt cannot be empty")
@@ -604,7 +707,7 @@ func AskLocalAgentTextWithModel(ctx context.Context, cfg config.AppConfig, reque
 	}
 	var errs []string
 	for _, agent := range queue {
-		raw, runErr := runLocalAgentCLIWithModel(ctx, agent, model, prompt)
+		raw, runErr := runLocalAgentCLIWithOptions(ctx, agent, model, effort, prompt)
 		if runErr != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", agent.ID, runErr))
 			continue
@@ -674,9 +777,11 @@ func parseAgyModelsOutput(raw string) []LocalAgentModel {
 }
 
 func fetchAgyCLIModels(ctx context.Context, binPath string) []LocalAgentModel {
-	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	out, err := procutil.HideWindow(exec.CommandContext(tctx, binPath, "models")).CombinedOutput()
+	cmd := procutil.HideWindow(exec.CommandContext(tctx, binPath, "models"))
+	cmd.Env = AgyCommandEnv(tctx)
+	out, err := cmd.CombinedOutput()
 	if err != nil && len(out) == 0 {
 		return nil
 	}
