@@ -75,6 +75,8 @@ const installAudioCaptureJS = `(() => {
 	const origPlay = HTMLMediaElement.prototype.play;
 	HTMLMediaElement.prototype.play = function() {
 		try {
+			this.muted = true;
+			this.volume = 0;
 			const src = this.currentSrc || this.src || "";
 			if (src.startsWith("data:audio/")) {
 				const idx = src.indexOf(",");
@@ -88,6 +90,25 @@ const installAudioCaptureJS = `(() => {
 		} catch (_) {}
 		return origPlay.apply(this, arguments);
 	};
+
+	if (window.AudioNode && AudioNode.prototype.connect) {
+		const origConnect = AudioNode.prototype.connect;
+		AudioNode.prototype.connect = function(dest) {
+			try {
+				if (this.context && dest === this.context.destination && !this.__krsMuteGain) {
+					if (!this.context.__krsSilentSink) {
+						const g = this.context.createGain();
+						g.gain.value = 0;
+						g.__krsMuteGain = true;
+						origConnect.call(g, this.context.destination);
+						this.context.__krsSilentSink = g;
+					}
+					return origConnect.call(this, this.context.__krsSilentSink);
+				}
+			} catch (_) {}
+			return origConnect.apply(this, arguments);
+		};
+	}
 
 	if (window.AudioContext && AudioContext.prototype.decodeAudioData) {
 		const origDecode = AudioContext.prototype.decodeAudioData;
@@ -217,6 +238,8 @@ const resetAudioCaptureForChunkJS = `(() => {` + deepQueryAllJS + `
 	window.__krsMseChunks = [];
 	for (const a of deepQueryAll('audio')) {
 		try {
+			a.muted = true;
+			a.volume = 0;
 			a.pause();
 			a.__krsRead = true;
 			a.__krsFetching = true;
@@ -616,6 +639,7 @@ func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient
 	}
 
 	if bestB64 != "" {
+		_, _ = cdp.EvalString(ctx, resetAudioCaptureForChunkJS)
 		audioBytes, decErr := base64.StdEncoding.DecodeString(bestB64)
 		if decErr != nil {
 			audioBytes, decErr = base64.RawStdEncoding.DecodeString(strings.TrimRight(bestB64, "="))
