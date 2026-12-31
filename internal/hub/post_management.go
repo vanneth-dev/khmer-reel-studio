@@ -125,35 +125,63 @@ func (h *Handler) EditDestinationPost(ctx context.Context, d db.SocialDestinatio
 	}
 }
 
-// DeleteDestinationPost deletes a remote post ONLY where officially supported by the platform API.
+func (h *Handler) safeHTTPClient() *http.Client {
+	if h.httpClient != nil {
+		return h.httpClient
+	}
+	return &http.Client{Timeout: 25 * time.Second}
+}
+
+// DeleteDestinationPost deletes a remote post where supported by the platform API.
 func (h *Handler) DeleteDestinationPost(ctx context.Context, d db.SocialDestination, remoteID string) error {
+	if h.cipher == nil {
+		return fmt.Errorf("credentials cipher unavailable")
+	}
 	creds, err := h.cipher.DecryptMap(d.EncryptedCreds)
 	if err != nil {
 		return fmt.Errorf("failed to decrypt credentials: %w", err)
 	}
-	switch d.Platform {
+	remoteID = strings.TrimSpace(remoteID)
+	if remoteID == "" {
+		return fmt.Errorf("missing remote post ID")
+	}
+	client := h.safeHTTPClient()
+
+	switch strings.ToLower(strings.TrimSpace(d.Platform)) {
 	case "youtube":
 		token, err := h.exchangeYouTubeRefreshToken(ctx, creds["clientId"], creds["clientSecret"], creds["refreshToken"])
 		if err != nil {
 			return err
 		}
-		endpoint := fmt.Sprintf("%s/youtube/v3/videos?id=%s", h.cfg.YouTube.APIBaseURL, url.QueryEscape(remoteID))
+		endpoint := fmt.Sprintf("%s/youtube/v3/videos?id=%s", strings.TrimRight(h.cfg.YouTube.APIBaseURL, "/"), url.QueryEscape(remoteID))
 		req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := h.httpClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return err
 		}
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			_ = h.socialDB.DeleteCacheItem("youtube", remoteID)
+			_ = h.socialDB.DeleteAnalyticsSnapshot("youtube", remoteID)
+			return nil
+		}
 		if resp.StatusCode >= 300 {
+			lower := strings.ToLower(string(raw))
+			if strings.Contains(lower, "videonotfound") || strings.Contains(lower, "cannot be found") {
+				_ = h.socialDB.DeleteCacheItem("youtube", remoteID)
+				_ = h.socialDB.DeleteAnalyticsSnapshot("youtube", remoteID)
+				return nil
+			}
 			return fmt.Errorf("YouTube delete failed (%d): %s", resp.StatusCode, truncateErr(raw))
 		}
 		_ = h.socialDB.DeleteCacheItem("youtube", remoteID)
+		_ = h.socialDB.DeleteAnalyticsSnapshot("youtube", remoteID)
 		return nil
 
 	case "telegram":
-		botToken := creds["botToken"]
+		botToken := strings.TrimSpace(creds["botToken"])
 		chatID := firstNonEmpty(creds["chatId"], d.AccountIdentifier)
 		if botToken == "" || chatID == "" {
 			return fmt.Errorf("missing Telegram botToken or chatId")
@@ -169,9 +197,10 @@ func (h *Handler) DeleteDestinationPost(ctx context.Context, d db.SocialDestinat
 		endpoint := fmt.Sprintf("%s/bot%s/deleteMessage", base, botToken)
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := h.httpClient.Do(req)
+		tgClient := telegramIPv4Client()
+		resp, err := tgClient.Do(req)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s", redactBotToken(err.Error(), botToken))
 		}
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
@@ -179,13 +208,49 @@ func (h *Handler) DeleteDestinationPost(ctx context.Context, d db.SocialDestinat
 			OK          bool   `json:"ok"`
 			Description string `json:"description"`
 		}
-		if err := json.Unmarshal(raw, &tgRes); err != nil || !tgRes.OK {
-			return fmt.Errorf("Telegram deleteMessage failed: %s", firstNonEmpty(tgRes.Description, truncateErr(raw)))
+		if json.Unmarshal(raw, &tgRes) == nil && tgRes.OK {
+			_ = h.socialDB.DeleteAnalyticsSnapshot("telegram", remoteID)
+			return nil
 		}
-		return nil
+		desc := strings.ToLower(firstNonEmpty(tgRes.Description, string(raw)))
+		if strings.Contains(desc, "message to delete not found") || strings.Contains(desc, "message_id_invalid") {
+			_ = h.socialDB.DeleteAnalyticsSnapshot("telegram", remoteID)
+			return nil
+		}
+		return fmt.Errorf("Telegram deleteMessage failed: %s", redactBotToken(firstNonEmpty(tgRes.Description, truncateErr(raw)), botToken))
 
 	case "facebook":
-		return fmt.Errorf("Meta Graph API video_reels does not support deleting Reels — delete in Meta Business Suite (Feed posts can be deleted from Single Post Queue)")
+		token := firstNonEmpty(creds["accessToken"], creds["pageAccessToken"], h.cfg.Facebook.PageAccessToken)
+		if token == "" {
+			return fmt.Errorf("missing Facebook Page Access Token")
+		}
+		base := strings.TrimRight(firstNonEmpty(h.cfg.Facebook.GraphBaseURL, "https://graph.facebook.com"), "/")
+		apiVer := strings.Trim(firstNonEmpty(h.cfg.Facebook.GraphAPIVersion, "v21.0"), "/")
+		endpoint := fmt.Sprintf("%s/%s/%s?access_token=%s", base, apiVer, url.PathEscape(remoteID), url.QueryEscape(token))
+		req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			_ = h.socialDB.DeleteCacheItem("facebook", remoteID)
+			_ = h.socialDB.DeleteAnalyticsSnapshot("facebook", remoteID)
+			return nil
+		}
+		if resp.StatusCode >= 300 {
+			lower := strings.ToLower(string(raw))
+			if strings.Contains(lower, "does not exist") || strings.Contains(lower, "cannot be loaded") {
+				_ = h.socialDB.DeleteCacheItem("facebook", remoteID)
+				_ = h.socialDB.DeleteAnalyticsSnapshot("facebook", remoteID)
+				return nil
+			}
+			return fmt.Errorf("Facebook delete failed (%d: %s) — if this is a Reel restricted by Meta API, delete it in Meta Business Suite", resp.StatusCode, truncateErr(raw))
+		}
+		_ = h.socialDB.DeleteCacheItem("facebook", remoteID)
+		_ = h.socialDB.DeleteAnalyticsSnapshot("facebook", remoteID)
+		return nil
 
 	case "instagram":
 		return fmt.Errorf("Instagram Graph API does not support deleting published Reels — delete in the Instagram app")
@@ -557,7 +622,7 @@ func (h *Handler) handleEditCampaign(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleDeleteCampaign(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	campaigns, _ := h.socialDB.ListCampaigns(100)
+	campaigns, _ := h.socialDB.ListCampaigns(200)
 	var target *db.PublishCampaign
 	for i := range campaigns {
 		if campaigns[i].ID == id {
@@ -568,6 +633,79 @@ func (h *Handler) handleDeleteCampaign(w http.ResponseWriter, r *http.Request) {
 	if target == nil {
 		httpjson.Error(w, http.StatusNotFound, "Campaign not found")
 		return
+	}
+
+	deleteRemote := !strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("deleteRemote")), "false")
+	remoteResults := make([]remoteDeleteResult, 0)
+	deletedRemoteCount := 0
+	failedRemoteCount := 0
+
+	if deleteRemote && h.socialDB != nil && h.cipher != nil {
+		destList, _ := h.socialDB.ListDestinations()
+		destByID := make(map[string]db.SocialDestination, len(destList))
+		for _, d := range destList {
+			destByID[d.ID] = d
+		}
+		for _, job := range target.Jobs {
+			if strings.TrimSpace(job.RemotePostID) == "" || job.Status == "canceled" || job.Status == "queued" || job.Status == "failed" {
+				continue
+			}
+			dest, ok := destByID[job.DestinationID]
+			if !ok {
+				failedRemoteCount++
+				remoteResults = append(remoteResults, remoteDeleteResult{
+					DestinationID:   job.DestinationID,
+					DestinationName: job.DestinationName,
+					Platform:        job.Platform,
+					RemoteID:        job.RemotePostID,
+					Status:          "failed",
+					Error:           "Destination no longer connected",
+				})
+				continue
+			}
+			if delErr := h.DeleteDestinationPost(r.Context(), dest, job.RemotePostID); delErr != nil {
+				failedRemoteCount++
+				remoteResults = append(remoteResults, remoteDeleteResult{
+					DestinationID:   dest.ID,
+					DestinationName: dest.Name,
+					Platform:        dest.Platform,
+					RemoteID:        job.RemotePostID,
+					Status:          "failed",
+					Error:           delErr.Error(),
+				})
+				_ = h.socialDB.InsertLog(db.PublishLogEntry{
+					Platform:        dest.Platform,
+					DestinationID:   dest.ID,
+					DestinationName: dest.Name,
+					Action:          "post_delete",
+					ProjectSlug:     target.ProjectSlug,
+					RemoteID:        job.RemotePostID,
+					Title:           target.Title,
+					Status:          "error",
+					ErrorMessage:    delErr.Error(),
+				})
+			} else {
+				deletedRemoteCount++
+				remoteResults = append(remoteResults, remoteDeleteResult{
+					DestinationID:   dest.ID,
+					DestinationName: dest.Name,
+					Platform:        dest.Platform,
+					RemoteID:        job.RemotePostID,
+					Status:          "deleted",
+				})
+				_ = h.socialDB.InsertLog(db.PublishLogEntry{
+					Platform:        dest.Platform,
+					DestinationID:   dest.ID,
+					DestinationName: dest.Name,
+					Action:          "post_delete",
+					ProjectSlug:     target.ProjectSlug,
+					RemoteID:        job.RemotePostID,
+					Title:           target.Title,
+					Status:          "ok",
+					Detail:          "Deleted published video via official platform API",
+				})
+			}
+		}
 	}
 
 	if err := h.socialDB.DeleteCampaign(id); err != nil {
@@ -581,9 +719,15 @@ func (h *Handler) handleDeleteCampaign(w http.ResponseWriter, r *http.Request) {
 		RemoteID:    id,
 		Title:       target.Title,
 		Status:      "ok",
-		Detail:      "Deleted local scheduled/campaign record from SQLite",
+		Detail:      fmt.Sprintf("Deleted campaign record (remote deleted: %d, failed: %d)", deletedRemoteCount, failedRemoteCount),
 	})
-	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"id":                 id,
+		"deletedRemoteCount": deletedRemoteCount,
+		"failedRemoteCount":  failedRemoteCount,
+		"remoteResults":      remoteResults,
+	})
 }
 
 func (h *Handler) handleEditCampaignJob(w http.ResponseWriter, r *http.Request) {
@@ -902,4 +1046,228 @@ func (h *Handler) findCampaignJob(campaignID, jobID string) (*db.CampaignJob, *d
 		}
 	}
 	return nil, nil, fmt.Errorf("campaign job not found")
+}
+
+type publishedRemoteVideoItem struct {
+	ID              string `json:"id"`
+	DestinationID   string `json:"destinationId"`
+	DestinationName string `json:"destinationName"`
+	Platform        string `json:"platform"`
+	RemotePostID    string `json:"remotePostId"`
+	Title           string `json:"title"`
+	URL             string `json:"url"`
+	Views           int64  `json:"views"`
+	Likes           int64  `json:"likes"`
+	Comments        int64  `json:"comments"`
+	SyncedAt        string `json:"syncedAt"`
+	CanEdit         bool   `json:"canEdit"`
+	CanDelete       bool   `json:"canDelete"`
+	CanRefresh      bool   `json:"canRefresh"`
+	CapabilityNote  string `json:"capabilityNote,omitempty"`
+}
+
+func remotePlatformCapabilities(platform string) (bool, bool, bool, string) {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "youtube":
+		return true, true, true, ""
+	case "facebook":
+		return true, true, true, "Supports editing & deleting Facebook Page videos and posts (Meta may restrict some Reels)."
+	case "telegram":
+		return true, true, false, "Telegram supports editing caption & deleting messages."
+	case "instagram":
+		return false, false, true, "Instagram API does not allow deleting published Reels — manage in Instagram app."
+	case "tiktok":
+		return false, false, true, "TikTok API does not allow deleting published videos — manage in TikTok app."
+	default:
+		return false, false, false, ""
+	}
+}
+
+func (h *Handler) handleListPublishedVideos(w http.ResponseWriter, r *http.Request) {
+	doSync := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("sync")), "true")
+	platformFilter := strings.TrimSpace(r.URL.Query().Get("platform"))
+
+	syncedCount := 0
+	var warnings []string
+
+	if doSync && h.socialDB != nil && h.cipher != nil {
+		dests, _ := h.socialDB.ListDestinations()
+		for _, d := range dests {
+			if !d.Enabled || !d.HasCredentials {
+				continue
+			}
+			if platformFilter != "" && platformFilter != "all" && !strings.EqualFold(d.Platform, platformFilter) {
+				continue
+			}
+			snaps, err := h.FetchDestinationAnalytics(r.Context(), d)
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s (%s): %v", d.Name, d.Platform, err))
+				continue
+			}
+			if len(snaps) > 0 {
+				_ = h.socialDB.UpsertAnalyticsSnapshots(snaps)
+				syncedCount += len(snaps)
+			}
+		}
+	}
+
+	snaps, err := h.socialDB.ListAnalyticsSnapshots(platformFilter)
+	if err != nil {
+		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	items := make([]publishedRemoteVideoItem, 0, len(snaps))
+	for _, s := range snaps {
+		canEdit, canDelete, canRefresh, note := remotePlatformCapabilities(s.Platform)
+		items = append(items, publishedRemoteVideoItem{
+			ID:              fmt.Sprintf("%s:%s", s.Platform, s.RemotePostID),
+			DestinationID:   s.DestinationID,
+			DestinationName: s.AccountName,
+			Platform:        s.Platform,
+			RemotePostID:    s.RemotePostID,
+			Title:           s.Title,
+			URL:             s.URL,
+			Views:           s.Views,
+			Likes:           s.Likes,
+			Comments:        s.Comments,
+			SyncedAt:        s.SyncedAt,
+			CanEdit:         canEdit,
+			CanDelete:       canDelete,
+			CanRefresh:      canRefresh,
+			CapabilityNote:  note,
+		})
+	}
+
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"syncedCount":  syncedCount,
+		"warnings":     warnings,
+		"remoteVideos": items,
+	})
+}
+
+func (h *Handler) handleEditDestinationRemotePost(w http.ResponseWriter, r *http.Request) {
+	destID := strings.TrimSpace(r.PathValue("destId"))
+	remoteID := strings.TrimSpace(r.PathValue("remoteId"))
+	if destID == "" || remoteID == "" {
+		httpjson.Error(w, http.StatusBadRequest, "Destination ID and remote post ID are required")
+		return
+	}
+	var req struct {
+		Title       string `json:"title"`
+		Caption     string `json:"caption"`
+		ScheduledAt string `json:"scheduledAt"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+		httpjson.Error(w, http.StatusBadRequest, "Invalid JSON payload")
+		return
+	}
+	dest, err := h.socialDB.GetDestination(destID)
+	if err != nil || dest == nil {
+		httpjson.Error(w, http.StatusNotFound, "Destination not found")
+		return
+	}
+	if err := h.EditDestinationPost(r.Context(), *dest, remoteID, req.Title, req.Caption, req.ScheduledAt); err != nil {
+		_ = h.socialDB.InsertLog(db.PublishLogEntry{
+			Platform:        dest.Platform,
+			DestinationID:   dest.ID,
+			DestinationName: dest.Name,
+			Action:          "post_edit",
+			RemoteID:        remoteID,
+			Title:           req.Title,
+			Caption:         req.Caption,
+			Status:          "error",
+			ErrorMessage:    err.Error(),
+		})
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = h.socialDB.InsertLog(db.PublishLogEntry{
+		Platform:        dest.Platform,
+		DestinationID:   dest.ID,
+		DestinationName: dest.Name,
+		Action:          "post_edit",
+		RemoteID:        remoteID,
+		Title:           req.Title,
+		Caption:         req.Caption,
+		ScheduledAt:     req.ScheduledAt,
+		Status:          "ok",
+		Detail:          "Updated live platform video from Published Control Center",
+	})
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"destinationId": dest.ID,
+		"remotePostId":  remoteID,
+	})
+}
+
+func (h *Handler) handleDeleteDestinationRemotePost(w http.ResponseWriter, r *http.Request) {
+	destID := strings.TrimSpace(r.PathValue("destId"))
+	remoteID := strings.TrimSpace(r.PathValue("remoteId"))
+	if destID == "" || remoteID == "" {
+		httpjson.Error(w, http.StatusBadRequest, "Destination ID and remote post ID are required")
+		return
+	}
+	dest, err := h.socialDB.GetDestination(destID)
+	if err != nil || dest == nil {
+		httpjson.Error(w, http.StatusNotFound, "Destination not found")
+		return
+	}
+	if err := h.DeleteDestinationPost(r.Context(), *dest, remoteID); err != nil {
+		_ = h.socialDB.InsertLog(db.PublishLogEntry{
+			Platform:        dest.Platform,
+			DestinationID:   dest.ID,
+			DestinationName: dest.Name,
+			Action:          "post_delete",
+			RemoteID:        remoteID,
+			Status:          "error",
+			ErrorMessage:    err.Error(),
+		})
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = h.socialDB.InsertLog(db.PublishLogEntry{
+		Platform:        dest.Platform,
+		DestinationID:   dest.ID,
+		DestinationName: dest.Name,
+		Action:          "post_delete",
+		RemoteID:        remoteID,
+		Status:          "ok",
+		Detail:          "Deleted live platform video from Published Control Center",
+	})
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"destinationId": dest.ID,
+		"remotePostId":  remoteID,
+	})
+}
+
+func (h *Handler) handleRefreshDestinationRemotePost(w http.ResponseWriter, r *http.Request) {
+	destID := strings.TrimSpace(r.PathValue("destId"))
+	remoteID := strings.TrimSpace(r.PathValue("remoteId"))
+	if destID == "" || remoteID == "" {
+		httpjson.Error(w, http.StatusBadRequest, "Destination ID and remote post ID are required")
+		return
+	}
+	dest, err := h.socialDB.GetDestination(destID)
+	if err != nil || dest == nil {
+		httpjson.Error(w, http.StatusNotFound, "Destination not found")
+		return
+	}
+	nextStatus, nextURL, detail, err := h.RefreshDestinationPostStatus(r.Context(), *dest, remoteID)
+	if err != nil {
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if nextStatus == "deleted" {
+		_ = h.socialDB.DeleteCacheItem(dest.Platform, remoteID)
+		_ = h.socialDB.DeleteAnalyticsSnapshot(dest.Platform, remoteID)
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"status":    nextStatus,
+		"remoteUrl": nextURL,
+		"detail":    detail,
+	})
 }

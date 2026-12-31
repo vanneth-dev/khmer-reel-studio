@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"encoding/json"
 	"khmer-reel-studio/go/internal/config"
 	"khmer-reel-studio/go/internal/crypto"
@@ -162,12 +163,12 @@ func TestDeleteNewsPostLog_DeletesRemoteFacebookAndTelegram(t *testing.T) {
 
 	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ChatID    string `json:"chat_id"`
-			MessageID string `json:"message_id"`
+			ChatID    string          `json:"chat_id"`
+			MessageID json.RawMessage `json:"message_id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		mu.Lock()
-		tgDeletedIDs = append(tgDeletedIDs, body.MessageID)
+		tgDeletedIDs = append(tgDeletedIDs, string(bytes.Trim(body.MessageID, `"`)))
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
@@ -269,5 +270,51 @@ func TestDeleteNewsPostLog_DeletesRemoteFacebookAndTelegram(t *testing.T) {
 	}
 	if len(fbDeletedPaths) != 0 || len(tgDeletedIDs) != 0 {
 		t.Fatalf("expected no remote API calls for deleteRemote=false, got fb=%v tg=%v", fbDeletedPaths, tgDeletedIDs)
+	}
+
+	// 3. Legacy Telegram logs without voiceRemoteId: gap-of-2 deletes text+voice (41 & 42), while adjacent text (37 when 38 exists) deletes only 37
+	tgDeletedIDs = nil
+	legacy37, _ := socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:    "Legacy Text Only 37",
+		PostText: "Body 37",
+		PostedTargets: []db.NewsPostedTarget{
+			{DestinationID: "dest-tg-del", DestinationName: "@devnewskh", Platform: "telegram", Status: "published", RemoteID: "37", PostedAt: now},
+		},
+	})
+	_, _ = socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:    "Legacy Text Only 38",
+		PostText: "Body 38",
+		PostedTargets: []db.NewsPostedTarget{
+			{DestinationID: "dest-tg-del", DestinationName: "@devnewskh", Platform: "telegram", Status: "published", RemoteID: "38", PostedAt: now},
+		},
+	})
+	legacy41, _ := socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:    "Legacy Text + Voice 41",
+		PostText: "Body 41",
+		PostedTargets: []db.NewsPostedTarget{
+			{DestinationID: "dest-tg-del", DestinationName: "@devnewskh", Platform: "telegram", Status: "published", RemoteID: "41", PostedAt: now},
+		},
+	})
+	_, _ = socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:    "Legacy Next 43",
+		PostText: "Body 43",
+		PostedTargets: []db.NewsPostedTarget{
+			{DestinationID: "dest-tg-del", DestinationName: "@devnewskh", Platform: "telegram", Status: "published", RemoteID: "43", PostedAt: now},
+		},
+	})
+
+	req37 := httptest.NewRequest(http.MethodDelete, "/api/news/logs/"+legacy37.ID, nil)
+	rec37 := httptest.NewRecorder()
+	mux.ServeHTTP(rec37, req37)
+	if len(tgDeletedIDs) != 1 || tgDeletedIDs[0] != "37" {
+		t.Fatalf("expected legacy text-only 37 to delete ONLY 37, got %v", tgDeletedIDs)
+	}
+
+	tgDeletedIDs = nil
+	req41 := httptest.NewRequest(http.MethodDelete, "/api/news/logs/"+legacy41.ID, nil)
+	rec41 := httptest.NewRecorder()
+	mux.ServeHTTP(rec41, req41)
+	if len(tgDeletedIDs) != 2 || tgDeletedIDs[0] != "41" || tgDeletedIDs[1] != "42" {
+		t.Fatalf("expected legacy paired text+voice 41 to delete 41 and 42, got %v", tgDeletedIDs)
 	}
 }

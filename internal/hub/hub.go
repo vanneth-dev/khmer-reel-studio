@@ -113,6 +113,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/campaigns/{id}/jobs/{jobId}", h.handleEditCampaignJob)
 	mux.HandleFunc("DELETE /api/campaigns/{id}/jobs/{jobId}", h.handleDeleteCampaignJob)
 	mux.HandleFunc("POST /api/campaigns/{id}/jobs/{jobId}/refresh", h.handleRefreshCampaignJobStatus)
+	mux.HandleFunc("GET /api/published-videos", h.handleListPublishedVideos)
+	mux.HandleFunc("PUT /api/destinations/{destId}/posts/{remoteId}", h.handleEditDestinationRemotePost)
+	mux.HandleFunc("DELETE /api/destinations/{destId}/posts/{remoteId}", h.handleDeleteDestinationRemotePost)
+	mux.HandleFunc("POST /api/destinations/{destId}/posts/{remoteId}/refresh", h.handleRefreshDestinationRemotePost)
 
 	mux.HandleFunc("GET /api/automation/config", h.handleGetAutomationConfig)
 	mux.HandleFunc("PUT /api/automation/config", h.handleSaveAutomationConfig)

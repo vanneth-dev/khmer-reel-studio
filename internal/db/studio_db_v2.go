@@ -1271,6 +1271,29 @@ func (db *SocialDB) ListAnalyticsSnapshots(platform string) ([]AnalyticsSnapshot
 	return out, nil
 }
 
+func (db *SocialDB) DeleteAnalyticsSnapshot(platform, remotePostID string) error {
+	if db == nil || !db.ready {
+		return nil
+	}
+	remotePostID = strings.TrimSpace(remotePostID)
+	if remotePostID == "" {
+		return nil
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if strings.TrimSpace(platform) != "" {
+		return db.execSQL(fmt.Sprintf(
+			"DELETE FROM analytics_snapshots WHERE platform = %s AND remote_post_id = %s;",
+			sqlQuote(strings.TrimSpace(platform)),
+			sqlQuote(remotePostID),
+		))
+	}
+	return db.execSQL(fmt.Sprintf(
+		"DELETE FROM analytics_snapshots WHERE remote_post_id = %s;",
+		sqlQuote(remotePostID),
+	))
+}
+
 func (db *SocialDB) Ready() bool {
 	return db != nil && db.ready
 }

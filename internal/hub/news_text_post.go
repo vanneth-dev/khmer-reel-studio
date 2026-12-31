@@ -324,9 +324,14 @@ func (h *Handler) deleteTelegramNewsMessage(ctx context.Context, d db.SocialDest
 	if err != nil {
 		return err
 	}
+	trimmedID := strings.TrimSpace(remoteID)
+	var msgIDVal any = trimmedID
+	if parsedID, pErr := strconv.ParseInt(trimmedID, 10, 64); pErr == nil && parsedID > 0 {
+		msgIDVal = parsedID
+	}
 	body, _ := json.Marshal(map[string]any{
 		"chat_id":    chatID,
-		"message_id": strings.TrimSpace(remoteID),
+		"message_id": msgIDVal,
 	})
 	endpoint := fmt.Sprintf("%s/bot%s/deleteMessage", base, botToken)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
@@ -355,6 +360,49 @@ func (h *Handler) deleteTelegramNewsMessage(ctx context.Context, d db.SocialDest
 	return fmt.Errorf("Telegram deleteMessage failed: %s", redactBotToken(firstNonEmpty(tgRes.Description, truncateErr(raw)), botToken))
 }
 
+// inferLegacyTelegramVoiceMessageID finds the paired voice message_id (remoteId + 1)
+// for older news logs saved before voiceRemoteId was persisted, without risking
+// deleting another logged post's text message.
+func inferLegacyTelegramVoiceMessageID(pt db.NewsPostedTarget, allLogs []db.NewsPostLog, voiceEnabled bool) string {
+	if strings.TrimSpace(pt.VoiceRemoteID) != "" {
+		return strings.TrimSpace(pt.VoiceRemoteID)
+	}
+	msgID, err := strconv.ParseInt(strings.TrimSpace(pt.RemoteID), 10, 64)
+	if err != nil || msgID <= 0 {
+		return ""
+	}
+	knownIDs := make(map[int64]bool)
+	var maxID int64
+	for _, lg := range allLogs {
+		for _, t := range lg.PostedTargets {
+			if t.DestinationID != pt.DestinationID || !strings.EqualFold(t.Platform, "telegram") {
+				continue
+			}
+			if id, e := strconv.ParseInt(strings.TrimSpace(t.RemoteID), 10, 64); e == nil && id > 0 {
+				knownIDs[id] = true
+				if id > maxID {
+					maxID = id
+				}
+			}
+			if vid, e := strconv.ParseInt(strings.TrimSpace(t.VoiceRemoteID), 10, 64); e == nil && vid > 0 {
+				knownIDs[vid] = true
+			}
+		}
+	}
+	candidate := msgID + 1
+	if knownIDs[candidate] {
+		return ""
+	}
+	hasVoiceHint := strings.Contains(strings.ToLower(pt.Message), "voice") ||
+		strings.Contains(strings.ToLower(pt.Message), "audio")
+	hasPairedGap := knownIDs[msgID+2]
+	isLatestWithVoice := voiceEnabled && msgID == maxID
+	if hasVoiceHint || hasPairedGap || isLatestWithVoice {
+		return fmt.Sprintf("%d", candidate)
+	}
+	return ""
+}
+
 func (h *Handler) handleDeleteNewsPostLog(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
@@ -374,6 +422,8 @@ func (h *Handler) handleDeleteNewsPostLog(w http.ResponseWriter, r *http.Request
 			for _, d := range destList {
 				destByID[d.ID] = d
 			}
+			allLogs, _ := h.socialDB.ListNewsPostLogs(200)
+			autoCfg, _ := h.socialDB.GetAutomationConfig()
 
 			for _, pt := range entry.PostedTargets {
 				if pt.Status != "published" || strings.TrimSpace(pt.RemoteID) == "" {
@@ -412,8 +462,11 @@ func (h *Handler) handleDeleteNewsPostLog(w http.ResponseWriter, r *http.Request
 					delErr = h.deleteFacebookNewsPost(r.Context(), creds, pt.RemoteID)
 				case "telegram":
 					delErr = h.deleteTelegramNewsMessage(r.Context(), dest, creds, pt.RemoteID)
-					if delErr == nil && strings.TrimSpace(pt.VoiceRemoteID) != "" {
-						_ = h.deleteTelegramNewsMessage(r.Context(), dest, creds, pt.VoiceRemoteID)
+					voiceID := inferLegacyTelegramVoiceMessageID(pt, allLogs, autoCfg.NewsVoiceEnabled)
+					if voiceID != "" {
+						if vErr := h.deleteTelegramNewsMessage(r.Context(), dest, creds, voiceID); vErr != nil && delErr == nil {
+							log.Printf("[Telegram Voice Delete] failed deleting voice message %s: %v", voiceID, vErr)
+						}
 					}
 				default:
 					delErr = h.DeleteDestinationPost(r.Context(), dest, pt.RemoteID)
@@ -1154,11 +1207,13 @@ Use this exact @devnewskh layout (under 3,500 characters):
 			if res, pErr := h.publishTelegramTextMessage(ctx, d, creds, postText, srcURL); pErr == nil {
 				published++
 				voiceRemoteID := ""
+				voiceNote := ""
 				if autoVoicePath != "" {
 					if vMsgID, aErr := h.publishTelegramAudioMessage(ctx, d, creds, autoVoicePath, firstLine); aErr != nil {
 						log.Printf("[Auto-News Worker] Telegram sendAudio failed: %v", aErr)
 					} else {
 						voiceRemoteID = vMsgID
+						voiceNote = "Text + Khmer Voice Audio sent"
 					}
 				}
 				postedTargets = append(postedTargets, db.NewsPostedTarget{
@@ -1169,6 +1224,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 					RemoteID:        res.RemoteID,
 					VoiceRemoteID:   voiceRemoteID,
 					RemoteURL:       res.RemoteURL,
+					Message:         voiceNote,
 					PostedAt:        postedAt,
 				})
 			} else {

@@ -91,8 +91,8 @@ func TestEdgeTTSProsodyStyles(t *testing.T) {
 	if rate != "+2%" || pitch != "-1Hz" {
 		t.Fatalf("unexpected default Piseth prosody: rate=%s pitch=%s", rate, pitch)
 	}
-	if !strings.Contains(filter, "equalizer=f=175") || !strings.Contains(filter, "equalizer=f=3800") || !strings.Contains(filter, "aecho=") {
-		t.Fatalf("expected warm male vocal + room filter, got %q", filter)
+	if !strings.Contains(filter, "equalizer=f=3800") || strings.Contains(filter, "aecho=") {
+		t.Fatalf("expected clean de-harsh male filter without artificial echo, got %q", filter)
 	}
 
 	storyRate, storyPitch, _ := edgeTTSProsody("km-KH-PisethNeural", "Warm storyteller intimate podcast")

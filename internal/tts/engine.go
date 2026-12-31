@@ -313,34 +313,15 @@ func segmentEdgeProsody(baseRate, basePitch string, seg edgeSpeechSegment, idx i
 	return formatSignedUnit(r, "%"), formatSignedUnit(p, "Hz")
 }
 
-// edgeHumanStudioFilter shapes raw Edge Neural output into a warm, close-mic
-// Phnom Penh studio vocal: adds chest warmth, cuts synthetic 3.5–4.5kHz vocoder
-// buzz, softens sibilance, adds a barely audible 18ms studio room reflection to
-// remove dry vacuum sterility, and applies gentle broadcast compression.
+// edgeHumanStudioFilter applies only gentle de-harshing on raw Edge Neural output.
+// Full studio EQ, compression, and -16 LUFS loudnorm run once in studioVoiceMasterFilter
+// so audio is never double-compressed or muddied with artificial echo.
 func edgeHumanStudioFilter(voice string) string {
 	isFemale := strings.Contains(strings.ToLower(voice), "sreymom")
 	if isFemale {
-		return strings.Join([]string{
-			"highpass=f=85",
-			"equalizer=f=230:t=q:w=1.1:g=2.2",
-			"equalizer=f=2800:t=q:w=1.3:g=1.4",
-			"equalizer=f=4100:t=q:w=1.4:g=-2.4",
-			"equalizer=f=7200:t=q:w=1.8:g=-1.6",
-			"aecho=0.85:0.88:18:0.05",
-			"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
-			"alimiter=limit=0.95:attack=5:release=50",
-		}, ",")
+		return "equalizer=f=4100:t=q:w=1.4:g=-1.6"
 	}
-	return strings.Join([]string{
-		"highpass=f=75",
-		"equalizer=f=175:t=q:w=1.1:g=2.8",
-		"equalizer=f=2400:t=q:w=1.3:g=1.4",
-		"equalizer=f=3800:t=q:w=1.4:g=-2.6",
-		"equalizer=f=6800:t=q:w=1.8:g=-1.8",
-		"aecho=0.85:0.88:18:0.05",
-		"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
-		"alimiter=limit=0.95:attack=5:release=50",
-	}, ",")
+	return "equalizer=f=3800:t=q:w=1.4:g=-1.6"
 }
 
 func edgeTTSProsody(voice, style string) (rateArg, pitchArg, audioFilter string) {
@@ -763,9 +744,16 @@ func callEdgeTTS(ctx context.Context, voice, text, style string) ([]byte, int, s
 	}
 
 	baseRate, basePitch, audioFilter := edgeTTSProsody(voice, style)
-	segments := splitEdgeSpeechSegments(humanText)
-	if len(segments) == 0 {
+	// Keep normal scripts (<= 2200 runes) as 1 continuous natural take at consistent prosody
+	// to avoid pitch jumps, rate shifts, or syllable clipping at stitched segment boundaries.
+	var segments []edgeSpeechSegment
+	if len([]rune(humanText)) <= 2200 {
 		segments = []edgeSpeechSegment{{Text: humanText, PauseMs: 0, Kind: "statement"}}
+	} else {
+		segments = splitEdgeSpeechSegments(humanText)
+		if len(segments) == 0 {
+			segments = []edgeSpeechSegment{{Text: humanText, PauseMs: 0, Kind: "statement"}}
+		}
 	}
 
 	const targetRate = 24000

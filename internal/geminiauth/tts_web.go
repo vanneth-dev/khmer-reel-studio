@@ -191,7 +191,7 @@ const installAudioCaptureJS = `(() => {
 				const bytes = data instanceof ArrayBuffer
 					? new Uint8Array(data.slice(0))
 					: new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
-				if (bytes.byteLength > 200) {
+				if (bytes.byteLength > 0) {
 					window.__krsMseChunks.push(bytes);
 					const total = window.__krsMseChunks.reduce((acc, c) => acc + c.byteLength, 0);
 					if (total > 1200) {
@@ -420,8 +420,8 @@ func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient
 	}
 	_ = json.Unmarshal([]byte(beforeRaw), &beforeSnap)
 
-	// Keep prompt single-line so Quill never splits or truncates on embedded newlines.
-	prompt := "Output ONLY the exact text between <script> and </script> verbatim. Do not add any greeting, confirmation, explanation, quotes, or extra words. <script> " + chunkText + " </script>"
+	// Keep prompt clean & single-line without XML tags so Gemini never echoes tag instructions in Khmer.
+	prompt := "Repeat the exact text below word for word. Do not translate, explain, greet, or add anything before or after: " + chunkText
 	promptJSON, _ := json.Marshal(prompt)
 	submitJS := fmt.Sprintf(`(() => {`+deepQueryAllJS+`
 		const text = %s;
@@ -585,8 +585,10 @@ func (m *Manager) synthesizeSingleChunkOnCDP(ctx context.Context, cdp *cdpClient
 				}
 			}
 			if (!arr.length) return "";
-			let best = arr[0];
-			for (const item of arr) {
+			const direct = arr.filter(i => i.source !== "mse-appendBuffer" && (i.size || 0) >= 800);
+			const pool = direct.length > 0 ? direct : arr;
+			let best = pool[0];
+			for (const item of pool) {
 				if ((item.size || 0) > (best.size || 0)) best = item;
 			}
 			return JSON.stringify(best);

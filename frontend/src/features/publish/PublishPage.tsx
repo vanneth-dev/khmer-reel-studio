@@ -35,12 +35,14 @@ import {
   listCampaigns,
   listDestinationGroups,
   listDestinations,
+  listPublishedVideos,
   researchCambodiaTopics,
   type DestinationGroup,
   type MMOAlreadyPostedProject,
   type MMOUnscheduledProject,
   type PlatformOverride,
   type PublishCampaign,
+  type PublishedRemoteVideo,
   type SocialDestination,
   type SocialPlatform,
 } from "../../shared/api/hub";
@@ -195,6 +197,7 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
   const [hidePostedVideos, setHidePostedVideos] = useState(true);
   const [remoteYtVideos, setRemoteYtVideos] = useState<YouTubeVideoItem[]>([]);
   const [remoteFbPosts, setRemoteFbPosts] = useState<FacebookScheduledPost[]>([]);
+  const [remotePublishedVideos, setRemotePublishedVideos] = useState<PublishedRemoteVideo[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   const videoProjects = useMemo(() => projects.filter((p) => p.hasVideo), [projects]);
@@ -278,7 +281,7 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
     async (forceSyncRemote = false) => {
       setLoadingData(true);
       try {
-        const [dests, grps, cmps, unschedRes, ytRes, fbRes] = await Promise.all([
+        const [dests, grps, cmps, unschedRes, ytRes, fbRes, pubRes] = await Promise.all([
           listDestinations(),
           listDestinationGroups(),
           listCampaigns(),
@@ -296,6 +299,12 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
           listFacebookScheduledPostsWithMeta(undefined, forceSyncRemote).catch(() => ({
             posts: [] as FacebookScheduledPost[],
           })),
+          listPublishedVideos({ sync: forceSyncRemote }).catch(() => ({
+            ok: false,
+            syncedCount: 0,
+            warnings: [] as string[],
+            remoteVideos: [] as PublishedRemoteVideo[],
+          })),
         ]);
         setDestinations(dests);
         setGroups(grps);
@@ -303,6 +312,7 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
         setAllMMOVideos(unschedRes.allVideos ?? unschedRes.projects ?? []);
         setRemoteYtVideos(ytRes.videos ?? []);
         setRemoteFbPosts(fbRes.posts ?? []);
+        setRemotePublishedVideos(pubRes.remoteVideos ?? []);
 
         setSelectedDestIds((prev) => {
           if (prev.length > 0) return prev;
@@ -916,10 +926,30 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
         if (j.remotePostId) seenRemote.add(`${j.platform}:${j.remotePostId}`);
       }
     }
-    const extraYt = remoteYtVideos.filter((v) => !seenRemote.has(`youtube:${v.id}`)).length;
-    const extraFb = remoteFbPosts.filter((p) => !seenRemote.has(`facebook:${p.id}`)).length;
-    return localCount + extraYt + extraFb;
-  }, [campaigns, remoteYtVideos, remoteFbPosts]);
+    let extraRemote = 0;
+    for (const rv of remotePublishedVideos) {
+      const key = `${rv.platform}:${rv.remotePostId}`;
+      if (!seenRemote.has(key)) {
+        seenRemote.add(key);
+        extraRemote++;
+      }
+    }
+    for (const v of remoteYtVideos) {
+      const key = `youtube:${v.id}`;
+      if (!seenRemote.has(key)) {
+        seenRemote.add(key);
+        extraRemote++;
+      }
+    }
+    for (const p of remoteFbPosts) {
+      const key = `facebook:${p.id}`;
+      if (!seenRemote.has(key)) {
+        seenRemote.add(key);
+        extraRemote++;
+      }
+    }
+    return localCount + extraRemote;
+  }, [campaigns, remotePublishedVideos, remoteYtVideos, remoteFbPosts]);
 
   const failedQueueCount = useMemo(
     () =>
@@ -987,7 +1017,7 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
               }`}
             >
               <ListChecks className="h-3.5 w-3.5" />
-              Queue
+              Published &amp; Queue
               <span className="text-[11px] font-mono opacity-80 tabular-nums">
                 ({activeQueueCount})
               </span>
@@ -1101,10 +1131,16 @@ export const PublishPage: React.FC<PublishPageProps> = ({ projects }) => {
       {activeTab === "queue" ? (
         <PublishQueuePanel
           campaigns={campaigns}
+          remotePublishedVideos={remotePublishedVideos}
           remoteYtVideos={remoteYtVideos}
           remoteFbPosts={remoteFbPosts}
           loading={loadingData}
           onRefresh={() => loadHubData(true)}
+          onRepostProject={(slug) => {
+            userPickedVideoRef.current = true;
+            setSelectedSlug(slug);
+            switchTab("compose");
+          }}
           onNotice={showNotice}
           onError={(msg) => setErrorMsg(msg)}
         />
