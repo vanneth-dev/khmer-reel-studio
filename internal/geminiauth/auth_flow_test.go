@@ -668,3 +668,76 @@ func TestManagerLiveChromeStatePerAccount(t *testing.T) {
 		t.Fatalf("expected clearLiveChromeState to clear both, got (%q,%q)", tid1, cid1)
 	}
 }
+
+func TestRealAskGeminiE2E(t *testing.T) {
+	if os.Getenv("GEMINI_E2E_ASK") != "1" {
+		t.Skip("set GEMINI_E2E_ASK=1 to run real Gemini Web Ask E2E check")
+	}
+	studioRoot := strings.TrimSpace(os.Getenv("GEMINI_E2E_STUDIO_ROOT"))
+	if studioRoot == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		studioRoot = filepath.Clean(filepath.Join(wd, "..", ".."))
+	}
+	dbPath := filepath.Join(studioRoot, "studio", "studio.db")
+	socialDB := db.NewSocialDB(dbPath)
+	socialDB.InitGeminiAuthSchema()
+	defer socialDB.Close()
+
+	mgr := NewManager(config.AppConfig{StudioRoot: studioRoot}, socialDB, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	reply, acc, err := mgr.AskGeminiWeb(ctx, "", "Reply with only the word OK.")
+	if err != nil {
+		t.Fatalf("AskGeminiWeb failed (account=%v): %v", acc, err)
+	}
+	t.Logf("AskGeminiWeb succeeded! email=%s reply=%q", acc.Email, reply)
+}
+
+func TestSetCookies_RealHeadlessShell(t *testing.T) {
+	if os.Getenv("GEMINI_E2E_COOKIES") != "1" {
+		t.Skip("set GEMINI_E2E_COOKIES=1 to run real headless shell cookie test")
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	studioRoot := filepath.Clean(filepath.Join(wd, "..", ".."))
+	mgr := NewManager(config.AppConfig{StudioRoot: studioRoot}, nil, nil)
+	profileDir := t.TempDir()
+	cookiesFile := filepath.Join(t.TempDir(), "cookies.json")
+	future := float64(time.Now().Add(24 * time.Hour).Unix())
+	want := []cdpCookie{
+		{Name: "__Secure-1PSID", Value: "test-psid", Domain: ".google.com", Path: "/", Secure: true, HTTPOnly: true, SameSite: "None", Expires: future},
+		{Name: "SID", Value: "test-sid", Domain: ".google.com", Path: "/", Secure: false, HTTPOnly: false, SameSite: "Lax", Expires: future},
+		{Name: "NID", Value: "test-nid", Domain: "gemini.google.com", Path: "/", Secure: true, HTTPOnly: true, SameSite: "None", Expires: future},
+		{Name: "__Host-1PLSID", Value: "test-host", Domain: "gemini.google.com", Path: "/", Secure: true, HTTPOnly: true, SameSite: "None", Expires: future},
+	}
+	if err := SaveCookiesFile(cookiesFile, want); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cdp, eng, cleanup, err := mgr.openStudioChromeEngineWithImages(ctx, true, false, profileDir, cookiesFile)
+	if err != nil {
+		t.Fatalf("openStudioChromeEngineWithImages failed: %v", err)
+	}
+	defer cleanup()
+	got, err := cdp.GetCookies(ctx)
+	if err != nil {
+		t.Fatalf("GetCookies failed: %v", err)
+	}
+	found := map[string]string{}
+	for _, c := range got {
+		found[c.Name] = c.Domain
+	}
+	t.Logf("engine=%s cookies_found=%v", eng, found)
+	for _, w := range want {
+		if _, ok := found[w.Name]; !ok {
+			t.Errorf("missing injected cookie %s (got=%v)", w.Name, found)
+		}
+	}
+}

@@ -775,9 +775,12 @@ func (m *Manager) openStudioChromeEngine(ctx context.Context, headless bool, pro
 }
 
 func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless, enableImages bool, profileDir, cookiesFile string) (*cdpClient, string, func(), error) {
+	savedCookies, _ := LoadCookiesFile(cookiesFile)
+	hasSavedAuth, _, _ := evaluateSessionCookies(savedCookies)
+
 	browserPath := ""
 	usingHeadlessShell := false
-	if headless {
+	if headless && hasSavedAuth {
 		if shellPath := FindHeadlessShellBinary(m.cfg.StudioRoot); shellPath != "" {
 			browserPath = shellPath
 			usingHeadlessShell = true
@@ -841,12 +844,23 @@ func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless
 		return c, ch, p, nil
 	}
 
-	_, doneCh, activePort, err := launchChrome(profileDir, headless)
+	var tempProfileDir string
+	launchProfileDir := profileDir
+	if usingHeadlessShell {
+		if tmpDir, mkErr := os.MkdirTemp("", "krs-hs-*"); mkErr == nil {
+			tempProfileDir = tmpDir
+			launchProfileDir = tmpDir
+		}
+	}
+
+	_, doneCh, activePort, err := launchChrome(launchProfileDir, headless)
 	if err != nil {
 		cancel()
+		if tempProfileDir != "" {
+			_ = os.RemoveAll(tempProfileDir)
+		}
 		return nil, "", nil, err
 	}
-	var tempProfileDir string
 	cleanup := func() {
 		cancel()
 		select {
@@ -859,7 +873,7 @@ func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless
 	}
 
 	target, err := waitForPageTargetWithExit(runCtx, activePort, 20*time.Second, doneCh)
-	if err != nil && strings.Contains(err.Error(), "browser exited before DevTools port") {
+	if err != nil && strings.Contains(err.Error(), "browser exited before DevTools port") && tempProfileDir == "" {
 		if tmpDir, mkErr := os.MkdirTemp("", "krs-cdp-*"); mkErr == nil {
 			tempProfileDir = tmpDir
 			if _, retryDone, retryPort, retryStartErr := launchChrome(tempProfileDir, headless); retryStartErr == nil {
@@ -880,12 +894,8 @@ func (m *Manager) openStudioChromeEngineWithImages(ctx context.Context, headless
 	}
 	cdp.ApplyStealth(runCtx)
 
-	// Always inject saved cookies.json so headless Chrome never falls back to stale/signed-out profile cookies
-	if cookies, cErr := LoadCookiesFile(cookiesFile); cErr == nil && len(cookies) > 0 {
-		if hasAuth, _, _ := evaluateSessionCookies(cookies); hasAuth {
-			_ = cdp.ClearBrowserCookies(runCtx)
-		}
-		_ = cdp.SetCookies(runCtx, cookies)
+	if len(savedCookies) > 0 {
+		_ = cdp.SetCookies(runCtx, savedCookies)
 	}
 	if err := cdp.Navigate(runCtx, geminiAppURL); err != nil {
 		cdp.Close()
@@ -1100,6 +1110,10 @@ func (m *Manager) runStudioChromeLoginFlow(ctx context.Context, cancel context.C
 	defer func() {
 		cdp.CloseBrowser(ctx)
 		cdp.Close()
+		select {
+		case <-doneCh:
+		case <-time.After(4 * time.Second):
+		}
 	}()
 	cdp.BringToFront(ctx)
 
