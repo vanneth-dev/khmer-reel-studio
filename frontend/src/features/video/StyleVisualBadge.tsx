@@ -114,10 +114,7 @@ export const StyleThumbnail: React.FC<StyleThumbnailProps> = ({
           <Icon className="h-6 w-6" strokeWidth={1.8} />
         </div>
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--studio-secondary)]">
-          <span
-            className="h-2 w-2 rounded-full"
-            style={{ backgroundColor: style.accentColor }}
-          />
+          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: style.accentColor }} />
           <span>
             Style {style.code} · {style.defaultFormat}
           </span>
