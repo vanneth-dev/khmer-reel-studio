@@ -62,6 +62,12 @@ const STYLE_ICON_MAP: Record<string, LucideIcon> = {
   Y12: Orbit,
   Y13: BookOpen,
   Y14: FileText,
+  N1: Tv,
+  N2: Flame,
+  N3: Cpu,
+  N4: FileText,
+  N5: MapIcon,
+  N6: BarChart3,
   T1: Smile,
   T2: Layers,
   T3: Terminal,
@@ -69,6 +75,7 @@ const STYLE_ICON_MAP: Record<string, LucideIcon> = {
   T5: Clapperboard,
   T6: Mic,
   T7: Scissors,
+  T8: Clapperboard,
 };
 
 export function getStyleIcon(code: string): LucideIcon {

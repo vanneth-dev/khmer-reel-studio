@@ -31,6 +31,7 @@ func (h *Handler) Jobs() *VideoJobManager {
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/video/skill-catalog", h.handleGetSkillCatalog)
 	mux.HandleFunc("POST /api/video/generate", h.handleStartVideoJob)
 	mux.HandleFunc("GET /api/video/jobs/{id}", h.handleGetVideoJob)
 	mux.HandleFunc("POST /api/video/jobs/{id}/cancel", h.handleCancelVideoJob)

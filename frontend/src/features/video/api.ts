@@ -1,5 +1,5 @@
 import { publicApi } from "../../shared/api/clients";
-import type { VideoJob } from "../../shared/types/studio";
+import type { VideoJob, VideoStyleCategory } from "../../shared/types/studio";
 
 export interface StartVideoPayload {
   voiceStyle: string;
@@ -16,6 +16,43 @@ export interface StartVideoPayload {
   projectName: string;
   useWebAuth?: boolean;
   geminiAccountId?: string;
+}
+
+export interface SkillVideoStyleItem {
+  id: string;
+  code: string;
+  name: string;
+  category: VideoStyleCategory;
+  defaultFormat: "9:16" | "16:9";
+  defaultDuration: string;
+  engine: string;
+  summary: string;
+  reference?: string;
+  source: string;
+}
+
+export interface SkillVoiceStyleItem {
+  id: string;
+  name: string;
+  prompt: string;
+  appliesTo?: string[];
+  source: string;
+}
+
+export interface VideoSkillCatalogResponse {
+  ok: boolean;
+  videoStyles: SkillVideoStyleItem[];
+  voiceStyles: SkillVoiceStyleItem[];
+  skillFile: string;
+  voiceStyleFile: string;
+  updatedAt: string;
+}
+
+export async function getVideoSkillCatalog(): Promise<VideoSkillCatalogResponse> {
+  const res = await publicApi.get<VideoSkillCatalogResponse>("/video/skill-catalog", {
+    params: { _t: Date.now() },
+  });
+  return res.data;
 }
 
 export async function startVideoJob(payload: StartVideoPayload): Promise<VideoJob> {

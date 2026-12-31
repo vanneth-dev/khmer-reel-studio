@@ -28,6 +28,8 @@ Load this reference during **Step 1 (Script)** and **Step 2 (Voiceover)**.
 
 ### Mandatory Genre-Matched Voice Style Directions (Pick the Exact Match)
 
+> **Live UI Sync (`/video`):** Adding or deleting any `- **Name:**` + `> Prompt` entry below automatically adds or removes that Voice Style in the `/video` page (no code edit or restart needed).
+
 - **A. History, Documentary, News & Serious Analysis (`Y1`, `Y4`, `Y8`, `Y10`, `Y11`, `Y13`, `Y14`, `N1–N6`):**
   > Read ONLY the exact Khmer script below word-for-word without adding, improvising, or repeating any extra lines. Real native Cambodian narrator from Phnom Penh speaking dignified, deeply engaging, personal documentary Khmer into a close studio mic — warm, thoughtful, calm authority with genuine human curiosity and gravitas, never funny, never casual slang, never robotic, and never like a hyped YouTube presenter. STRICTLY 100% native non-tonal Cambodian Khmer pronunciation, flat-syllable stress, and authentic Cambodian chest resonance. Preserve natural Khmer vowel lengths, formal-natural grammar, and measured documentary pauses between ideas. Smooth same-voice pronunciation of English proper nouns and terms without breaking Cambodian chest resonance. ZERO chuckling, ZERO laughing, ZERO comedic inflections, and never read stage directions aloud.
 

@@ -127,7 +127,7 @@ export interface VideoJob {
   finishedAt?: string;
 }
 
-export type VideoStyleCategory = "reels" | "youtube" | "classic";
+export type VideoStyleCategory = "reels" | "youtube" | "news" | "classic";
 
 export type BlenderUsageMode = "primary" | "hybrid" | "none";
 
@@ -139,170 +139,20 @@ export interface StyleBlenderInfo {
 
 const DEFAULT_BLENDER_NONE: StyleBlenderInfo = {
   mode: "none",
-  noteEn: "Runs without Blender (FFmpeg, audio, or cloud pipeline).",
-  noteKm: "មិនប្រើ Blender ទេ (ប្រើ FFmpeg សំឡេង ឬ Cloud Pipeline)។",
+  noteEn:
+    "Cloud AI (Google Gemini / Flow / Claude) + Video-as-Code (Remotion / HyperFrames / FFmpeg) — no Blender required.",
+  noteKm:
+    "ប្រើ Cloud AI (Google / Claude) + Video-as-Code (Remotion / HyperFrames / FFmpeg) — មិនចាំបាច់ប្រើ Blender ទេ។",
 };
 
+// Blender is strictly opt-in (only T2 pixar-3d when explicitly requested).
 const VIDEO_STYLE_BLENDER_MAP: Record<string, StyleBlenderInfo> = {
-  "reel-9a-sitcom": {
-    mode: "primary",
-    noteEn: "Blender MCP Grease Pencil / 2.5D room & character rig (EEVEE Next).",
-    noteKm: "ប្រើ Blender MCP (Grease Pencil / បន្ទប់ 2.5D) ជាម៉ាស៊ីនបង្ហាញចម្បង។",
-  },
-  "reel-9b-ghibli": {
-    mode: "primary",
-    noteEn: "Blender MCP EEVEE Next cel/toon shaders & warm lighting.",
-    noteKm: "ប្រើ Blender MCP (Cel/Toon Shader & ពន្លឺកក់ក្ដៅ EEVEE Next)។",
-  },
-  "reel-9c-claymation": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D tactile clay shaders, studio light & 24fps motion.",
-    noteKm: "ប្រើ Blender MCP បង្កើតតុក្កតាដីឥដ្ឋ 3D និងពន្លឺស្ទូឌីយោ។",
-  },
-  "reel-9d-pixar-twist": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D Pixar characters (Rigify) & cinematic 3D stage.",
-    noteKm: "ប្រើ Blender MCP បង្កើតតុក្កតា 3D Pixar (Rigify) និងឆាក 3D។",
-  },
-  "reel-9e-facts-whatif": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D physics/scale simulations & camera push-ins.",
-    noteKm: "ប្រើ Blender MCP បង្កើតឈុត Simulation 3D និងចលនាកាមេរ៉ា។",
-  },
-  "reel-9f-stoic-psych": {
-    mode: "primary",
-    noteEn: "Blender MCP dark moody cel/2.5D lighting & atmospheric mist.",
-    noteKm: "ប្រើ Blender MCP បង្កើតពន្លឺងងឹតបែប Noir 2.5D និងផ្សែងអ័ព្ទ។",
-  },
-  "reel-9g-ai-bite": {
-    mode: "hybrid",
-    noteEn: "Blender MCP 3D intro/backdrop + crisp HyperFrames code & UI overlays.",
-    noteKm: "ប្រើ Blender 3D សម្រាប់ឈុតបើក/ផ្ទៃខាងក្រោយ + ដាក់កូដ/UI ច្បាស់ពីលើ។",
-  },
-  "reel-9h-meme-loop": {
-    mode: "primary",
-    noteEn: "Blender MCP Grease Pencil / 2.5D physics for snappy loop comedy.",
-    noteKm: "ប្រើ Blender MCP (Grease Pencil / 2.5D Physics) សម្រាប់វីដេអូកំប្លែងខ្លី។",
-  },
-  "cambodia-folktale-25d": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D Cambodian village/night market + 2.5D character cards.",
-    noteKm: "ប្រើ Blender MCP បង្កើតភូមិខ្មែរ/ផ្សាររាត្រី 3D + តួអង្គ 2.5D ពិតៗ។",
-  },
-  "cartoon-3d-world": {
-    mode: "primary",
-    noteEn: "Blender MCP low-poly 3D diorama world + crisp 2D character cards.",
-    noteKm: "ប្រើ Blender MCP បង្កើតឆាក 3D Diorama + តួអង្គ 2D មានស្រមោលពិត។",
-  },
-  "game-tactics-explainer": {
-    mode: "hybrid",
-    noteEn: "Blender MCP 3D stadium tactical pitch/board + sharp animated arrows, playstyle badges & Khmer captions.",
-    noteKm: "ប្រើ Blender 3D តារាងបាល់ទាត់/ផែនទីហ្គេម + ព្រួញយុទ្ធសាស្ត្រ កាត Playstyle និងអក្សរខ្មែរច្បាស់ពីលើ។",
-  },
-  "yt-11a-anime-doc": {
-    mode: "primary",
-    noteEn: "Blender MCP cel-shaded anime scenes & Netflix-style 3D B-roll.",
-    noteKm: "ប្រើ Blender MCP (Anime Cel-Shaded & 3D Documentary B-Roll)។",
-  },
-  "yt-11b-vector-explainer": {
-    mode: "primary",
-    noteEn: "Blender MCP Grease Pencil / flat toon 2.5D vector scenes.",
-    noteKm: "ប្រើ Blender MCP (Grease Pencil / Toon 2.5D) មានជម្រៅកាមេរ៉ា។",
-  },
-  "yt-11c-whiteboard": {
-    mode: "hybrid",
-    noteEn: "Blender MCP Grease Pencil sketch stage + crisp SVG/Khmer overlays.",
-    noteKm: "ប្រើ Blender Grease Pencil 3D/2.5D + គំនូរ Whiteboard SVG ច្បាស់។",
-  },
-  "yt-11d-dark-editorial": {
-    mode: "hybrid",
-    noteEn: "Blender MCP 3D editorial B-roll/charts + sharp HyperFrames data cards.",
-    noteKm: "ប្រើ Blender 3D B-Roll/ក្រាហ្វ + កាតទិន្នន័យ HyperFrames ច្បាស់ពីលើ។",
-  },
-  "yt-11e-lofi-night": {
-    mode: "primary",
-    noteEn: "Blender MCP cozy 3D night room, rain mist & warm desk lamp glow.",
-    noteKm: "ប្រើ Blender MCP បង្កើតបន្ទប់យប់ 3D កក់ក្ដៅ និងពន្លឺភ្លើងតុ។",
-  },
-  "yt-11f-neotech-ai": {
-    mode: "hybrid",
-    noteEn: "Blender MCP 3D hardware/server stage + pixel-sharp code & UI diagrams.",
-    noteKm: "ប្រើ Blender 3D Server/Hardware + ដ្យាក្រាមកូដ និង UI ច្បាស់ពីលើ។",
-  },
-  "yt-11g-3d-diorama": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D isometric miniature rooms, props & smooth camera orbits.",
-    noteKm: "ប្រើ Blender MCP បង្កើតឆាក 3D Isometric តូចៗ និងកាមេរ៉ាបង្វិលរលូន។",
-  },
-  "yt-11h-noir-mystery": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D noir evidence desk, spotlight exhibits & volumetric fog.",
-    noteKm: "ប្រើ Blender MCP បង្កើតតុភស្តុតាង Noir 3D ពន្លឺ Spotlight និងអ័ព្ទ។",
-  },
-  "yt-11i-2d-sitcom": {
-    mode: "primary",
-    noteEn: "Blender MCP Grease Pencil / 2.5D multi-scene sitcom episodes.",
-    noteKm: "ប្រើ Blender MCP (Grease Pencil / 2.5D) សម្រាប់រឿងកំប្លែងភាគវែង។",
-  },
-  "yt-11j-history-doc": {
-    mode: "hybrid",
-    noteEn: "Blender MCP 3D relief map & museum B-roll + animated map/caption overlays.",
-    noteKm: "ប្រើ Blender 3D ផែនទី/សារមន្ទីរ B-Roll + ផ្លូវផែនទីមានចលនាពីលើ។",
-  },
-  "yt-11k-dark-fantasy": {
-    mode: "primary",
-    noteEn: "Blender MCP dark cel-toon 3D lore scenes & dramatic rim lighting.",
-    noteKm: "ប្រើ Blender MCP (Dark Toon 3D & ពន្លឺ Rim Lighting)។",
-  },
-  "yt-11l-whatif-sim": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D physics, scale & planetary simulations in EEVEE Next.",
-    noteKm: "ប្រើ Blender MCP បង្កើត Simulation 3D រូបវន្ត និងផែនដី។",
-  },
-  "yt-11m-full-book": {
-    mode: "primary",
-    noteEn: "Blender MCP calm looping 3D study desk / wooden veranda backdrop.",
-    noteKm: "ប្រើ Blender MCP បង្កើតផ្ទៃខាងក្រោយ 3D តុសៀវភៅស្ងប់ស្ងាត់។",
-  },
-  "yt-11n-book-summary": {
-    mode: "primary",
-    noteEn: "Blender MCP 3D documentary stage & chapter visuals + Khmer cards.",
-    noteKm: "ប្រើ Blender MCP បង្កើតឆាក 3D សង្ខេបសៀវភៅ + កាតជំពូកខ្មែរ។",
-  },
-  stickman: {
-    mode: "primary",
-    noteEn: "Blender MCP Grease Pencil 2D/2.5D stickman rig (fallback: 2D engine).",
-    noteKm: "ប្រើ Blender MCP (Grease Pencil Stickman 2D/2.5D)។",
-  },
   "pixar-3d": {
     mode: "primary",
-    noteEn: "Blender MCP 3D Pixar characters (Rigify), PBR stage & product shots.",
-    noteKm: "ប្រើ Blender MCP 3D Pixar (Rigify) និងឆាក PBR ពេញលេញ។",
-  },
-  "coding-tutorial": {
-    mode: "hybrid",
-    noteEn: "Blender MCP 3D hook/hardware metaphor + sharp terminal & code overlays.",
-    noteKm: "ប្រើ Blender 3D សម្រាប់ឈុតបើក/រូបភាពបច្ចេកទេស + កូដ Terminal ច្បាស់។",
-  },
-  camera: {
-    mode: "none",
-    noteEn: "Uses FFmpeg on your recorded camera footage (skips Blender).",
-    noteKm: "មិនប្រើ Blender ទេ — កាត់តវីដេអូថតផ្ទាល់ដោយ FFmpeg។",
-  },
-  "gemini-omni": {
-    mode: "none",
-    noteEn: "Uses cloud AI video models (Gemini Omni / Veo — skips Blender).",
-    noteKm: "មិនប្រើ Blender ទេ — ប្រើ Cloud AI Video (Gemini Omni / Veo)។",
-  },
-  "voice-only": {
-    mode: "none",
-    noteEn: "Audio + SRT captions only (no video rendering or Blender).",
-    noteKm: "មិនប្រើ Blender ទេ — បង្កើតតែសំឡេងខ្មែរ និងឯកសារ SRT។",
-  },
-  "raw-footage-edit": {
-    mode: "none",
-    noteEn: "Uses Transcript EDL + FFmpeg auto-reframe (skips Blender).",
-    noteKm: "មិនប្រើ Blender ទេ — កាត់ត និងប្ដូរទំហំវីដេអូដើមដោយ FFmpeg។",
+    noteEn:
+      "Opt-in Blender 3D (only when explicitly requested); otherwise uses Cloud AI + Three.js / Remotion.",
+    noteKm:
+      "ជម្រើសបន្ថែម Blender 3D (ប្រើតែពេលអ្នកស្នើសុំប៉ុណ្ណោះ) ឬប្រើ Cloud AI + Three.js / Remotion។",
   },
 };
 
@@ -549,7 +399,7 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     accentColor: "#0F766E",
     name: "Khmer 2.5D Tales",
     khmerLabel: "ភូមិសប្បាយ 2.5D (រឿងខ្លីខ្មែរ)",
-    engine: "Blender MCP / 3D Kit ($0)",
+    engine: "Cloud AI (Google / Claude) + Remotion ($0)",
     summary:
       "Original 2D Khmer characters (Po Sok & A Mao) inside 3D Cambodian village & night-market worlds with twilight/golden-hour lighting, 3-panel style preview, and 4×4 QA.",
     khmerSummary:
@@ -576,7 +426,7 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     accentColor: "#F59E0B",
     name: "3D Animated Shorts Kit (2D-in-3D)",
     khmerLabel: "គំនូរជីវចល 3D Shorts Kit (2D ក្នុងពិភព 3D)",
-    engine: "Three.js + Remotion / Blender ($0)",
+    engine: "Cloud AI (Google / Claude) + Three.js / Remotion ($0)",
     summary:
       "Outlined 2D cartoon characters inside a low-poly 3D twilight-to-dawn world with chunky 3D props, comic popups (Zzz/clock), 3-panel preview + script table, free TTS, and 4×4 QA.",
     khmerSummary:
@@ -603,7 +453,7 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     accentColor: "#16A34A",
     name: "Game & eFootball Tactics Explainer",
     khmerLabel: "ពន្យល់យុទ្ធសាស្ត្រ & Gameplay ហ្គេម (eFootball)",
-    engine: "Blender 3D Pitch + Tactical UI ($0)",
+    engine: "Cloud AI (Google / Claude) + 3D WebGL / Tactical UI ($0)",
     summary:
       "Zone-by-zone 3D stadium pitch & animated tactical board breaking down eFootball playstyle combos, formations, and gameplay decisions (extensible to MLBB, FC Mobile, PUBG, Valorant).",
     khmerSummary:
@@ -780,7 +630,7 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     accentColor: "#F97316",
     name: "3D Isometric Story",
     khmerLabel: "បន្ទប់ 3D ខ្នាតតូច (Isometric Diorama)",
-    engine: "3D Image / Blender",
+    engine: "Cloud AI (Google / Claude) + 3D Diorama",
     summary: "Stylized miniature 3D rooms and desks with soft studio bounce light and warm pastels.",
     khmerSummary:
       "បន្ទប់ 3D ខ្នាតតូចស្អាតៗ ដូចរបស់លេង Clay/Pixar ពន្លឺភ្លឺស្រស់ថ្លា ស័ក្តិសមសម្រាប់និទានរឿងការងារ Startup និងដំបូន្មានជីវិតប្រចាំថ្ងៃ។",

@@ -40,7 +40,10 @@ import {
 import {
   cancelVideoJob,
   getVideoJob,
+  getVideoSkillCatalog,
   startVideoJob,
+  type SkillVideoStyleItem,
+  type SkillVoiceStyleItem,
 } from "./api";
 import {
   getGeminiAuthStatus,
@@ -68,10 +71,97 @@ type CategoryFilter = "all" | "blender" | VideoStyleCategory;
 const CATEGORY_TABS: { id: CategoryFilter; labelKm: string; labelEn: string }[] = [
   { id: "all", labelKm: "ទាំងអស់", labelEn: "All" },
   { id: "blender", labelKm: "ប្រើ Blender", labelEn: "Uses Blender" },
-  { id: "reels", labelKm: "Reels (R1–R11)", labelEn: "Reels (R1–R11)" },
-  { id: "youtube", labelKm: "YouTube វែង (Y1–Y14)", labelEn: "YouTube Long (Y1–Y14)" },
-  { id: "classic", labelKm: "Tools & Classic (T1–T7)", labelEn: "Tools & Classic (T1–T7)" },
+  { id: "reels", labelKm: "Reels", labelEn: "Reels" },
+  { id: "youtube", labelKm: "YouTube វែង", labelEn: "YouTube Long" },
+  { id: "news", labelKm: "ព័ត៌មាន (News)", labelEn: "News" },
+  { id: "classic", labelKm: "Tools & Classic", labelEn: "Tools & Classic" },
 ];
+
+const FALLBACK_VIDEO_STYLE_BY_CODE = new Map<string, VideoStyleOption>(
+  VIDEO_STYLES.map((s) => [s.code.toUpperCase(), s]),
+);
+const FALLBACK_VIDEO_STYLE_BY_ID = new Map<string, VideoStyleOption>(
+  VIDEO_STYLES.map((s) => [s.id, s]),
+);
+
+function categoryAccentColor(category: VideoStyleCategory): string {
+  switch (category) {
+    case "reels":
+      return "#F59E0B";
+    case "youtube":
+      return "#4F46E5";
+    case "news":
+      return "#DC2626";
+    default:
+      return "#0EA5E9";
+  }
+}
+
+function hydrateSkillVideoStyle(item: SkillVideoStyleItem, index: number): VideoStyleOption {
+  const codeUpper = item.code.toUpperCase();
+  const base =
+    FALLBACK_VIDEO_STYLE_BY_CODE.get(codeUpper) ??
+    FALLBACK_VIDEO_STYLE_BY_ID.get(item.id);
+  if (base) {
+    return {
+      ...base,
+      id: item.id || base.id,
+      code: item.code || base.code,
+      name: item.name || base.name,
+      category: item.category || base.category,
+      defaultFormat: item.defaultFormat || base.defaultFormat,
+      defaultDuration: item.defaultDuration || base.defaultDuration,
+    };
+  }
+  const accentColor = categoryAccentColor(item.category);
+  const engine = item.engine || "Skill Local Pipeline ($0)";
+  return {
+    id: item.id,
+    number: index + 1,
+    code: item.code,
+    category: item.category,
+    defaultFormat: item.defaultFormat,
+    defaultDuration: item.defaultDuration,
+    accentColor,
+    name: item.name,
+    khmerLabel: item.name,
+    engine,
+    summary: item.summary || item.name,
+    khmerSummary: item.summary || item.name,
+    bestFor: item.name,
+    khmerBestFor: item.name,
+    visualPreviewHint: `${item.defaultFormat} · ${engine}`,
+    speedHint: "Skill ($0)",
+    exampleTopics: [item.name],
+    exampleProjectSlugs: [],
+  };
+}
+
+function voiceStyleMatchesCode(voiceStyle: SkillVoiceStyleItem, styleCode: string): boolean {
+  const target = styleCode.toUpperCase().trim();
+  if (!target || !voiceStyle.appliesTo || voiceStyle.appliesTo.length === 0) {
+    return false;
+  }
+  for (const rawRule of voiceStyle.appliesTo) {
+    const rule = rawRule.toUpperCase().replace("–", "-").trim();
+    if (rule === target) {
+      return true;
+    }
+    const rangeMatch = rule.match(/^([A-Z]+)(\d+)-([A-Z]*)(\d+)$/);
+    const targetMatch = target.match(/^([A-Z]+)(\d+)$/);
+    if (rangeMatch && targetMatch) {
+      const [, startPrefix, startNumStr, endPrefix, endNumStr] = rangeMatch;
+      const [, tPrefix, tNumStr] = targetMatch;
+      if (tPrefix === startPrefix && (!endPrefix || endPrefix === startPrefix)) {
+        const tNum = Number(tNumStr);
+        if (tNum >= Number(startNumStr) && tNum <= Number(endNumStr)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 function getBlenderBadgeClass(mode: BlenderUsageMode): string {
   if (mode === "primary") {
@@ -148,7 +238,21 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   });
   const [showRawLog, setShowRawLog] = useState(false);
   const initialStyleParam = searchParams.get("style") || "";
-  const matchedStyle = VIDEO_STYLES.find(
+  const [skillVideoStyles, setSkillVideoStyles] = useState<VideoStyleOption[] | null>(null);
+  const [skillVoiceStyles, setSkillVoiceStyles] = useState<SkillVoiceStyleItem[]>([]);
+  const [loadingSkillCatalog, setLoadingSkillCatalog] = useState(false);
+  const [skillCatalogSynced, setSkillCatalogSynced] = useState(false);
+  const [selectedVoiceStyleId, setSelectedVoiceStyleId] = useState<string>("");
+  const [voiceStyleManualPick, setVoiceStyleManualPick] = useState(false);
+
+  const activeVideoStyles = useMemo<VideoStyleOption[]>(() => {
+    if (skillVideoStyles !== null) {
+      return skillVideoStyles;
+    }
+    return VIDEO_STYLES;
+  }, [skillVideoStyles]);
+
+  const matchedStyle = activeVideoStyles.find(
     (s) =>
       s.id === initialStyleParam ||
       s.code.toLowerCase() === initialStyleParam.toLowerCase(),
@@ -177,6 +281,51 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const [model, setModel] = useState(
     config?.defaultModel ?? config?.models[0]?.id ?? "gemini-desktop-tts",
   );
+
+  const loadSkillCatalog = async () => {
+    setLoadingSkillCatalog(true);
+    try {
+      const res = await getVideoSkillCatalog();
+      if (res && res.ok) {
+        const hydrated = (res.videoStyles ?? []).map((item, idx) =>
+          hydrateSkillVideoStyle(item, idx),
+        );
+        setSkillVideoStyles(hydrated);
+        setSkillVoiceStyles(res.voiceStyles ?? []);
+        setSkillCatalogSynced(true);
+        if (hydrated.length > 0) {
+          setSelectedStyleId((prev) => {
+            if (hydrated.some((s) => s.id === prev)) {
+              return prev;
+            }
+            const paramMatch = initialStyleParam
+              ? hydrated.find(
+                  (s) =>
+                    s.id === initialStyleParam ||
+                    s.code.toLowerCase() === initialStyleParam.toLowerCase(),
+                )
+              : undefined;
+            return paramMatch ? paramMatch.id : hydrated[0].id;
+          });
+        }
+        setSelectedVoiceStyleId((prev) => {
+          const list = res.voiceStyles ?? [];
+          if (prev && list.some((v) => v.id === prev)) {
+            return prev;
+          }
+          return list[0]?.id ?? "";
+        });
+      }
+    } catch {
+      // Keep existing/fallback styles if catalog endpoint is unavailable
+    } finally {
+      setLoadingSkillCatalog(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSkillCatalog();
+  }, []);
   const [job, setJob] = useState<VideoJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -265,7 +414,41 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   }, []);
 
   const selectedStyle =
-    VIDEO_STYLES.find((s) => s.id === selectedStyleId) ?? VIDEO_STYLES[0];
+    activeVideoStyles.find((s) => s.id === selectedStyleId) ??
+    activeVideoStyles[0] ??
+    VIDEO_STYLES[0];
+
+  useEffect(() => {
+    if (voiceStyleManualPick || skillVoiceStyles.length === 0) {
+      return;
+    }
+    const matchedVoiceStyle = skillVoiceStyles.find((vs) =>
+      voiceStyleMatchesCode(vs, selectedStyle.code),
+    );
+    if (matchedVoiceStyle) {
+      setSelectedVoiceStyleId(matchedVoiceStyle.id);
+    } else if (!selectedVoiceStyleId) {
+      setSelectedVoiceStyleId(skillVoiceStyles[0].id);
+    }
+  }, [selectedStyle.code, skillVoiceStyles, voiceStyleManualPick, selectedVoiceStyleId]);
+
+  const selectedVoiceStyle = useMemo<SkillVoiceStyleItem | null>(() => {
+    if (skillVoiceStyles.length === 0) {
+      return null;
+    }
+    return (
+      skillVoiceStyles.find((v) => v.id === selectedVoiceStyleId) ??
+      skillVoiceStyles[0]
+    );
+  }, [skillVoiceStyles, selectedVoiceStyleId]);
+
+  const voiceStyleOptions = useMemo<SelectOption[]>(() => {
+    return skillVoiceStyles.map((vs) => ({
+      value: vs.id,
+      label: vs.name,
+      description: vs.prompt.slice(0, 120),
+    }));
+  }, [skillVoiceStyles]);
 
   const videoCapableLocalAgents = useMemo(
     () => (scannedLocalAgents ?? []).filter((a) => a.supportsVideo !== false && a.category !== "local_llm"),
@@ -279,32 +462,33 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
-      all: VIDEO_STYLES.length,
+      all: activeVideoStyles.length,
       blender: 0,
       reels: 0,
       youtube: 0,
+      news: 0,
       classic: 0,
     };
-    for (const s of VIDEO_STYLES) {
-      counts[s.category] += 1;
+    for (const s of activeVideoStyles) {
+      counts[s.category] = (counts[s.category] ?? 0) + 1;
       if (styleUsesBlender(s.id)) {
         counts.blender += 1;
       }
     }
     return counts;
-  }, []);
+  }, [activeVideoStyles]);
 
   const examplesByStyleId = useMemo(() => {
     const map = new Map<string, StudioProject[]>();
-    for (const s of VIDEO_STYLES) {
+    for (const s of activeVideoStyles) {
       map.set(s.id, resolveExampleProjects(s, projects));
     }
     return map;
-  }, [projects]);
+  }, [activeVideoStyles, projects]);
 
   const filteredStyles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return VIDEO_STYLES.filter((s) => {
+    return activeVideoStyles.filter((s) => {
       const blenderInfo = getVideoStyleBlenderInfo(s.id);
       if (categoryFilter === "blender") {
         if (blenderInfo.mode === "none") {
@@ -320,7 +504,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       const haystack = `${s.code} ${s.name} ${s.khmerLabel} ${s.khmerSummary} ${s.khmerBestFor} ${s.engine} ${blenderKeyword}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [categoryFilter, searchQuery]);
+  }, [activeVideoStyles, categoryFilter, searchQuery]);
 
   const exampleProjects = useMemo<StudioProject[]>(() => {
     return examplesByStyleId.get(selectedStyle.id) ?? [];
@@ -354,6 +538,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     setSelectedStyleId(style.id);
     setFormat(style.defaultFormat);
     setDuration(style.defaultDuration);
+    setVoiceStyleManualPick(false);
     const list = examplesByStyleId.get(style.id) ?? [];
     setActiveExampleSlug(list[0]?.slug ?? "");
   };
@@ -406,7 +591,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     setProjectName(proj.slug);
     setTopic(proj.name || proj.slug);
     if (proj.styleId) {
-      const found = VIDEO_STYLES.find((s) => s.id === proj.styleId);
+      const found = activeVideoStyles.find((s) => s.id === proj.styleId);
       if (found) {
         setSelectedStyleId(found.id);
         setFormat(found.defaultFormat);
@@ -426,7 +611,7 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
     setError(null);
     try {
       const created = await startVideoJob({
-        voiceStyle: config?.stylePresets[0]?.prompt ?? "",
+        voiceStyle: selectedVoiceStyle?.prompt ?? config?.stylePresets[0]?.prompt ?? "",
         topic: topic.trim(),
         script: script.trim(),
         sourceBaseName: "",
@@ -524,34 +709,51 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
           </h2>
           <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
             {lang === "km"
-              ? `ជ្រើសរើស Style (${VIDEO_STYLES.length}) មើលវីដេអូគំរូ និងបង្កើតវីដេអូជា ៤ ជំហានងាយៗ។`
-              : `Choose from ${VIDEO_STYLES.length} styles, preview examples, and render your Reel in 4 easy steps.`}
+              ? `ជ្រើសរើស Style (${activeVideoStyles.length}) និង Voice Style (${skillVoiceStyles.length}) ផ្ទាល់ពី Skill — កែ ឬលុបក្នុង Skill នឹងប្ដូរភ្លាមៗ។`
+              : `Live from Skill: ${activeVideoStyles.length} video styles & ${skillVoiceStyles.length} voice styles (add or delete in Skill to sync).`}
           </p>
         </div>
 
-        <div className="inline-flex rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setGuidedMode(true)}
-            className={`h-7 px-2.5 rounded-[2px] text-xs font-medium transition-colors khmer-safe ${
-              guidedMode
-                ? "bg-[var(--studio-primary)] text-white"
-                : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
-            }`}
+            onClick={() => void loadSkillCatalog()}
+            disabled={loadingSkillCatalog}
+            title={lang === "km" ? "ទាញ Style និង Voice Style ថ្មីៗពី Skill" : "Reload video & voice styles live from skills/khmer-video"}
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-[3px] border border-[var(--studio-border-strong)] bg-white hover:bg-[var(--studio-surface-subtle)] text-xs font-medium text-[var(--studio-ink)] disabled:opacity-50"
           >
-            {lang === "km" ? "៤ ជំហានងាយស្រួល" : "Guided Steps"}
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingSkillCatalog ? "animate-spin" : ""}`} />
+            <span className="khmer-safe">
+              {skillCatalogSynced
+                ? (lang === "km" ? "Sync ពី Skill" : "Reload Skill")
+                : (lang === "km" ? "ទាញពី Skill" : "Load Skill")}
+            </span>
           </button>
-          <button
-            type="button"
-            onClick={() => setGuidedMode(false)}
-            className={`h-7 px-2.5 rounded-[2px] text-xs font-medium transition-colors khmer-safe ${
-              !guidedMode
-                ? "bg-[var(--studio-primary)] text-white"
-                : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
-            }`}
-          >
-            {lang === "km" ? "មើលទាំងអស់" : "All Controls"}
-          </button>
+
+          <div className="inline-flex rounded-[3px] border border-[var(--studio-border-strong)] bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setGuidedMode(true)}
+              className={`h-7 px-2.5 rounded-[2px] text-xs font-medium transition-colors khmer-safe ${
+                guidedMode
+                  ? "bg-[var(--studio-primary)] text-white"
+                  : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+              }`}
+            >
+              {lang === "km" ? "៤ ជំហានងាយស្រួល" : "Guided Steps"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuidedMode(false)}
+              className={`h-7 px-2.5 rounded-[2px] text-xs font-medium transition-colors khmer-safe ${
+                !guidedMode
+                  ? "bg-[var(--studio-primary)] text-white"
+                  : "text-[var(--studio-secondary)] hover:text-[var(--studio-ink)]"
+              }`}
+            >
+              {lang === "km" ? "មើលទាំងអស់" : "All Controls"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1014,6 +1216,20 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
             searchPlaceholder="Search models..."
             className="sm:col-span-2"
           />
+
+          {voiceStyleOptions.length > 0 && (
+            <SearchableSelect
+              label={lang === "km" ? "Voice Style (ផ្ទាល់ពី Skill)" : "Voice Style (Live from Skill)"}
+              options={voiceStyleOptions}
+              value={selectedVoiceStyle?.id ?? ""}
+              onChange={(val) => {
+                setSelectedVoiceStyleId(val);
+                setVoiceStyleManualPick(true);
+              }}
+              searchPlaceholder="Search voice styles from skill..."
+              className="sm:col-span-2 lg:col-span-4"
+            />
+          )}
         </div>
 
         <label className="block">
