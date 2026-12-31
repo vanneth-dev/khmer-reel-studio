@@ -270,17 +270,198 @@ func (h *Handler) handleListNewsPostLogs(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+type remoteDeleteResult struct {
+	DestinationID   string `json:"destinationId"`
+	DestinationName string `json:"destinationName"`
+	Platform        string `json:"platform"`
+	RemoteID        string `json:"remoteId"`
+	Status          string `json:"status"` // deleted | skipped | failed
+	Error           string `json:"error,omitempty"`
+}
+
+func (h *Handler) deleteFacebookNewsPost(ctx context.Context, creds map[string]string, remoteID string) error {
+	token := firstNonEmpty(creds["accessToken"], creds["pageAccessToken"])
+	if token == "" {
+		return fmt.Errorf("missing Facebook accessToken")
+	}
+	base := strings.TrimRight(firstNonEmpty(h.cfg.Facebook.GraphBaseURL, "https://graph.facebook.com"), "/")
+	apiVer := firstNonEmpty(h.cfg.Facebook.GraphAPIVersion, "v21.0")
+	endpoint := fmt.Sprintf("%s/%s/%s?access_token=%s", base, strings.Trim(apiVer, "/"), url.PathEscape(strings.TrimSpace(remoteID)), url.QueryEscape(token))
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	client := h.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode >= 300 {
+		lower := strings.ToLower(string(raw))
+		if strings.Contains(lower, "does not exist") || strings.Contains(lower, "cannot be loaded") {
+			return nil
+		}
+		return fmt.Errorf("Facebook delete HTTP %d: %s", resp.StatusCode, truncateErr(raw))
+	}
+	return nil
+}
+
+func (h *Handler) deleteTelegramNewsMessage(ctx context.Context, d db.SocialDestination, creds map[string]string, remoteID string) error {
+	botToken := strings.TrimSpace(creds["botToken"])
+	chatID := firstNonEmpty(creds["chatId"], d.AccountIdentifier)
+	if botToken == "" || chatID == "" {
+		return fmt.Errorf("missing Telegram botToken or chatId")
+	}
+	base, err := h.telegramBase()
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]any{
+		"chat_id":    chatID,
+		"message_id": strings.TrimSpace(remoteID),
+	})
+	endpoint := fmt.Sprintf("%s/bot%s/deleteMessage", base, botToken)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := telegramIPv4Client()
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("%s", redactBotToken(err.Error(), botToken))
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	var tgRes struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+	}
+	if json.Unmarshal(raw, &tgRes) == nil && tgRes.OK {
+		return nil
+	}
+	desc := strings.ToLower(firstNonEmpty(tgRes.Description, string(raw)))
+	if strings.Contains(desc, "message to delete not found") || strings.Contains(desc, "message_id_invalid") {
+		return nil
+	}
+	return fmt.Errorf("Telegram deleteMessage failed: %s", redactBotToken(firstNonEmpty(tgRes.Description, truncateErr(raw)), botToken))
+}
+
 func (h *Handler) handleDeleteNewsPostLog(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		httpjson.Error(w, http.StatusBadRequest, "News log ID is required.")
 		return
 	}
+
+	deleteRemote := !strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("deleteRemote")), "false")
+	remoteResults := make([]remoteDeleteResult, 0)
+	deletedRemoteCount := 0
+	failedRemoteCount := 0
+
+	if deleteRemote && h.socialDB != nil && h.cipher != nil {
+		if entry, err := h.socialDB.GetNewsPostLog(id); err == nil && entry != nil && len(entry.PostedTargets) > 0 {
+			destList, _ := h.socialDB.ListDestinations()
+			destByID := make(map[string]db.SocialDestination, len(destList))
+			for _, d := range destList {
+				destByID[d.ID] = d
+			}
+
+			for _, pt := range entry.PostedTargets {
+				if pt.Status != "published" || strings.TrimSpace(pt.RemoteID) == "" {
+					continue
+				}
+				dest, ok := destByID[pt.DestinationID]
+				if !ok {
+					failedRemoteCount++
+					remoteResults = append(remoteResults, remoteDeleteResult{
+						DestinationID:   pt.DestinationID,
+						DestinationName: pt.DestinationName,
+						Platform:        pt.Platform,
+						RemoteID:        pt.RemoteID,
+						Status:          "failed",
+						Error:           "Destination no longer connected",
+					})
+					continue
+				}
+				creds, decErr := h.cipher.DecryptMap(dest.EncryptedCreds)
+				if decErr != nil {
+					failedRemoteCount++
+					remoteResults = append(remoteResults, remoteDeleteResult{
+						DestinationID:   pt.DestinationID,
+						DestinationName: pt.DestinationName,
+						Platform:        pt.Platform,
+						RemoteID:        pt.RemoteID,
+						Status:          "failed",
+						Error:           "Could not decrypt channel credentials",
+					})
+					continue
+				}
+
+				var delErr error
+				switch strings.ToLower(strings.TrimSpace(dest.Platform)) {
+				case "facebook":
+					delErr = h.deleteFacebookNewsPost(r.Context(), creds, pt.RemoteID)
+				case "telegram":
+					delErr = h.deleteTelegramNewsMessage(r.Context(), dest, creds, pt.RemoteID)
+					if delErr == nil && strings.TrimSpace(pt.VoiceRemoteID) != "" {
+						_ = h.deleteTelegramNewsMessage(r.Context(), dest, creds, pt.VoiceRemoteID)
+					}
+				default:
+					delErr = h.DeleteDestinationPost(r.Context(), dest, pt.RemoteID)
+				}
+
+				if delErr != nil {
+					failedRemoteCount++
+					remoteResults = append(remoteResults, remoteDeleteResult{
+						DestinationID:   pt.DestinationID,
+						DestinationName: pt.DestinationName,
+						Platform:        pt.Platform,
+						RemoteID:        pt.RemoteID,
+						Status:          "failed",
+						Error:           delErr.Error(),
+					})
+				} else {
+					deletedRemoteCount++
+					remoteResults = append(remoteResults, remoteDeleteResult{
+						DestinationID:   pt.DestinationID,
+						DestinationName: pt.DestinationName,
+						Platform:        pt.Platform,
+						RemoteID:        pt.RemoteID,
+						Status:          "deleted",
+					})
+				}
+			}
+		}
+	}
+
 	if err := h.socialDB.DeleteNewsPostLog(id); err != nil {
 		httpjson.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httpjson.Write(w, http.StatusOK, map[string]any{"ok": true})
+	if deletedRemoteCount > 0 || failedRemoteCount > 0 {
+		_ = h.socialDB.InsertLog(db.PublishLogEntry{
+			Platform: "multi",
+			Action:   "news_post_delete",
+			Status:   "ok",
+			Title:    id,
+			Detail:   fmt.Sprintf("Deleted news post log (remote deleted: %d, failed: %d)", deletedRemoteCount, failedRemoteCount),
+		})
+	}
+	httpjson.Write(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"deletedRemoteCount": deletedRemoteCount,
+		"failedRemoteCount":  failedRemoteCount,
+		"remoteResults":      remoteResults,
+	})
 }
 
 func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Request) {
@@ -344,6 +525,7 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 		Platform        string `json:"platform"`
 		Status          string `json:"status"` // published | skipped | failed
 		RemoteID        string `json:"remoteId,omitempty"`
+		VoiceRemoteID   string `json:"voiceRemoteId,omitempty"`
 		RemoteURL       string `json:"remoteUrl,omitempty"`
 		Message         string `json:"message,omitempty"`
 	}
@@ -414,11 +596,13 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 			} else {
 				publishedCount++
 				voiceNote := ""
+				voiceRemoteID := ""
 				if req.IncludeVoice && voiceAudioPath != "" {
-					if aErr := h.publishTelegramAudioMessage(r.Context(), d, creds, voiceAudioPath, postTitle); aErr != nil {
+					if vMsgID, aErr := h.publishTelegramAudioMessage(r.Context(), d, creds, voiceAudioPath, postTitle); aErr != nil {
 						log.Printf("[Telegram Voice News] sendAudio failed: %v", aErr)
 					} else {
 						voiceNote = "Text + Khmer Voice Audio sent"
+						voiceRemoteID = vMsgID
 					}
 				}
 				results = append(results, publishResultItem{
@@ -427,6 +611,7 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 					Platform:        d.Platform,
 					Status:          "published",
 					RemoteID:        res.RemoteID,
+					VoiceRemoteID:   voiceRemoteID,
 					RemoteURL:       res.RemoteURL,
 					Message:         voiceNote,
 				})
@@ -468,6 +653,7 @@ func (h *Handler) handlePublishDevNewsTextPost(w http.ResponseWriter, r *http.Re
 			Platform:        rItem.Platform,
 			Status:          rItem.Status,
 			RemoteID:        rItem.RemoteID,
+			VoiceRemoteID:   rItem.VoiceRemoteID,
 			RemoteURL:       rItem.RemoteURL,
 			Message:         rItem.Message,
 			PostedAt:        postedAt,
@@ -967,9 +1153,12 @@ Use this exact @devnewskh layout (under 3,500 characters):
 		case "telegram":
 			if res, pErr := h.publishTelegramTextMessage(ctx, d, creds, postText, srcURL); pErr == nil {
 				published++
+				voiceRemoteID := ""
 				if autoVoicePath != "" {
-					if aErr := h.publishTelegramAudioMessage(ctx, d, creds, autoVoicePath, firstLine); aErr != nil {
+					if vMsgID, aErr := h.publishTelegramAudioMessage(ctx, d, creds, autoVoicePath, firstLine); aErr != nil {
 						log.Printf("[Auto-News Worker] Telegram sendAudio failed: %v", aErr)
+					} else {
+						voiceRemoteID = vMsgID
 					}
 				}
 				postedTargets = append(postedTargets, db.NewsPostedTarget{
@@ -978,6 +1167,7 @@ Use this exact @devnewskh layout (under 3,500 characters):
 					Platform:        d.Platform,
 					Status:          "published",
 					RemoteID:        res.RemoteID,
+					VoiceRemoteID:   voiceRemoteID,
 					RemoteURL:       res.RemoteURL,
 					PostedAt:        postedAt,
 				})

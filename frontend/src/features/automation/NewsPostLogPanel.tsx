@@ -15,6 +15,7 @@ import {
 import { useI18n } from "../../shared/i18n/I18nContext";
 import { PlatformIcon } from "../../shared/components/PlatformIcon";
 import { extractErrorMessage } from "../../shared/types/studio";
+import { confirmDangerAction, studioSwal } from "../../shared/utils/swal";
 import {
   deleteNewsPostLog,
   publishDevNewsPost,
@@ -149,11 +150,86 @@ export const NewsPostLogPanel: React.FC<NewsPostLogPanelProps> = ({
     }
   };
 
-  const handleDelete = async (id: string) => {
-    setDeletingLogId(id);
+  const handleDelete = async (log: NewsPostLog) => {
+    const published = log.postedTargets.filter(
+      (pt) => pt.status === "published" && Boolean(pt.remoteId),
+    );
+    const isKm = lang === "km";
+    let deleteRemote = false;
+
+    if (published.length > 0) {
+      const platformNames = published
+        .map((pt) => `${pt.destinationName} (${pt.platform})`)
+        .join(", ");
+      const result = await studioSwal.fire({
+        icon: "warning",
+        title: isKm
+          ? "លុបព័ត៌មាននេះចេញពីបណ្តាញដែរឬទេ?"
+          : "Delete from platforms too?",
+        text: isKm
+          ? `ព័ត៌មាននេះបានបង្ហោះទៅ៖ ${platformNames}។ ជ្រើសរើសលុបទាំងលើបណ្តាញ និង Log ឬលុបតែ Log ក្នុងកម្មវិធី។`
+          : `This post is live on: ${platformNames}. Choose to remove it from all platforms + log, or delete the local log only.`,
+        showCancelButton: true,
+        showDenyButton: true,
+        confirmButtonText: isKm
+          ? `លុបទាំងអស់ (${published.length} បណ្តាញ + Log)`
+          : `Delete Everywhere (${published.length} + Log)`,
+        denyButtonText: isKm ? "លុបតែ Log" : "Log Only",
+        cancelButtonText: isKm ? "បោះបង់" : "Cancel",
+        reverseButtons: true,
+        customClass: {
+          popup: "studio-swal-popup khmer-safe",
+          title: "studio-swal-title khmer-safe",
+          htmlContainer: "studio-swal-html khmer-safe",
+          actions: "studio-swal-actions",
+          confirmButton: "studio-swal-btn studio-swal-btn-danger khmer-safe",
+          denyButton: "studio-swal-btn studio-swal-btn-cancel khmer-safe",
+          cancelButton: "studio-swal-btn studio-swal-btn-cancel khmer-safe",
+        },
+      });
+      if (result.isDismissed) {
+        return;
+      }
+      deleteRemote = result.isConfirmed;
+    } else {
+      const ok = await confirmDangerAction({
+        title: isKm ? "លុបកំណត់ត្រាព័ត៌មាននេះ?" : "Delete this news log?",
+        text: isKm
+          ? "កំណត់ត្រានេះនឹងត្រូវលុបចេញពីបញ្ជី News Post Log។"
+          : "This entry will be removed from News Post Log.",
+        confirmText: isKm ? "លុប" : "Delete",
+        cancelText: isKm ? "បោះបង់" : "Cancel",
+      });
+      if (!ok) {
+        return;
+      }
+    }
+
+    setDeletingLogId(log.id);
     try {
-      await deleteNewsPostLog(id);
+      const res = await deleteNewsPostLog(log.id, { deleteRemote });
       await onRefresh();
+      if (deleteRemote && res.deletedRemoteCount > 0 && res.failedRemoteCount === 0) {
+        onNotice(
+          isKm
+            ? `បានលុប Log និងលុបផុសចេញពី ${res.deletedRemoteCount} បណ្តាញរួចរាល់!`
+            : `Deleted log and removed post from ${res.deletedRemoteCount} platform(s)!`,
+        );
+      } else if (deleteRemote && res.failedRemoteCount > 0) {
+        const failedNames = res.remoteResults
+          .filter((r) => r.status === "failed")
+          .map((r) => `${r.destinationName}: ${r.error || "failed"}`)
+          .join(" | ");
+        onError(
+          isKm
+            ? `បានលុប Log (លុបបាន ${res.deletedRemoteCount} បណ្តាញ, បរាជ័យ ${res.failedRemoteCount}): ${failedNames}`
+            : `Deleted log (removed from ${res.deletedRemoteCount}, failed ${res.failedRemoteCount}): ${failedNames}`,
+        );
+      } else {
+        onNotice(
+          isKm ? "បានលុបកំណត់ត្រាព័ត៌មានរួចរាល់!" : "Deleted news post log.",
+        );
+      }
     } catch (err) {
       onError(extractErrorMessage(err, "Failed to delete news log."));
     } finally {
@@ -270,11 +346,19 @@ export const NewsPostLogPanel: React.FC<NewsPostLogPanelProps> = ({
                     <button
                       type="button"
                       disabled={deletingLogId === log.id}
-                      onClick={() => void handleDelete(log.id)}
+                      onClick={() => void handleDelete(log)}
                       className="h-7 inline-flex items-center justify-center px-2 rounded-[3px] border border-[var(--studio-border)] bg-white hover:bg-[var(--studio-danger-bg)] text-[var(--studio-muted)] hover:text-[var(--studio-danger-ink)] disabled:opacity-50"
-                      title="Delete log"
+                      title={
+                        lang === "km"
+                          ? "លុប Log និងផុសលើបណ្តាញ"
+                          : "Delete log & platform posts"
+                      }
                     >
-                      <Trash2 className="h-3 w-3" />
+                      {deletingLogId === log.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3 w-3" />
+                      )}
                     </button>
                   </div>
                 </div>

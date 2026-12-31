@@ -612,8 +612,37 @@ export async function listNewsPostLogs(limit = 50): Promise<NewsPostLog[]> {
   return data.logs ?? [];
 }
 
-export async function deleteNewsPostLog(id: string): Promise<void> {
-  await publicApi.delete(`/news/logs/${encodeURIComponent(id)}`);
+export interface NewsRemoteDeleteResult {
+  destinationId: string;
+  destinationName: string;
+  platform: string;
+  remoteId: string;
+  status: "deleted" | "skipped" | "failed" | string;
+  error?: string;
+}
+
+export interface DeleteNewsPostLogResponse {
+  ok: boolean;
+  deletedRemoteCount: number;
+  failedRemoteCount: number;
+  remoteResults: NewsRemoteDeleteResult[];
+}
+
+export async function deleteNewsPostLog(
+  id: string,
+  options?: { deleteRemote?: boolean },
+): Promise<DeleteNewsPostLogResponse> {
+  const deleteRemote = options?.deleteRemote ?? true;
+  const { data } = await publicApi.delete<DeleteNewsPostLogResponse>(
+    `/news/logs/${encodeURIComponent(id)}`,
+    { params: { deleteRemote: deleteRemote ? "true" : "false" }, timeout: 60000 },
+  );
+  return {
+    ok: Boolean(data?.ok),
+    deletedRemoteCount: data?.deletedRemoteCount ?? 0,
+    failedRemoteCount: data?.failedRemoteCount ?? 0,
+    remoteResults: data?.remoteResults ?? [],
+  };
 }
 
 export interface NewsLinkPreview {

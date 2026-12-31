@@ -162,7 +162,7 @@ func decodeAndStitchGeminiWebChunks(ctx context.Context, chunks []geminiauth.Syn
 
 	const targetRate = 24000
 	bytesPerMs := (targetRate * 2) / 1000
-	pauseBytes := make([]byte, 180*bytesPerMs)
+	pauseBytes := make([]byte, 220*bytesPerMs)
 
 	var stitched bytes.Buffer
 	finalRate := targetRate
@@ -173,9 +173,6 @@ func decodeAndStitchGeminiWebChunks(ctx context.Context, chunks []geminiauth.Syn
 		}
 		if rate > 0 {
 			finalRate = rate
-		}
-		if len(chunks) > 1 {
-			pcm, _ = trimPCMLeadTrail(pcm, finalRate)
 		}
 		if len(pcm) == 0 {
 			continue

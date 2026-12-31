@@ -553,9 +553,9 @@ func resamplePCMTo24k(ctx context.Context, studioRoot string, pcm []byte, rate i
 
 // studioVoiceMasterFilter applies the Khmer Reel Studio skill mastering chain:
 // 80Hz high-pass, subtle warm close-mic EQ for phone speakers, light vocal compression,
-// -16 LUFS / -1.5 dBTP loudness normalization, and 48 kHz resampling (zero silenceremove).
+// -16 LUFS / -1.5 dBTP loudness normalization, 48 kHz resampling, and clean anti-click edge fades.
 func studioVoiceMasterFilter(speed float64) string {
-	filters := make([]string, 0, 8)
+	filters := make([]string, 0, 11)
 	if speed > 0 && speed != 1.0 {
 		filters = append(filters, fmt.Sprintf("atempo=%.2f", speed))
 	}
@@ -567,6 +567,8 @@ func studioVoiceMasterFilter(speed float64) string {
 		"acompressor=threshold=-20dB:ratio=2.2:attack=12:release=140:makeup=1.5",
 		"loudnorm=I=-16:TP=-1.5:LRA=9",
 		"aresample=48000",
+		"afade=t=in:st=0:d=0.015",
+		"areverse,afade=t=in:st=0:d=0.035,areverse",
 	)
 	return strings.Join(filters, ",")
 }

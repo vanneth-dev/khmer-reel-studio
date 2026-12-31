@@ -3,10 +3,12 @@ package hub
 import (
 	"encoding/json"
 	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/crypto"
 	"khmer-reel-studio/go/internal/db"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -93,5 +95,179 @@ func TestNewsPostLogLifecycleAndRepostMerge(t *testing.T) {
 	remaining, err := socialDB.ListNewsPostLogs(20)
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("expected 0 remaining logs after delete, got %d err=%v", len(remaining), err)
+	}
+}
+
+func TestDeleteNewsPostLog_DeletesRemoteFacebookAndTelegram(t *testing.T) {
+	dir := t.TempDir()
+	cipher := crypto.NewTokenCipher(dir)
+	socialDB := db.NewSocialDB(filepath.Join(dir, "studio.db"))
+	socialDB.InitHubSchema()
+	socialDB.InitNewsLogSchema()
+	defer socialDB.Close()
+
+	fbCreds, err := cipher.EncryptMap(map[string]string{
+		"pageId":      "999888",
+		"accessToken": "test-fb-token",
+	})
+	if err != nil {
+		t.Fatalf("encrypt fb creds: %v", err)
+	}
+	tgCreds, err := cipher.EncryptMap(map[string]string{
+		"botToken": "12345:TESTBOT",
+		"chatId":   "@devnewskh",
+	})
+	if err != nil {
+		t.Fatalf("encrypt tg creds: %v", err)
+	}
+	if err := socialDB.UpsertDestination(db.SocialDestination{
+		ID:                "dest-fb-del",
+		Platform:          "facebook",
+		Name:              "DevNewsKH Page",
+		AccountIdentifier: "999888",
+		EncryptedCreds:    fbCreds,
+		Enabled:           true,
+		Status:            "connected",
+	}); err != nil {
+		t.Fatalf("upsert fb dest: %v", err)
+	}
+	if err := socialDB.UpsertDestination(db.SocialDestination{
+		ID:                "dest-tg-del",
+		Platform:          "telegram",
+		Name:              "@devnewskh",
+		AccountIdentifier: "@devnewskh",
+		EncryptedCreds:    tgCreds,
+		Enabled:           true,
+		Status:            "connected",
+	}); err != nil {
+		t.Fatalf("upsert tg dest: %v", err)
+	}
+
+	var mu sync.Mutex
+	var fbDeletedPaths []string
+	var tgDeletedIDs []string
+
+	mockFB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			mu.Lock()
+			fbDeletedPaths = append(fbDeletedPaths, r.URL.Path)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":true}`))
+			return
+		}
+		http.Error(w, "unexpected", http.StatusMethodNotAllowed)
+	}))
+	defer mockFB.Close()
+
+	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ChatID    string `json:"chat_id"`
+			MessageID string `json:"message_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		tgDeletedIDs = append(tgDeletedIDs, body.MessageID)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer mockTG.Close()
+
+	cfg := config.AppConfig{
+		StudioRoot:      dir,
+		TelegramAPIBase: mockTG.URL,
+		Facebook: config.FacebookConfig{
+			GraphBaseURL:    mockFB.URL,
+			GraphAPIVersion: "v21.0",
+		},
+	}
+	h := NewHandler(cfg, socialDB, cipher, nil, nil, nil, nil, nil, nil)
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	saved, err := socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:    "Test Remote Delete",
+		PostText: "Body",
+		Source:   "Test",
+		PostedTargets: []db.NewsPostedTarget{
+			{
+				DestinationID:   "dest-fb-del",
+				DestinationName: "DevNewsKH Page",
+				Platform:        "facebook",
+				Status:          "published",
+				RemoteID:        "fb_post_999",
+				PostedAt:        now,
+			},
+			{
+				DestinationID:   "dest-tg-del",
+				DestinationName: "@devnewskh",
+				Platform:        "telegram",
+				Status:          "published",
+				RemoteID:        "501",
+				VoiceRemoteID:   "502",
+				PostedAt:        now,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("InsertNewsPostLog: %v", err)
+	}
+
+	// 1. Default delete removes remote Facebook + Telegram (text + voice) + local log
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/news/logs/"+saved.ID, nil)
+	delRec := httptest.NewRecorder()
+	mux.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/news/logs returned %d: %s", delRec.Code, delRec.Body.String())
+	}
+	var resp struct {
+		OK                 bool `json:"ok"`
+		DeletedRemoteCount int  `json:"deletedRemoteCount"`
+		FailedRemoteCount  int  `json:"failedRemoteCount"`
+	}
+	if err := json.Unmarshal(delRec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode delete response: %v", err)
+	}
+	if !resp.OK || resp.DeletedRemoteCount != 2 || resp.FailedRemoteCount != 0 {
+		t.Fatalf("unexpected remote delete summary: %+v body=%s", resp, delRec.Body.String())
+	}
+	if len(fbDeletedPaths) != 1 || fbDeletedPaths[0] != "/v21.0/fb_post_999" {
+		t.Fatalf("expected Facebook DELETE /v21.0/fb_post_999, got %v", fbDeletedPaths)
+	}
+	if len(tgDeletedIDs) != 2 || tgDeletedIDs[0] != "501" || tgDeletedIDs[1] != "502" {
+		t.Fatalf("expected Telegram deleteMessage for 501 and 502, got %v", tgDeletedIDs)
+	}
+
+	// 2. deleteRemote=false deletes ONLY local log and makes no remote calls
+	fbDeletedPaths = nil
+	tgDeletedIDs = nil
+	saved2, err := socialDB.InsertNewsPostLog(db.NewsPostLog{
+		Title:    "Log Only Delete",
+		PostText: "Body 2",
+		Source:   "Test",
+		PostedTargets: []db.NewsPostedTarget{
+			{
+				DestinationID:   "dest-fb-del",
+				DestinationName: "DevNewsKH Page",
+				Platform:        "facebook",
+				Status:          "published",
+				RemoteID:        "fb_post_keep",
+				PostedAt:        now,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("InsertNewsPostLog 2: %v", err)
+	}
+	logOnlyReq := httptest.NewRequest(http.MethodDelete, "/api/news/logs/"+saved2.ID+"?deleteRemote=false", nil)
+	logOnlyRec := httptest.NewRecorder()
+	mux.ServeHTTP(logOnlyRec, logOnlyReq)
+	if logOnlyRec.Code != http.StatusOK {
+		t.Fatalf("DELETE log-only returned %d: %s", logOnlyRec.Code, logOnlyRec.Body.String())
+	}
+	if len(fbDeletedPaths) != 0 || len(tgDeletedIDs) != 0 {
+		t.Fatalf("expected no remote API calls for deleteRemote=false, got fb=%v tg=%v", fbDeletedPaths, tgDeletedIDs)
 	}
 }

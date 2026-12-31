@@ -53,15 +53,15 @@ func (h *Handler) handleGenerateNewsVoice(w http.ResponseWriter, r *http.Request
 	})
 }
 
-func (h *Handler) publishTelegramAudioMessage(ctx context.Context, d db.SocialDestination, creds map[string]string, audioPath, title string) error {
+func (h *Handler) publishTelegramAudioMessage(ctx context.Context, d db.SocialDestination, creds map[string]string, audioPath, title string) (string, error) {
 	botToken := strings.TrimSpace(creds["botToken"])
 	chatID := firstNonEmpty(creds["chatId"], d.AccountIdentifier)
 	if botToken == "" || chatID == "" || strings.TrimSpace(audioPath) == "" {
-		return fmt.Errorf("missing Telegram botToken, chatId, or audioPath")
+		return "", fmt.Errorf("missing Telegram botToken, chatId, or audioPath")
 	}
 	audioBytes, err := os.ReadFile(audioPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	ext := strings.ToLower(filepath.Ext(audioPath))
@@ -93,36 +93,46 @@ func (h *Handler) publishTelegramAudioMessage(ctx context.Context, d db.SocialDe
 	}
 	part, err := mw.CreateFormFile(fileField, filepath.Base(audioPath))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := part.Write(audioBytes); err != nil {
-		return err
+		return "", err
 	}
 	_ = mw.Close()
 
-	endpoint := fmt.Sprintf("https://api.telegram.org/bot%s/%s", botToken, apiMethod)
+	base, bErr := h.telegramBase()
+	if bErr != nil {
+		base = "https://api.telegram.org"
+	}
+	endpoint := fmt.Sprintf("%s/bot%s/%s", base, botToken, apiMethod)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 
 	client := telegramIPv4Client()
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s", redactBotToken(err.Error(), botToken))
+		return "", fmt.Errorf("%s", redactBotToken(err.Error(), botToken))
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("Telegram %s HTTP %d: %s", apiMethod, resp.StatusCode, redactBotToken(truncateErr(raw), botToken))
+		return "", fmt.Errorf("Telegram %s HTTP %d: %s", apiMethod, resp.StatusCode, redactBotToken(truncateErr(raw), botToken))
 	}
 	var out struct {
 		OK          bool   `json:"ok"`
 		Description string `json:"description"`
+		Result      struct {
+			MessageID int64 `json:"message_id"`
+		} `json:"result"`
 	}
 	if json.Unmarshal(raw, &out) == nil && !out.OK {
-		return fmt.Errorf("Telegram %s error: %s", apiMethod, out.Description)
+		return "", fmt.Errorf("Telegram %s error: %s", apiMethod, out.Description)
 	}
-	return nil
+	if out.Result.MessageID > 0 {
+		return fmt.Sprintf("%d", out.Result.MessageID), nil
+	}
+	return "", nil
 }

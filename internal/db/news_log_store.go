@@ -15,6 +15,7 @@ type NewsPostedTarget struct {
 	Platform        string `json:"platform"`
 	Status          string `json:"status"` // published | failed | skipped
 	RemoteID        string `json:"remoteId,omitempty"`
+	VoiceRemoteID   string `json:"voiceRemoteId,omitempty"`
 	RemoteURL       string `json:"remoteUrl,omitempty"`
 	Message         string `json:"message,omitempty"`
 	PostedAt        string `json:"postedAt"`
