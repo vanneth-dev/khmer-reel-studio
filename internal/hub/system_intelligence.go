@@ -1337,7 +1337,7 @@ func buildPipelineNodes(
 			Status:      anaStatus,
 			MetricLabel: "Posts tracked",
 			MetricValue: fmt.Sprintf("%d", trackedPosts),
-			SubMetric:   fmt.Sprintf("%d hooks saved", hooksTracked),
+			SubMetric:   fmt.Sprintf("%d hooks saved · %.1f%% engagement", hooksTracked, engagementRate),
 			ErrorCount:  anaFeat.ErrorCount,
 			HealthScore: anaScore,
 		},

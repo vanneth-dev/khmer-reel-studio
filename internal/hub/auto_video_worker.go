@@ -499,12 +499,6 @@ func nextCambodiaSlotRFC3339(times []string) string {
 	return now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
 }
 
-func (h *Handler) generateCambodiaTopicsWithMode(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]ResearchTopicIdea, string) {
-	cfg, _ := h.socialDB.GetAutomationConfig()
-	aiEngine, localAgent := resolveAutopilotAIEngine("", "", &useGeminiWeb, cfg)
-	return h.generateCambodiaTopicsWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
-}
-
 func (h *Handler) generateCambodiaTopicsWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]ResearchTopicIdea, string) {
 	if topics, sourceModel, err := h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent); err == nil && len(topics) > 0 {
 		ideas := make([]ResearchTopicIdea, 0, len(topics))

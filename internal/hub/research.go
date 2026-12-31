@@ -132,12 +132,6 @@ func (h *Handler) handleEmergencyStopAutomation(w http.ResponseWriter, r *http.R
 	})
 }
 
-func (h *Handler) researchCambodiaTopicsPersistentWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
-	cfg, _ := h.socialDB.GetAutomationConfig()
-	aiEngine, localAgent := resolveAutopilotAIEngine("", "", &useGeminiWeb, cfg)
-	return h.researchCambodiaTopicsPersistentWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
-}
-
 func (h *Handler) researchCambodiaTopicsPersistentWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]db.SavedResearchTopic, string, error) {
 	existing, _ := h.socialDB.ListResearchTopics(100)
 	seenTitles := map[string]bool{}
@@ -296,12 +290,6 @@ func (h *Handler) callGeminiAPIResearchFallback(ctx context.Context, niche, prom
 		lastErr = fmt.Errorf("Gemini API fallback failed")
 	}
 	return nil, "", lastErr
-}
-
-func (h *Handler) callGeminiWebResearchWithOptions(ctx context.Context, niche string, newsMode bool, useGeminiWeb bool) ([]db.SavedResearchTopic, string, error) {
-	cfg, _ := h.socialDB.GetAutomationConfig()
-	aiEngine, localAgent := resolveAutopilotAIEngine("", "", &useGeminiWeb, cfg)
-	return h.callAutopilotResearchWithEngine(ctx, niche, newsMode, aiEngine, localAgent)
 }
 
 func (h *Handler) callAutopilotResearchWithEngine(ctx context.Context, niche string, newsMode bool, aiEngine, localAgent string) ([]db.SavedResearchTopic, string, error) {
