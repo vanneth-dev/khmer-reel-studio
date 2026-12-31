@@ -109,11 +109,11 @@ func buildVoiceCatalog() []VoiceCatalogItem {
 		isDefault                                                                       bool
 	}
 	defs := []vDef{
-		// Default + Free Native Khmer + Gemini Desktop (Text to Speech) (always preserved!)
-		{"Charon", "Charon · Informative", "Charon (បងប្រុសភ្នំពេញ)", "male", "Phnom Penh Native", "Deep, warm older brother — default for native Phnom Penh Khmer Reels", "សំឡេងបុរសកក់ក្តៅ បែបបងប្រុសភ្នំពេញធម្មជាតិ — លំនាំដើមសម្រាប់ Reels", "#4F46E5", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 98, true},
+		// Default Gemini Text-to-Speech + Gemini API + Free Native Khmer (always preserved!)
+		{config.DesktopTTSVoice, "Gemini Text-to-Speech", "Gemini Text-to-Speech", "male", "Web Session", "Default — uses your connected Gemini Web/Desktop session for text-to-speech, no API key", "លំនាំដើម — ប្រើគណនី Gemini របស់អ្នកផ្ទាល់សម្រាប់បំប្លែងអត្ថបទជាសំឡេង មិនចាំបាច់មាន API Key", "#2563EB", "desktop", config.DesktopTTSModel, "Khmer + Multilingual", 95, true},
+		{"Charon", "Charon · Informative", "Charon (បងប្រុសភ្នំពេញ)", "male", "Phnom Penh Native", "Deep, warm older brother — native Phnom Penh Khmer Reels (Gemini API)", "សំឡេងបុរសកក់ក្តៅ បែបបងប្រុសភ្នំពេញធម្មជាតិ (Gemini API)", "#4F46E5", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 98, false},
 		{"km-KH-PisethNeural", "Piseth · Native Khmer", "ពិសិដ្ឋ (ខ្មែរដើម · ឥតគិតថ្លៃ)", "male", "Cambodia Free", "100% native Cambodian male neural voice — free, no API key", "សំឡេងប្រុសខ្មែរ ១០០% ច្បាស់ល្អ ឥតគិតថ្លៃ មិនត្រូវការ API Key", "#0D9488", "edge", "edge-neural-khmer", "Khmer Native", 100, false},
 		{"km-KH-SreymomNeural", "Sreymom · Native Khmer", "ស្រីមុំ (ខ្មែរដើម · ឥតគិតថ្លៃ)", "female", "Cambodia Free", "100% native Cambodian female neural voice — clear & friendly", "សំឡេងស្រីខ្មែរ ១០០% ទន់ភ្លន់ ច្បាស់ល្អ ឥតគិតថ្លៃ", "#E11D48", "edge", "edge-neural-khmer", "Khmer Native", 100, false},
-		{config.DesktopTTSVoice, "Gemini Desktop (Text to Speech)", "Gemini Desktop (Text to Speech)", "male", "Web Session", "Uses your connected Gemini Web/Desktop session for text-to-speech — no API key", "ប្រើគណនី Gemini របស់អ្នកផ្ទាល់សម្រាប់បំប្លែងអត្ថបទជាសំឡេង មិនចាំបាច់មាន API Key", "#2563EB", "desktop", config.DesktopTTSModel, "Khmer + Multilingual", 95, false},
 		// All remaining 29 Official Gemini API Khmer-speaking voices (sorted by Khmer clarity)
 		{"Kore", "Kore · Firm", "Kore (ស្រីច្បាស់)", "female", "Firm", "Clear, confident female — great for explainers & product ads", "សំឡេងស្រីច្បាស់ មានទំនុកចិត្ត ល្អសម្រាប់ពន្យល់ និងផលិតផល", "#DB2777", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 96, false},
 		{"Orus", "Orus · Firm", "Orus (ប្រុសម៉ឺងម៉ាត់)", "male", "Firm", "Firm, authoritative male — business, fintech & news", "សំឡេងប្រុសម៉ឺងម៉ាត់ ល្អសម្រាប់ព័ត៌មាន និងអាជីវកម្ម", "#1D4ED8", "gemini", "gemini-3.8-flash-tts", "Khmer + English", 95, false},
@@ -311,8 +311,10 @@ func buildExampleScripts() []ExampleScriptItem {
 
 func (h *Handler) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	voices := buildVoiceCatalog()
+	defaultVoice, defaultModel := h.resolveDefaultVoiceModel()
 	previewDir := filepath.Join(h.cfg.OutputDir, ".previews")
 	for i := range voices {
+		voices[i].IsDefault = voices[i].ID == defaultVoice
 		switch voices[i].Engine {
 		case "edge":
 			voices[i].UsageLabelEn = "Free · No API Key"
@@ -331,8 +333,8 @@ func (h *Handler) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	httpjson.Write(w, http.StatusOK, map[string]any{
 		"ok":             true,
-		"defaultModel":   "gemini-3.8-flash-tts",
-		"defaultVoice":   "Charon",
+		"defaultModel":   defaultModel,
+		"defaultVoice":   defaultVoice,
 		"defaultSpeed":   1.0,
 		"voices":         voices,
 		"tonePresets":    buildTonePresets(),
@@ -368,7 +370,7 @@ func (h *Handler) synthesizePCMForVoice(ctx context.Context, model, voice, style
 				webErr = err
 			}
 		} else {
-			webErr = fmt.Errorf("Gemini Desktop (Text to Speech) is not initialized")
+			webErr = fmt.Errorf("Gemini Text-to-Speech is not initialized")
 		}
 		// Auto-fix: seamlessly fail over to Gemini API TTS (or Edge Neural Khmer) when silent capture times out.
 		if keys := h.resolveKeys(apiKeyOverride); len(keys) > 0 {
@@ -376,7 +378,7 @@ func (h *Handler) synthesizePCMForVoice(ctx context.Context, model, voice, style
 			if strings.TrimSpace(fallbackStyle) == "" {
 				fallbackStyle = config.ReelStyle
 			}
-			log.Printf("Gemini Desktop (Text to Speech) unavailable (%v); auto-failing over to Gemini API (Charon)", webErr)
+			log.Printf("Gemini Text-to-Speech unavailable (%v); auto-failing over to Gemini API (Charon)", webErr)
 			if pcm, rate, err := h.callGeminiTTS(ctx, "gemini-3.8-flash-tts", "Charon", fallbackStyle, spokenText, keys); err == nil {
 				return pcm, rate, "", "gemini-3.8-flash-tts", nil
 			}
@@ -485,9 +487,9 @@ func (h *Handler) handleVoicePreview(w http.ResponseWriter, r *http.Request) {
 		hint := "Check GEMINI_API_KEY in Settings or try free native voices (Piseth / Sreymom)."
 		switch matched.Engine {
 		case "desktop":
-			hint = "Gemini Desktop (Text to Speech) did not return an audio stream in headless mode. For fast reliable audio, use Piseth/Sreymom (Free · No API Key) or Charon/Kore (Gemini API Key)."
+			hint = "Gemini Text-to-Speech did not return an audio stream in headless mode. For fast reliable audio, use Piseth/Sreymom (Free · No API Key) or Charon/Kore (Gemini API Key)."
 		case "edge":
-			hint = "Microsoft's free Edge TTS server temporarily dropped the connection (or rate-limited your IP). Try again in a moment, toggle VPN/network, or use Gemini Desktop (Text to Speech) / Charon (API key)."
+			hint = "Microsoft's free Edge TTS server temporarily dropped the connection (or rate-limited your IP). Try again in a moment, toggle VPN/network, or use Gemini Text-to-Speech / Charon (API key)."
 		}
 		httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Preview failed for %s: %v. %s", matched.Name, err, hint))
 		return
@@ -676,7 +678,7 @@ func (h *Handler) handleGenerateDialogue(w http.ResponseWriter, r *http.Request)
 		}
 		voice := strings.TrimSpace(t.Voice)
 		if voice == "" {
-			voice = "Charon"
+			voice, _ = h.resolveDefaultVoiceModel()
 		}
 		cleanTurns = append(cleanTurns, DialogueTurn{
 			Speaker: speaker,

@@ -96,3 +96,20 @@ func (db *SocialDB) DeleteAppSetting(key string) error {
 	q := fmt.Sprintf(`DELETE FROM app_settings WHERE key = %s;`, sqlQuote(strings.TrimSpace(key)))
 	return db.execSQL(q)
 }
+
+func (db *SocialDB) GetAppSetting(key string) string {
+	if db == nil || !db.ready {
+		return ""
+	}
+	rows, err := db.ListAppSettings()
+	if err != nil {
+		return ""
+	}
+	want := strings.TrimSpace(key)
+	for _, r := range rows {
+		if r.Key == want {
+			return strings.TrimSpace(r.Value)
+		}
+	}
+	return ""
+}

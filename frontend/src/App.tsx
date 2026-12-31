@@ -140,7 +140,12 @@ export const App: React.FC = () => {
         <Route path="/gemini-auth" element={<GeminiAuthPage />} />
         <Route
           path="/settings"
-          element={<SettingsPage onOpenWizard={() => setWizardOpen(true)} />}
+          element={
+            <SettingsPage
+              onOpenWizard={() => setWizardOpen(true)}
+              onSettingsSaved={() => void loadAll()}
+            />
+          }
         />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/calendar" element={<CalendarPage projects={projects} />} />

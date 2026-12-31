@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/db"
 	"khmer-reel-studio/go/internal/geminiauth"
 	"khmer-reel-studio/go/internal/httpjson"
 	"net/http"
@@ -12,12 +13,17 @@ import (
 
 type Handler struct {
 	cfg        config.AppConfig
+	db         *db.SocialDB
 	jobs       *VideoJobManager
 	geminiAuth *geminiauth.Manager
 }
 
 func NewHandler(cfg config.AppConfig, jobs *VideoJobManager, geminiAuth *geminiauth.Manager) *Handler {
 	return &Handler{cfg: cfg, jobs: jobs, geminiAuth: geminiAuth}
+}
+
+func (h *Handler) SetDB(socialDB *db.SocialDB) {
+	h.db = socialDB
 }
 
 func (h *Handler) Jobs() *VideoJobManager {
@@ -39,6 +45,18 @@ func (h *Handler) handleStartVideoJob(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Topic) == "" && strings.TrimSpace(req.Script) == "" && strings.TrimSpace(req.SourceBaseName) == "" {
 		httpjson.Error(w, http.StatusBadRequest, "Provide a topic, paste a script, or select an existing voiceover first.")
 		return
+	}
+	if h.db != nil {
+		if strings.TrimSpace(req.Voice) == "" && strings.TrimSpace(req.Model) == "" {
+			if savedVoice := h.db.GetAppSetting("default_voice"); savedVoice != "" {
+				req.Voice, req.Model = config.DefaultVoiceModel(savedVoice, "")
+			}
+		}
+		if strings.TrimSpace(req.Format) == "" {
+			if savedFormat := h.db.GetAppSetting("default_video_format"); savedFormat == "9:16" || savedFormat == "16:9" {
+				req.Format = savedFormat
+			}
+		}
 	}
 
 	job, err := h.StartJob(req)

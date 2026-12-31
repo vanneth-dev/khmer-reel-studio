@@ -49,6 +49,11 @@ export interface StudioConfig {
   keyCount: number;
   outputDir: string;
   defaultLocalAgent: string;
+  defaultVoice?: string;
+  defaultModel?: string;
+  defaultStyle?: string;
+  defaultVideoFormat?: "9:16" | "16:9";
+  manualReviewFirst?: boolean;
   localAgents: LocalAgentOption[] | null;
   localAgentCatalog?: LocalAgentOption[] | null;
   models: ModelOption[];
@@ -1110,7 +1115,7 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     engine: "TTS + Align",
     summary: "Studio-quality Phnom Penh Khmer TTS voiceover with word-level aligned SRT subtitles.",
     khmerSummary:
-      "បង្កើតតែសំឡេងនិយាយភាសាខ្មែរធម្មជាតិ (Charon) រួមជាមួយឯកសារអក្សររត់ .srt ដើម្បីយកទៅកាត់តបន្តក្នុង CapCut ឬ Premiere។",
+      "បង្កើតតែសំឡេងនិយាយភាសាខ្មែរធម្មជាតិ (Gemini Text-to-Speech) រួមជាមួយឯកសារអក្សររត់ .srt ដើម្បីយកទៅកាត់តបន្តក្នុង CapCut ឬ Premiere។",
     bestFor: "Podcasts, CapCut/Premiere imports, custom video editing",
     khmerBestFor: "Podcast, យកសំឡេងទៅកាត់តក្នុង CapCut/Premiere ដោយខ្លួនឯង",
     visualPreviewHint: "ឯកសារសំឡេង WAV/MP3 (-16 LUFS) + captions.srt ត្រូវចង្វាក់",

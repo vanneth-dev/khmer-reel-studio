@@ -164,14 +164,18 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   const [projectName, setProjectName] = useState(() => initialProjectParam);
   const [script, setScript] = useState("");
   const [format, setFormat] = useState<"9:16" | "16:9">(
-    matchedStyle ? matchedStyle.defaultFormat : VIDEO_STYLES[0].defaultFormat,
+    matchedStyle
+      ? matchedStyle.defaultFormat
+      : (config?.defaultVideoFormat ?? VIDEO_STYLES[0].defaultFormat),
   );
   const [duration, setDuration] = useState(
     matchedStyle ? matchedStyle.defaultDuration : VIDEO_STYLES[0].defaultDuration,
   );
-  const [voice, setVoice] = useState(config?.voices[0]?.id ?? "Charon");
+  const [voice, setVoice] = useState(
+    config?.defaultVoice ?? config?.voices[0]?.id ?? "Gemini-Desktop-TTS",
+  );
   const [model, setModel] = useState(
-    config?.models[0]?.id ?? "gemini-3.8-flash-tts",
+    config?.defaultModel ?? config?.models[0]?.id ?? "gemini-desktop-tts",
   );
   const [job, setJob] = useState<VideoJob | null>(null);
   const [busy, setBusy] = useState(false);
@@ -194,6 +198,18 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       setScannedLocalAgents(config.localAgents);
     }
   }, [config?.localAgents]);
+
+  useEffect(() => {
+    if (config?.defaultVoice) {
+      setVoice(config.defaultVoice);
+    }
+    if (config?.defaultModel) {
+      setModel(config.defaultModel);
+    }
+    if (!matchedStyle && config?.defaultVideoFormat) {
+      setFormat(config.defaultVideoFormat);
+    }
+  }, [config?.defaultVoice, config?.defaultModel, config?.defaultVideoFormat, matchedStyle]);
 
   const handleRescanLocalAgents = async () => {
     setScanningLocalAgents(true);

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"khmer-reel-studio/go/internal/config"
+	"khmer-reel-studio/go/internal/db"
 	"khmer-reel-studio/go/internal/geminiauth"
 	"khmer-reel-studio/go/internal/httpjson"
 	"khmer-reel-studio/go/internal/memory"
@@ -82,6 +83,7 @@ func (h *Handler) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 
 type Handler struct {
 	cfg        config.AppConfig
+	db         *db.SocialDB
 	memory     *memory.MemoryStore
 	geminiAuth *geminiauth.Manager
 	httpClient *http.Client
@@ -89,6 +91,45 @@ type Handler struct {
 
 func NewHandler(cfg config.AppConfig, mem *memory.MemoryStore, geminiAuth *geminiauth.Manager, httpClient *http.Client) *Handler {
 	return &Handler{cfg: cfg, memory: mem, geminiAuth: geminiAuth, httpClient: httpClient}
+}
+
+func (h *Handler) SetDB(socialDB *db.SocialDB) {
+	h.db = socialDB
+}
+
+func (h *Handler) resolveDefaultVoiceModel() (string, string) {
+	savedVoice := ""
+	if h.db != nil {
+		savedVoice = h.db.GetAppSetting("default_voice")
+	}
+	return config.DefaultVoiceModel(savedVoice, "")
+}
+
+func (h *Handler) resolveDefaultStyleID() string {
+	if h.db != nil {
+		if v := h.db.GetAppSetting("default_style"); v != "" {
+			return v
+		}
+	}
+	return "charon-first-take"
+}
+
+func (h *Handler) resolveDefaultVideoFormat() string {
+	if h.db != nil {
+		if v := h.db.GetAppSetting("default_video_format"); v == "16:9" || v == "9:16" {
+			return v
+		}
+	}
+	return "9:16"
+}
+
+func (h *Handler) resolveManualReviewFirst() bool {
+	if h.db != nil {
+		if v := h.db.GetAppSetting("manual_review_first"); v != "" {
+			return !strings.EqualFold(v, "false")
+		}
+	}
+	return true
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -113,15 +154,21 @@ func (h *Handler) handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	defaultAgent := config.ResolveDefaultLocalAgent(h.cfg.DefaultLocalAgent, localAgents)
+	defaultVoice, defaultModel := h.resolveDefaultVoiceModel()
 	httpjson.Write(w, http.StatusOK, map[string]any{
-		"outputDir":         h.cfg.OutputDir,
-		"keyCount":          len(h.cfg.APIKeys),
-		"localAgents":       localAgents,
-		"localAgentCatalog": catalog,
-		"defaultLocalAgent": defaultAgent,
-		"models":            h.cfg.Models,
-		"voices":            h.cfg.Voices,
-		"stylePresets":      h.cfg.StylePresets,
+		"outputDir":          h.cfg.OutputDir,
+		"keyCount":           len(h.cfg.APIKeys),
+		"localAgents":        localAgents,
+		"localAgentCatalog":  catalog,
+		"defaultLocalAgent":  defaultAgent,
+		"defaultVoice":       defaultVoice,
+		"defaultModel":       defaultModel,
+		"defaultStyle":       h.resolveDefaultStyleID(),
+		"defaultVideoFormat": h.resolveDefaultVideoFormat(),
+		"manualReviewFirst":  h.resolveManualReviewFirst(),
+		"models":             h.cfg.Models,
+		"voices":             h.cfg.Voices,
+		"stylePresets":       h.cfg.StylePresets,
 	})
 }
 
@@ -233,7 +280,11 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		httpjson.Error(w, http.StatusBadRequest, "Script text is required.")
 		return
 	}
-	req.Voice, req.Model = config.DefaultVoiceModel(req.Voice, req.Model)
+	if strings.TrimSpace(req.Voice) == "" && strings.TrimSpace(req.Model) == "" {
+		req.Voice, req.Model = h.resolveDefaultVoiceModel()
+	} else {
+		req.Voice, req.Model = config.DefaultVoiceModel(req.Voice, req.Model)
+	}
 	useDesktopTTS := req.Model == config.DesktopTTSModel
 	useEdgeTTS := req.Model == "edge-neural-khmer"
 	if !useEdgeTTS && strings.TrimSpace(req.Style) == "" {
@@ -264,7 +315,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if useDesktopTTS {
 		var webErr error
 		if h.geminiAuth == nil {
-			webErr = fmt.Errorf("Gemini Desktop (Text to Speech) is not initialized")
+			webErr = fmt.Errorf("Gemini Text-to-Speech is not initialized")
 		} else {
 			chunks, acc, err := h.geminiAuth.SynthesizeSpeechChunksGeminiWeb(r.Context(), "", spokenText)
 			if err != nil {
@@ -273,9 +324,9 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 				pcmBytes, sampleRate, webErr = decodeAndStitchGeminiWebChunks(r.Context(), chunks, spokenText)
 				if webErr == nil {
 					if acc != nil && strings.TrimSpace(acc.Label) != "" {
-						req.Voice = fmt.Sprintf("Gemini Desktop (Text to Speech) · %s", strings.TrimSpace(acc.Label))
+						req.Voice = fmt.Sprintf("Gemini Text-to-Speech · %s", strings.TrimSpace(acc.Label))
 					} else {
-						req.Voice = "Gemini Desktop (Text to Speech)"
+						req.Voice = "Gemini Text-to-Speech"
 					}
 				}
 			}
@@ -284,7 +335,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 			// Auto-fix: seamlessly fail over to Gemini API TTS or Free Native Khmer Neural TTS instead of failing.
 			keys := h.resolveKeys(req.APIKey)
 			if len(keys) > 0 {
-				log.Printf("Gemini Desktop (Text to Speech) failed (%v); auto-failing over to Gemini API (Charon)", webErr)
+				log.Printf("Gemini Text-to-Speech failed (%v); auto-failing over to Gemini API (Charon)", webErr)
 				req.Model = "gemini-3.8-flash-tts"
 				req.Voice = "Charon"
 				if strings.TrimSpace(appliedStyle) == "" {
@@ -299,7 +350,7 @@ func (h *Handler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err != nil {
-				httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Desktop (Text to Speech) failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
+				httpjson.Error(w, http.StatusServiceUnavailable, fmt.Sprintf("Gemini Text-to-Speech failed: %v — connect Gemini Auth (/gemini-auth) or switch TTS Model to Native Khmer Neural / Gemini API backup.", webErr))
 				return
 			}
 		}

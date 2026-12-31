@@ -6,7 +6,7 @@ Load this reference during **Step 1 (Script)** and **Step 2 (Voiceover)**.
 
 ## 1. Strict 100% Native Phnom Penh Khmer Voice Rule (Applies to ALL Voices: `Charon`, `Kore`, `Puck`, `Orus`, `Zephyr`, `Aoede`, `Fenrir`, `Leda`)
 
-- **PRIMARY DEFAULT (Built-in Gemini App Speech — No API Key Required):** Always generate the dry Khmer voiceover directly using **Gemini App's built-in speech generator** (`language_code: "km-KH"`, plain-text normalized Khmer script, one continuous single take, up to ~5 min / ~700 words per take). Do **not** require an external TTS API key or `localhost:8787` unless explicitly requested.
+- **PRIMARY DEFAULT — Gemini Text-to-Speech (Built-in Gemini App — No API Key Required):** Always use **Gemini Text-to-Speech** by default to generate the dry Khmer voiceover directly (`language_code: "km-KH"`, voice `Charon`, plain-text normalized Khmer script, one continuous single take, up to ~5 min / ~700 words per take). Do **not** require an external TTS API key or `localhost:8787` unless explicitly requested.
 - **Native Khmer accent:** Never use a tonal TTS model for Khmer. Always pass the Phnom Penh style direction below in `style` for every voice. Listen from `00:00` before locking `timings.json`. Reject and regenerate any take with accent drift, imposed syllable tones, mispronounced names, or exaggerated endings.
 - **Default Voice:** **`Charon`** (proven 100% non-tonal Phnom Penh voice in `.video-template/voice_learnings.json`). Let the user switch to `Kore`, `Puck`, `Orus`, `Zephyr`, `Aoede`, `Fenrir`, `Leda`, two-speaker dialogue mode, local Edge TTS (`Piseth` / `Sreymom`), or their own recording in Guided Mode.
 - **Take Preservation:** Always preserve the first successful take before retrying. Store each take as a distinct file; never overwrite a chosen take silently.
@@ -90,10 +90,10 @@ Apply these rules to the **spoken TTS text** (`assets/script.txt`) while keeping
 
 **CRITICAL:** Always generate the entire 45–90s script in **one single continuous take**. Never split and stitch short reels (splitting shifts pitch/tone and sounds like multiple speakers).
 
-### Option A (Default — No API Key): Built-in Gemini App Speech Generation
+### Option A (Default — No API Key): Gemini Text-to-Speech (Built-in Gemini App)
 
 1. Prepare the normalized plain-text Khmer script (no Markdown, headings, bullets, or untagged stage directions; optional `<short pause>` / `<laugh>` inline cues only).
-2. Synthesize directly with Gemini App's built-in speech generator using:
+2. Synthesize directly with **Gemini Text-to-Speech** (built-in Gemini App speech generator) using:
    - `language_code`: `"km-KH"`
    - `voice`: `"Charon"` (or user-selected prebuilt voice, or `speakers` for 2-speaker dialogue)
    - `style`: Mandatory Native Phnom Penh Khmer Style Direction above

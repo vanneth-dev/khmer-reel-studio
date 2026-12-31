@@ -66,11 +66,11 @@ const SPEAKER_COLORS = [
 ];
 
 const QUICK_VOICE_IDS = [
+  "Gemini-Desktop-TTS",
   "Charon",
   "km-KH-PisethNeural",
   "km-KH-SreymomNeural",
   "Kore",
-  "Puck",
 ];
 
 function voiceBestFor(v: VoiceCatalogItem, lang: string): string {
@@ -139,8 +139,8 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
   const [voiceSearch, setVoiceSearch] = useState("");
 
   const [mode, setMode] = useState<"single" | "dialogue">("single");
-  const [selectedVoiceId, setSelectedVoiceId] = useState("Charon");
-  const [model, setModel] = useState("gemini-3.8-flash-tts");
+  const [selectedVoiceId, setSelectedVoiceId] = useState("Gemini-Desktop-TTS");
+  const [model, setModel] = useState("gemini-desktop-tts");
   const [selectedToneId, setSelectedToneId] = useState("phnom-penh-bro");
   const [customStyle, setCustomStyle] = useState("");
   const [speed, setSpeed] = useState(1.0);
@@ -185,7 +185,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
         }
       })
       .catch(() => null);
-  }, []);
+  }, [config?.defaultVoice, config?.defaultModel]);
 
   useEffect(() => {
     const cache = previewBlobCacheRef.current;
@@ -835,7 +835,7 @@ export const VoiceStudioPage: React.FC<VoiceStudioPageProps> = ({
                             className="h-2 w-2 rounded-full"
                             style={{ backgroundColor: v.badgeColor }}
                           />
-                          <span>{(v.id === "Gemini-Desktop-TTS" || v.id === "Gemini-Desktop-Listen") ? "Gemini Desktop (Text to Speech)" : lang === "km" ? v.nameKm.split(" ")[0] : v.id === "km-KH-PisethNeural" ? "Piseth" : v.id === "km-KH-SreymomNeural" ? "Sreymom" : v.id}</span>
+                          <span>{(v.id === "Gemini-Desktop-TTS" || v.id === "Gemini-Desktop-Listen") ? "Gemini Text-to-Speech" : lang === "km" ? v.nameKm.split(" ")[0] : v.id === "km-KH-PisethNeural" ? "Piseth" : v.id === "km-KH-SreymomNeural" ? "Sreymom" : v.id}</span>
                           <span className="text-[10px] opacity-75 tabular-nums">{v.khmerScore}%</span>
                         </button>
                       );

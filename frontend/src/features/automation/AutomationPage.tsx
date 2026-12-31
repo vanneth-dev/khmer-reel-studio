@@ -1585,7 +1585,7 @@ export const AutomationPage: React.FC = () => {
                         </div>
                       </div>
                       <span className="text-[11px] text-[var(--studio-muted)]">
-                        Charon Dry Voice · No Outro SFX
+                        Gemini Text-to-Speech · Dry Voice · No Outro SFX
                       </span>
                     </div>
 

@@ -8,9 +8,9 @@ Load this module during **Step 1 (Packaging & Script)**, **Step 4 (Thumbnail & P
 
 70%+ of a video's reach is decided before second 3. Lock all three packaging layers **before** drafting the body of the script:
 
-1. **Title (`< 85` chars, Khmer + English search keywords):** State one clear curiosity gap, transformation, or verdict.
+1. **Title (`< 85` chars, Khmer + English search keywords):** State one clear curiosity gap, transformation, or verdict (for YouTube Shorts, adding 1–2 concise `#hashtags` in the title gives a small ~5% lift).
 2. **Thumbnail Concept (`output/thumbnail.png`):** Complementary visual promise — **never** repeat the exact Title text verbatim on the thumbnail.
-3. **0:00–0:03 Hook Match:** Frame 0 must immediately prove the viewer clicked the right video (matching the thumbnail's subject/color/topic within 1 second — zero throat-clearing intro, zero black frames).
+3. **Sound-Off Frame-0 & 0:00–0:03 Hook Match:** Inspect Frame 0 **with sound OFF** — a viewer must instantly see what's happening and why it's strange/interesting before a single word is spoken (put the craziest/most intriguing moment in second 1 and explain it after; zero throat-clearing intro, zero black frames).
 
 ---
 
@@ -37,6 +37,7 @@ Static frames kill mobile retention. Keep visual energy moving without chaotic c
 | **TikTok / Reels / Shorts (`9:16`)** | Every **`2.0–3.5s`** | Punch-in zoom (`1.04–1.08×`), card swap, highlight pill, camera angle shift, or Blender camera dolly + subtle whoosh/pop SFX (`-16 dB`). |
 | **YouTube Long (`16:9`)** | Every **`5.0–8.0s`** | Scene/diagram reveal, B-roll cut, callout highlight, or chapter card + smooth music swell on chapter transitions. |
 
+- **Story-Driven Length (Never Pad Shorts):** Never stretch a Short just to hit a "magic" 35–60s target — make it **only as long as the story needs and not 1 second longer**.
 - **Seamless Loop Ending (Optional for `<= 45s` Reels/TikTok):** Write the final spoken clause so it flows grammatically back into Beat 1 (`Hook`) for natural replays, or end on a crisp punchline/single CTA with zero dead tail (`<= 0.35s` after last word).
 - **Single-CTA Rule:** Ask for **one** action only (`Save ទុកប្រើ`, `Comment "..."`, or `Follow មើលវគ្គក្រោយ`). Never stack `"Like, Share, Comment, Follow, Subscribe"`.
 
@@ -48,8 +49,8 @@ Static frames kill mobile retention. Keep visual energy moving without chaotic c
 | :--- | :--- | :--- |
 | **Facebook Reels** | Relatable Khmer dev/AI tips, folktales (`ភូមិសប្បាយ`), clear utility that earns **Shares & Saves** | Strong 0–2s Khmer on-screen headline; clean `CAPTION:` + `FIRST_COMMENT:` link/resource in `post.txt`. |
 | **TikTok** | Fastest hook (`0–1s`), punchy pacing (`2s` visual beats), loopable endings, curiosity debates | Zero platform watermarks; captions strictly inside `y: 1320–1480` safe zone (above bottom UI). |
-| **YouTube Shorts** | Searchable tool/model comparisons (`Gemini vs Claude`, `2027 Edition`), crisp voice + clear verdict | Clean English + Khmer hybrid `TITLE:` (`< 85` chars); no clutter in right-side button column (`x > 930`). |
-| **YouTube Long (`16:9`)** | Deep tutorials, documentaries, full audiobooks, structured breakdowns | Export `.srt` (no burned-in subtitles over code) + include `00:00` **Chapters** in `output/post.txt` for videos `>= 90s`. |
+| **YouTube Shorts** | 1-second recognizable repeatable format, Sound-Off Frame-0 hook, story-driven length (no padding), original characters/voice | Clean English + Khmer `TITLE:` (`< 85` chars + optional `#hashtags`); no clutter in right-side button column (`x > 930`). Note: Feb 1, 2027 YPP requires 20M/90d (new) or 10M/90d (ongoing) for Shorts ad share. |
+| **YouTube Long (`16:9`)** | Deep tutorials, documentaries, full audiobooks, structured breakdowns (**safer primary YPP ad-revenue engine** — no 10M/90-day cliff) | Export `.srt` (no burned-in subtitles over code) + include `00:00` **Chapters** in `output/post.txt` for videos `>= 90s`. |
 
 ---
 

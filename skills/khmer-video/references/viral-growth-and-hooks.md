@@ -54,7 +54,7 @@ Before locking a script, generate **5 to 10 candidate hooks** (mixing proven cre
 
 **Every candidate hook MUST specify all 3 layers:**
 1. **What to say:** Spoken Phnom Penh Khmer line (`<= 16` words unless your `my-winning-hooks.md` data says otherwise).
-2. **What to show:** Exact `0.0–1.5s` visual movement, screen zoom, or character reaction (never a static talking head or black frame).
+2. **What to show (Sound-Off Frame-0 Test):** Exact `0.0–1.0s` visual — must pass the **muted Frame-0 check** (a viewer with sound OFF can instantly tell what is happening and why it is strange/interesting before a single word is spoken; put the craziest/most intriguing moment in second 1 and explain it after).
 3. **Text on screen:** Short, high-contrast `Kantumruy Pro Bold` overlay (`3–6` words max) inside the safe zone.
 
 ---
@@ -70,7 +70,24 @@ Run this final pass on every **hook, spoken script, and `output/post.txt` captio
 
 ---
 
-## 5. Self-Learning Hook Loop & Weekly Performance Review
+## 5. Shorts Algorithm & Growth Data Rules (3,098-Short Study)
+
+Empirical rules from 3,098 animation/story Shorts across 47 channels (Tested for Creators, Dec 2026):
+
+1. **1-Second Recognizable Format (77% of View Variance):** Pick one repeatable format viewers grasp in **1 second** (e.g., a village with one strange rule, hidden story behind everyday things, one clear twist) and repeat it with fresh ideas. Never jump to random topics, change styles every week, or retell cliché stories everyone has heard 100 times.
+2. **Break the 1K & 20K–50K View Jails (Sound-Off Frame-0 Gate):** ~1 in 10 Shorts stall at ~1,000 views because the first test batch swipes away. Inspect Frame 0 **with sound OFF**: put the craziest/most intriguing visual moment in second 1 and explain it afterward.
+3. **Story-Driven Length (Never Pad to 35–60s):** The myth of a "perfect 35–60s length" performed slightly *worse* than normal; `<20s` and `>90s` made almost no difference. Make every Short **exactly as long as the story needs — and not 1 second longer**.
+4. **Ignore Low-Impact Myths:** Posting time, day of week, 1 vs. 3 Shorts/day, and taking a week+ break had virtually zero impact. Title hashtags add a small **~5% edge** (quick win, never a substitute for the idea + first second).
+5. **Median Baseline, 3× Hits & 5-Short Streak Rule:**
+   - **Your Normal:** Median views of your **last 20 Shorts** (never compare to giant channels).
+   - **Real Hit:** Any Short reaching **`>= 3×` your median**.
+   - **Double Down on Streaks:** Right after a breakout hit (`>= 5×` median), the next 5 Shorts are **2× as likely to hit**. Do NOT switch topics — make your **next 5 Shorts using the exact same winning recipe** (same format, same kind of idea, fresh twist). After a row of flops, change the **idea/format**, not the posting time.
+6. **10 / 20–30 Short Pivot Rule:** Never judge a new format on its first 10 Shorts (first 10 typically underperform normal). However, if you reach **20–30 Shorts with zero `3×` hits**, pivot the idea/format instead of posting harder.
+7. **Originality & Feb 1, 2027 YPP Strategy:** Treat formats as a **recipe, not a template copy** — add original Khmer characters, voice, and angle to avoid mass-produced demonetization. Starting **Feb 1, 2027**, YouTube Partner Program Shorts thresholds double (**8,000 watch hours OR 20M Shorts views/90d** for new channels; **10M Shorts views/90d** ongoing to keep Shorts ad revenue; early tier at 500 subs + 3 uploads/90d + 3,000 watch hours or 3M Shorts views). **Long-form (`16:9`) ad revenue has NO 10M/90-day cliff** — build `16:9` YouTube Long as the durable monetization backbone and use `9:16` Shorts to funnel viewers.
+
+---
+
+## 6. Self-Learning Hook Loop & Weekly Performance Review
 
 Your hooks should get measurably stronger every week using your own real view data instead of generic advice.
 
@@ -91,17 +108,14 @@ python3 "$SKILL/scripts/analyze_hooks.py" \
 
 ### Weekly Retrospective Workflow (Every 7 Days)
 1. Append the week's published videos and view counts into `studio/analytics/my-reels.csv` (or export new metrics from Khmer Reel Studio / platform analytics).
-2. Run `analyze_hooks.py` to calculate:
-   - Median views overall, top 5 winners, and bottom 5 underperformers.
-   - Word-count bucket medians (`<=12`, `13–16`, `17+` words).
-   - Keyword / tool-name lift multipliers (e.g., median views **with** a named tool in the hook vs. **without**).
-3. **Compare Worked vs. Didn't Work & Why:** Identify the exact pattern behind each winner (e.g., *"Named a specific tool on the cover + 1 clear result"*) and each miss (e.g., *"Repeated the same angle as last week"*).
-4. **Auto-Rewrite Rules:** Check every existing rule in `studio/analytics/my-winning-hooks.md` against the new numbers. Update thresholds (e.g., `"12 words or fewer"` → `"Up to 16 words is fine"`), demote disproven rules to hints, and add new proven rules.
+2. Compute your **last-20 Shorts median** (`channel normal`) and flag every **`>= 3×` Hit** (`analyze_hooks.py` also tracks word-count medians and tool-name lift multipliers).
+3. **Clone Winning Streaks:** Compare your `3×` hits side-by-side (format, Sound-Off Frame 0, idea type) and schedule the **next 5 Shorts** on that exact recipe. If a format hits 20–30 uploads with zero `3×` hits, pivot the format/idea.
+4. **Auto-Rewrite Rules:** Check every existing rule in `studio/analytics/my-winning-hooks.md` against the new numbers. Update thresholds, demote disproven rules to hints, and add new proven rules.
 5. **Feed Next Week's Plan:** Apply the updated `my-winning-hooks.md` rules automatically when proposing Guided Mode topics and drafting next week's hooks.
 
 ---
 
-## 6. Reference Open-Source Ecosystem (Optional Local Inspiration)
+## 7. Reference Open-Source Ecosystem (Optional Local Inspiration)
 
 These open-source repos inspired this workflow and can be paired locally if needed (all publishing still routes through **Khmer Reel Studio** at `localhost:8788` by default):
 

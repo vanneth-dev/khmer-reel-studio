@@ -233,7 +233,12 @@ func (h *Handler) SynthesizeNewsAudio(ctx context.Context, newsText, voiceOverri
 		return "", "", "", fmt.Errorf("news text is empty after cleaning for speech")
 	}
 
-	voice, model := config.DefaultVoiceModel(strings.TrimSpace(voiceOverride), "")
+	var voice, model string
+	if strings.TrimSpace(voiceOverride) == "" {
+		voice, model = h.resolveDefaultVoiceModel()
+	} else {
+		voice, model = config.DefaultVoiceModel(strings.TrimSpace(voiceOverride), "")
+	}
 	style := BuildNewsVoiceStyle(styleOverride)
 	format := NormalizeNewsAudioFormat(formatOverride)
 

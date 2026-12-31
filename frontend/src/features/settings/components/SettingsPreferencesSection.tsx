@@ -8,11 +8,11 @@ interface SelectOptionItem {
 }
 
 const VOICE_OPTIONS: ReadonlyArray<SelectOptionItem> = [
-  { id: "Charon", label: "Charon (Default · Native Phnom Penh Male · Gemini 3.8)" },
+  { id: "Gemini-Desktop-TTS", label: "Gemini Text-to-Speech (Default)" },
+  { id: "Charon", label: "Charon (Native Phnom Penh Male · Gemini 3.8)" },
   { id: "Kore", label: "Kore (Native Khmer Female · Gemini 3.8)" },
   { id: "km-KH-PisethNeural", label: "Piseth (Native Khmer Male — Free Edge Backup)" },
   { id: "km-KH-SreymomNeural", label: "Sreymom (Native Khmer Female — Free Edge Backup)" },
-  { id: "Gemini-Desktop-TTS", label: "Gemini Desktop (Text to Speech)" },
 ];
 
 const STYLE_OPTIONS: ReadonlyArray<SelectOptionItem> = [
@@ -28,6 +28,16 @@ const TIMEZONE_OPTIONS: ReadonlyArray<SelectOptionItem> = [
   { id: "Asia/Ho_Chi_Minh", label: "Ho Chi Minh (UTC+7)" },
   { id: "Asia/Singapore", label: "Singapore (UTC+8)" },
   { id: "UTC", label: "UTC (Universal Time)" },
+];
+
+const VIDEO_FORMAT_OPTIONS: ReadonlyArray<SelectOptionItem> = [
+  { id: "9:16", label: "9:16 Shorts / Reels / TikTok" },
+  { id: "16:9", label: "16:9 YouTube Long / Documentary" },
+];
+
+const REVIEW_MODE_OPTIONS: ReadonlyArray<SelectOptionItem> = [
+  { id: "true", label: "Manual Review First (Pause before VoiceOver & Render)" },
+  { id: "false", label: "Auto-All (Run end-to-end without pausing)" },
 ];
 
 interface SettingsPreferencesSectionProps {
@@ -120,7 +130,7 @@ export const SettingsPreferencesSection: React.FC<SettingsPreferencesSectionProp
             </label>
             <select
               id="settings-default-voice"
-              value={form.default_voice === "Gemini-Desktop-Listen" ? "Gemini-Desktop-TTS" : (form.default_voice ?? "Charon")}
+              value={form.default_voice === "Gemini-Desktop-Listen" ? "Gemini-Desktop-TTS" : (form.default_voice || "Gemini-Desktop-TTS")}
               onChange={(event) => onFieldChange("default_voice", event.target.value)}
               className="w-full sm:w-72 h-9 px-3 text-xs rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
             >
@@ -153,6 +163,58 @@ export const SettingsPreferencesSection: React.FC<SettingsPreferencesSectionProp
               {STYLE_OPTIONS.map((style) => (
                 <option key={style.id} value={style.id}>
                   {style.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="px-5 py-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <label
+              htmlFor="settings-default-video-format"
+              className="space-y-0.5 max-w-[52ch]"
+            >
+              <span className="block text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                Default Video Format
+              </span>
+              <span className="block text-xs text-[var(--studio-muted)] khmer-safe">
+                Pre-selected aspect ratio in Video Studio (change anytime here instead of in code).
+              </span>
+            </label>
+            <select
+              id="settings-default-video-format"
+              value={form.default_video_format || "9:16"}
+              onChange={(event) => onFieldChange("default_video_format", event.target.value)}
+              className="w-full sm:w-72 h-9 px-3 text-xs rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
+            >
+              {VIDEO_FORMAT_OPTIONS.map((fmt) => (
+                <option key={fmt.id} value={fmt.id}>
+                  {fmt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="px-5 py-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <label
+              htmlFor="settings-manual-review-first"
+              className="space-y-0.5 max-w-[52ch]"
+            >
+              <span className="block text-xs font-semibold text-[var(--studio-ink)] khmer-safe">
+                Manual Workflow Mode
+              </span>
+              <span className="block text-xs text-[var(--studio-muted)] khmer-safe">
+                Choose whether manual runs pause for your review before VoiceOver &amp; render or run Auto-All.
+              </span>
+            </label>
+            <select
+              id="settings-manual-review-first"
+              value={form.manual_review_first === "false" ? "false" : "true"}
+              onChange={(event) => onFieldChange("manual_review_first", event.target.value)}
+              className="w-full sm:w-72 h-9 px-3 text-xs rounded-[3px] border border-[var(--studio-border-strong)] bg-white text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-primary)]"
+            >
+              {REVIEW_MODE_OPTIONS.map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.label}
                 </option>
               ))}
             </select>

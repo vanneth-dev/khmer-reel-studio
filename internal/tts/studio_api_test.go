@@ -45,7 +45,7 @@ func TestTTSCatalogAndRenameAndSidecars(t *testing.T) {
 	if err := json.Unmarshal(catRec.Body.Bytes(), &cat); err != nil {
 		t.Fatal(err)
 	}
-	if !cat.OK || cat.DefaultVoice != "Charon" || cat.DefaultModel != "gemini-3.8-flash-tts" {
+	if !cat.OK || cat.DefaultVoice != config.DesktopTTSVoice || cat.DefaultModel != config.DesktopTTSModel {
 		t.Fatalf("unexpected catalog defaults: %+v", cat)
 	}
 	if len(cat.Voices) < 8 || len(cat.TonePresets) < 5 || len(cat.ExampleScripts) < 5 {

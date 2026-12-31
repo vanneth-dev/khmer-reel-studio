@@ -34,8 +34,10 @@ type settingSpec struct {
 var allowedSettings = []settingSpec{
 	{Key: "studio_name", EnvKey: "", IsSecret: false, Default: "Khmer Reel Studio"},
 	{Key: "timezone", EnvKey: "TZ", IsSecret: false, Default: "Asia/Phnom_Penh"},
-	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: "Charon"},
+	{Key: "default_voice", EnvKey: "", IsSecret: false, Default: config.DesktopTTSVoice},
 	{Key: "default_style", EnvKey: "", IsSecret: false, Default: "charon-first-take"},
+	{Key: "default_video_format", EnvKey: "", IsSecret: false, Default: "9:16"},
+	{Key: "manual_review_first", EnvKey: "", IsSecret: false, Default: "true"},
 	{Key: "setup_dismissed", EnvKey: "", IsSecret: false, Default: "false"},
 	{Key: "local_ai_agent", EnvKey: "TTS_LOCAL_AGENT", IsSecret: false, Default: "auto"},
 	{Key: "local_ai_agents_enabled", EnvKey: "TTS_LOCAL_AGENTS_ENABLED", IsSecret: false, Default: ""},

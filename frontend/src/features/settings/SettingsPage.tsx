@@ -61,6 +61,7 @@ type SettingsSectionId =
 
 interface SettingsPageProps {
   onOpenWizard?: () => void;
+  onSettingsSaved?: () => void;
 }
 
 const SECTION_NAV: ReadonlyArray<{
@@ -107,7 +108,10 @@ function getPlatformDisplayName(platform?: string): string {
   return "Desktop";
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
+export const SettingsPage: React.FC<SettingsPageProps> = ({
+  onOpenWizard,
+  onSettingsSaved,
+}) => {
   const navigate = useNavigate();
   const { t } = useI18n();
 
@@ -182,6 +186,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onOpenWizard }) => {
       const res = await saveAppSettings({ values: form });
       setData(res);
       setForm(res.values || {});
+      onSettingsSaved?.();
       const msg = t("settings.msg.saved");
       setNotice(msg);
       void showSuccessToast(msg);

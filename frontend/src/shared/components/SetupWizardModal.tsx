@@ -338,8 +338,8 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({
               </div>
               <div className="rounded-[3px] border border-slate-200 bg-slate-50/80 p-3.5 text-[12px] text-slate-600 khmer-safe">
                 {lang === "km"
-                  ? "ការកំណត់លំនាំដើមមានសុវត្ថិភាពរួចជាស្រេច៖ ម៉ោងភ្នំពេញ (Asia/Phnom_Penh) សំឡេង Charon ធម្មជាតិ និងទិន្នន័យរក្សាទុកក្នុងម៉ាស៊ីនផ្ទាល់។"
-                  : "Safe defaults are pre-configured: Asia/Phnom_Penh timezone, natural Khmer Charon voiceover, and encrypted local storage."}
+                  ? "ការកំណត់លំនាំដើមមានសុវត្ថិភាពរួចជាស្រេច៖ ម៉ោងភ្នំពេញ (Asia/Phnom_Penh) សំឡេង Gemini Text-to-Speech និងទិន្នន័យរក្សាទុកក្នុងម៉ាស៊ីនផ្ទាល់។"
+                  : "Safe defaults are pre-configured: Asia/Phnom_Penh timezone, Gemini Text-to-Speech voiceover, and encrypted local storage."}
               </div>
             </div>
           )}
