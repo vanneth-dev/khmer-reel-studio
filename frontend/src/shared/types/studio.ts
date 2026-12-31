@@ -471,6 +471,33 @@ export const VIDEO_STYLES: VideoStyleOption[] = [
     exampleProjectSlugs: [],
   },
   {
+    id: "khmer-3d-explainer-shorts",
+    number: 12,
+    code: "R12",
+    category: "reels",
+    defaultFormat: "9:16",
+    defaultDuration: "45-60s",
+    accentColor: "#0284C7",
+    name: "One-Shot Drone 3D Engineering & Geography Explainer",
+    khmerLabel: "ពន្យល់វិស្វកម្ម & ភូមិសាស្ត្រ 3D One-Shot Drone",
+    engine: "Offline Three.js (khmer-3d-explainer-shorts) ($0)",
+    summary:
+      "One continuous 3D drone-camera flythrough (no hard cuts) inside an offline Three.js stylized diorama explaining how real-world landmarks, bridges, tunnels, or geography actually work.",
+    khmerSummary:
+      "វីដេអូពន្យល់វិស្វកម្ម និងភូមិសាស្ត្រ 3D បែបកាមេរ៉ាដ្រូនហោះបន្តជាប់គ្មានដាច់ (One-Shot Continuous Drone) ក្នុងពិភព Three.js Diorama ពន្យល់រចនាសម្ព័ន្ធពិតៗ ដូចជាស្ពាន ប៉ម ប្រព័ន្ធធារាសាស្ត្រអង្គរ ឬបាតុភូតធម្មជាតិ ជាមួយសំឡេងខ្មែរធម្មជាតិ ($0 Offline)។",
+    bestFor: "Engineering marvels, landmarks, geography mysteries, how-it-works 3D shorts",
+    khmerBestFor: "អច្ឆរិយៈវិស្វកម្ម, ស្ពាន/ប៉ម/ផ្លូវរូងក្រោមដី, ប្រព័ន្ធធារាសាស្ត្រអង្គរ និងអាថ៌កំបាំងភូមិសាស្ត្រ",
+    visualPreviewHint:
+      "កាមេរ៉ាដ្រូន 3D ហោះបន្តជាប់ · Three.js Offline Diorama · សំឡេងខ្មែរភាសានិយាយ + captions.srt",
+    speedHint: "Offline 3D ($0)",
+    exampleTopics: [
+      "ហេតុអ្វីប៉ម Pisa ផ្អៀង តែមិនដួលរាប់រយឆ្នាំ?",
+      "ប្រព័ន្ធធារាសាស្ត្របារាយណ៍អង្គរ ដំណើរការយ៉ាងម៉េចទើបទប់ទឹកបានរាប់ពាន់ឆ្នាំ?",
+      "ហេតុអ្វីទន្លេសាបហូរបញ្ច្រាសទិស ២ ដងក្នុង ១ ឆ្នាំ?",
+    ],
+    exampleProjectSlugs: [],
+  },
+  {
     id: "yt-11a-anime-doc",
     number: 11,
     code: "Y1",

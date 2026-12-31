@@ -64,6 +64,7 @@ var knownStyleIDByCode = map[string]string{
 	"R9":  "cambodia-folktale-25d",
 	"R10": "cartoon-3d-world",
 	"R11": "game-tactics-explainer",
+	"R12": "khmer-3d-explainer-shorts",
 	"Y1":  "yt-11a-anime-doc",
 	"Y2":  "yt-11b-vector-explainer",
 	"Y3":  "yt-11c-whiteboard",

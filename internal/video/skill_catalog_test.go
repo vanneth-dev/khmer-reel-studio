@@ -134,7 +134,17 @@ func TestLoadRealRepoSkillCatalog(t *testing.T) {
 	if len(cat.VideoStyles) < 30 {
 		t.Fatalf("expected >= 30 real video styles from SKILL.md, got %d", len(cat.VideoStyles))
 	}
-	if len(cat.VoiceStyles) < 2 {
-		t.Fatalf("expected >= 2 real voice styles from khmer-voice-and-script.md, got %d", len(cat.VoiceStyles))
+	foundR12 := false
+	for _, s := range cat.VideoStyles {
+		if s.Code == "R12" && s.ID == "khmer-3d-explainer-shorts" {
+			foundR12 = true
+		}
 	}
+	if !foundR12 {
+		t.Fatalf("expected R12 (khmer-3d-explainer-shorts) in real SKILL.md catalog, got %+v", cat.VideoStyles)
+	}
+	if len(cat.VoiceStyles) < 3 {
+		t.Fatalf("expected >= 3 real voice styles from khmer-voice-and-script.md, got %d", len(cat.VoiceStyles))
+	}
+	t.Logf("Parsed %d video styles (including R12) & %d voice styles live from Skill", len(cat.VideoStyles), len(cat.VoiceStyles))
 }

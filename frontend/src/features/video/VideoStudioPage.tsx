@@ -549,7 +549,9 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
       : selectedStyle.exampleTopics[0] ?? "ប្រធានបទរបស់អ្នក";
 
   let autoPrompt = `ប្រើ khmer-video (Style ${selectedStyle.code}: ${selectedStyle.name}, ${format}, ${duration}, Voice ${voice}) អំពី៖ ${effectiveTopic}`;
-  if (selectedStyle.code === "Y13") {
+  if (selectedStyle.code === "R12") {
+    autoPrompt = `ប្រើ khmer-3d-explainer-shorts (Style R12, ${format}, ${duration}, Voice ${voice}) អំពី៖ ${effectiveTopic}`;
+  } else if (selectedStyle.code === "Y13") {
     autoPrompt = `ប្រើ khmer-video (Style Y13, 16:9, ${duration}, Voice ${voice}) អានសៀវភៅពេញ៖ ${effectiveTopic}`;
   } else if (selectedStyle.code === "Y14") {
     autoPrompt = `ប្រើ khmer-summary-video (${duration}, Voice ${voice}) សង្ខេបសៀវភៅ/ប្រភព៖ ${effectiveTopic}`;
@@ -559,9 +561,11 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
   }
 
   const guidedPrompt =
-    selectedStyle.code === "Y14"
-      ? `ប្រើ khmer-summary-video`
-      : `ប្រើ khmer-video (Style ${selectedStyle.code}: ${selectedStyle.name}, ${format})`;
+    selectedStyle.code === "R12"
+      ? `ប្រើ khmer-3d-explainer-shorts (Style R12, ${format})`
+      : selectedStyle.code === "Y14"
+        ? `ប្រើ khmer-summary-video`
+        : `ប្រើ khmer-video (Style ${selectedStyle.code}: ${selectedStyle.name}, ${format})`;
 
   useEffect(() => {
     if (!job || job.status !== "running") {
@@ -708,9 +712,13 @@ export const VideoStudioPage: React.FC<VideoStudioPageProps> = ({
             {t("nav.video")}
           </h2>
           <p className="text-xs text-[var(--studio-muted)] mt-0.5 khmer-safe">
-            {lang === "km"
-              ? `ជ្រើសរើស Style (${activeVideoStyles.length}) និង Voice Style (${skillVoiceStyles.length}) ផ្ទាល់ពី Skill — កែ ឬលុបក្នុង Skill នឹងប្ដូរភ្លាមៗ។`
-              : `Live from Skill: ${activeVideoStyles.length} video styles & ${skillVoiceStyles.length} voice styles (add or delete in Skill to sync).`}
+            {skillCatalogSynced
+              ? lang === "km"
+                ? `ជ្រើសរើស Style (${activeVideoStyles.length}) និង Voice Style (${skillVoiceStyles.length}) ផ្ទាល់ពី Skill — កែ ឬលុបក្នុង Skill នឹងប្ដូរភ្លាមៗ។`
+                : `Live from Skill: ${activeVideoStyles.length} video styles & ${skillVoiceStyles.length} voice styles (add or delete in Skill to sync).`
+              : lang === "km"
+                ? `ប្រើបញ្ជីបម្រុង (${activeVideoStyles.length} Style) — សូម Restart/Rebuild Server ដើម្បី Sync ផ្ទាល់ពី Skill។`
+                : `Fallback list (${activeVideoStyles.length} video styles) — restart/rebuild server to sync live from Skill.`}
           </p>
         </div>
 
