@@ -2,6 +2,8 @@ import React from "react";
 import { Composition, type CalculateMetadataFunction } from "remotion";
 import { CartoonScene } from "./CartoonScene";
 import { DEFAULT_STORYBOARD, type CartoonShortProps } from "./schema";
+import { Doc536Scene } from "./doc536/Doc536Scene";
+import { FPS as DOC536_FPS, TOTAL_FRAMES as DOC536_FRAMES } from "./doc536/beats";
 
 const calculateMetadata: CalculateMetadataFunction<CartoonShortProps> = ({
   props,
@@ -23,19 +25,29 @@ const calculateMetadata: CalculateMetadataFunction<CartoonShortProps> = ({
 };
 
 export const Root: React.FC = () => (
-  <Composition
-    id="CartoonShort"
-    component={CartoonScene}
-    durationInFrames={120}
-    fps={30}
-    width={1080}
-    height={1920}
-    defaultProps={{
-      storyboard: DEFAULT_STORYBOARD,
-      timings: null,
-      captions: true,
-      skeleton: false,
-    }}
-    calculateMetadata={calculateMetadata}
-  />
+  <>
+    <Composition
+      id="CartoonShort"
+      component={CartoonScene}
+      durationInFrames={120}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultProps={{
+        storyboard: DEFAULT_STORYBOARD,
+        timings: null,
+        captions: true,
+        skeleton: false,
+      }}
+      calculateMetadata={calculateMetadata}
+    />
+    <Composition
+      id="Doc536"
+      component={Doc536Scene}
+      durationInFrames={DOC536_FRAMES}
+      fps={DOC536_FPS}
+      width={1920}
+      height={1080}
+    />
+  </>
 );
