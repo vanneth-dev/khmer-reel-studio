@@ -68,20 +68,19 @@ Always append: **`16:9 widescreen, no text, no letters, no logos, no watermarks,
 
 ## 3. Shared Visual, Typography & Audio Architecture
 
-- **Canvas & Motion:** `1920×1080` (`16:9`), `30 fps`, H.264 `yuv420p` (`CRF 20`, `+faststart`).
-  - Standard documentaries (`Y1`–`Y8`, `Y10`–`Y12`): generate **1–2 scenes per chapter** (or 1 scene every `25–45s`), animated at `2560×1440` supersampling with alternating Ken Burns / pan motion and `0.6–0.8s` dip-to-black (or `220ms` editorial slide for `Y4`/`Y6`).
+- **Canvas & Motion:** `1920×1080` (`16:9`), `30 fps`, H.264 `yuv420p` (`+faststart`, `AAC 128k` stereo `48 kHz`). Keep multi-platform documentaries **under `48 MB`** when publishing to Telegram alongside YouTube/Facebook/TikTok (e.g. `~550–650 kbps` video budget for 8–10m docs so Telegram's `50 MB` `sendVideo` limit never blocks).
+  - Standard documentaries (`Y1`–`Y8`, `Y10`–`Y12`): `Y10` uses the approved **`536-ad-worst-year-in-history` v7 Archival Evidence-Board** config (`8–10 min`, `50–80+` micro-beats, `9–12` bespoke AI scenes + `12–18` Wikimedia photos + `5–6` pure-Khmer PIL diagrams `1460×780`, dark-teal `#132C30` + gold `#E5A93C` + warm cream parchment `#F6F1E3` straight-edge note cards with opaque `#FAECC4` amber highlight pills & `#92281C` deep rust bar — NO torn paper/tape/pins, warm amber-gold `#F5C451` headlines, pure Khmer `គ.ស.` zero `AD`, zero-jump camera `z=1.000 → 1.020`, visible Frame 0 `0.50 → 1.00`).
 - **Khmer Typography & Overlays (`Kantumruy Pro Bold` via CoreText / HarfBuzz `libraqm`):**
-  - **Lower-Left Chapter Title Card (`0.6s–5.0s` of each chapter):** Translucent glass panel (`16px` radius), `10px` left accent bar matched to style:
-    - `Y1` `#FACC15` · `Y2` `#14B8A6` · `Y3` `#2563EB` _(light paper card)_ · `Y4` `#3B82F6` · `Y5` `#F59E0B` · `Y6` `#06B6D4` · `Y7` `#F97316` · `Y8` `#DC2626` · `Y9` `#FACC15` · `Y10` `#D97706` · `Y11` `#EAB308` · `Y12` `#38BDF8` · `Y13` `#D97706` _(warm cream text `#F5EFE6`)_ · `Y14` `#10B981` _(emerald/gold takeaway pills + source citation in `post.txt`)_.
-    - Chapter label (`ជំពូកទី ១`..`N`, `34px`), title (`64px`), `0.35s` fade in/out.
+  - **Visual-Only Chapter Headers (NEVER Spoken in VoiceOver):** Keep chapter titles (`ជំពូកទី ១`..`N`) visual-only on screen — **NEVER speak `"ជំពូកទី ១ / ២ / ៣..."` aloud in `assets/script.txt`**. Accent palette:
+    - `Y1` `#FACC15` · `Y2` `#14B8A6` · `Y3` `#2563EB` _(light paper card)_ · `Y4` `#3B82F6` · `Y5` `#F59E0B` · `Y6` `#06B6D4` · `Y7` `#F97316` · `Y8` `#DC2626` · `Y9` `#FACC15` · `Y10` `#F5C451` _(warm documentary amber-gold + dark-teal `#132C30` & warm parchment `#F6F1E3`)_ · `Y11` `#EAB308` · `Y12` `#38BDF8` · `Y13` `#D97706` _(warm cream text `#F5EFE6`)_ · `Y14` `#10B981` _(emerald/gold takeaway pills + source citation in `post.txt`)_.
   - **Bottom-Center Key Callout Pills (synced to highlights & numbered steps):** Centered pill at `y = H - box_h - 72` (clear of YouTube's scrub bar), `48px` bold Khmer text.
   - **Subtitles Policy:**
     - **Default (`Y1`–`Y8`, `Y10`–`Y13`):** No burned-in full subtitles — keep the 16:9 canvas clean and always export a synced UTF-8 `output/captions.srt` for YouTube CC.
     - **Exception (`Y9` 2D Sitcom):** Burn clean bottom-center Khmer dialogue subtitles (`Kantumruy Pro Bold`, white text + soft dark outline, `y = H - 110`) so multi-character comedy lines read instantly, AND export `output/captions.srt`.
 - **Voiceover & Ambient BGM Mix:**
-  - **Voiceover & Script Standard:** Check every script against `$STUDIO/studio/khmer-kb/00-khmer-writing-style-guide.md`. For serious documentaries (`Y1`, `Y4`, `Y8`, `Y10`, `Y11`, `Y13`, `Y14`), use dignified, personal human documentary Khmer (`ដូច្នេះ`, `ប៉ុន្តែ`, `ដោយសារ`, `ទោះជាយ៉ាងណា`) with calm authoritative `Charon` / `Orus` delivery — **NEVER** funny/casual slang (`ហ្មង`, `Bro`, `មែនអត់?`). Split by chapter (`50–95s` per segment for documentaries; `5–15 min` full chapters for `Y13`). Normalize to `-16 LUFS`, true peak `<= -1.5 dBTP`, `48 kHz` stereo.
-  - **Ambient BGM & Zero Outro SFX:** Style-matched instrumental track (no vocals), seamlessly crossfade-looped (`8s` equal-power crossfade), leveled `~ -34 LUFS` (`-18 dB` under speech). **STRICTLY ZERO outro sound effects** (no closing whoosh/chime/sting) and no synthetic transition hits on documentaries/history — end cleanly with voice + smooth BGM fade-out.
-  - **Master:** Final limiter (`<= -1.0 dBTP`), AAC `192 kbps`, `48 kHz` stereo.
+  - **Voiceover & Script Standard:** Write in natural spoken Cambodian Khmer (`ភាសានិយាយ`, never stiff textbook prose or spoken `"ជំពូកទី ១..."`), spelling out Khmer years/numbers cleanly for smooth `Charon` (`km-KH`) delivery, audited against `$STUDIO/studio/khmer-kb/00-khmer-writing-style-guide.md` (zero comedy slang `ហ្មង`/`Bro` on documentaries). Normalize to `-16 LUFS`, true peak `<= -1.5 dBTP`, `48 kHz` stereo.
+  - **Ambient BGM & Zero Outro SFX:** Custom Lyria or style-matched instrumental track (no vocals), ducked cleanly under voice. **STRICTLY ZERO outro sound effects** (no closing whoosh/chime/sting) and no synthetic transition hits on documentaries/history — end cleanly with voice + smooth BGM fade-out.
+  - **Master:** Final limiter (`<= -1.0 dBTP`), AAC `128 kbps`, `48 kHz` stereo.
 
 ### Strict Rules for `Y13` (Full Book Reading — Never Summarize)
 
